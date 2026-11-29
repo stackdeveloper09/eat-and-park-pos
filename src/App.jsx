@@ -36,7 +36,7 @@ if (typeof window !== "undefined") {
 /* eslint-disable react-hooks/exhaustive-deps, no-unused-vars */
 
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
-import { db, auth, authReady } from "./firebase";
+import { db, auth, authReady, functions } from "./firebase";
 import { isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged, signInAnonymously, RecaptchaVerifier, linkWithPhoneNumber, PhoneAuthProvider, signInWithCredential, setPersistence, browserLocalPersistence } from "firebase/auth";
 import {
@@ -44,6 +44,7 @@ import {
   getDocs, getDoc, addDoc, query, orderBy, serverTimestamp, where, limit, arrayUnion, arrayRemove,
   runTransaction  //  ADD THIS
 } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
 import { QRCodeSVG } from 'qrcode.react';
 import * as HX from "./hardening";
 import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
@@ -3461,19 +3462,19 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         kots: [{ id: uid("kot"), kotNumber: 1, items: initialItems, createdAt: Date.now(), status: "new", isRunning: false }]
       };
 
-      await placeOrder(order);
+      const savedOrder = await placeOrder(order, { customerCheckout: true });
 
       pendingOrderIdRef.current = null;
-      console.log("SENDING CUSTOMER:", order.customer);
+      console.log("SENDING CUSTOMER:", savedOrder.customer);
       const orderHistory = safeJSON('eatpark_orders', []);
-      orderHistory.push(order);
+      orderHistory.push(savedOrder);
       safeSet('eatpark_orders', orderHistory.slice(-30));
 
       const customerData = safeJSON('eatpark_customer', {});
       customerData.lastOrderDate = Date.now();
       if (paymentInfo.paid) {
         customerData.totalOrders = (customerData.totalOrders || 0) + 1;
-        customerData.totalSpent = (customerData.totalSpent || 0) + finalTotal;
+        customerData.totalSpent = (customerData.totalSpent || 0) + savedOrder.finalTotal;
       }
       safeSet('eatpark_customer', customerData);
       try {
@@ -3485,21 +3486,20 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         if (custPhone.trim().length >= 10) await updateDoc(doc(db, "customers", custPhone), _cPatch);
       } catch (e) { }
 
-      if (paymentMethod === "upi") setTimeout(() => openUpiApp(finalTotal, orderId), 700);
-      consumeFlashStock(initialItems);
+      if (paymentMethod === "upi") setTimeout(() => openUpiApp(savedOrder.finalTotal, orderId), 700);
 
-      const claimedText = claimedReward ? `\n🎁 *Free Reward:* ${claimedReward.item}` : "";
+      const claimedText = savedOrder.claimedReward ? `\n🎁 *Free Reward:* ${savedOrder.claimedReward}` : "";
       const scheduleText = isScheduled && scheduleDate && scheduleTime ? `\n📅 *Scheduled:* ${scheduleDate} at ${scheduleTime}` : "";
-      const waText = `🚨 *NEW ORDER* (#${orderId.slice(1, 5).toUpperCase()})\n\n*Type:* ${orderType === 'parcel' ? '🛍️ Parcel' : `🍽️ Table ${table}`}\n*Customer:* ${custName} (${custPhone})\n` + (orderType === 'parcel' ? `*Address:* ${custAddress}\n\n` : `\n`) + `*Items:* ${itemStrings}${claimedText}\n` + (appliedDiscount > 0 ? `*Coupon:* ${appliedDiscount}%\n` : ``) + (loyaltyDiscount > 0 ? `*Loyalty:* ${loyaltyTier.name}\n` : ``) + `*Total:* ₹${finalTotal}\n*Payment:* ${paymentMethod} (${paymentInfo.paid ? "PAID" : "PENDING"})\n` + scheduleText + (notes ? `\n*Notes:* ${notes}` : ``);
+      const waText = `🚨 *NEW ORDER* (#${orderId.slice(1, 5).toUpperCase()})\n\n*Type:* ${savedOrder.orderType === 'parcel' ? '🛍️ Parcel' : `🍽️ Table ${savedOrder.table}`}\n*Customer:* ${savedOrder.customer.name} (${savedOrder.customer.phone})\n` + (savedOrder.orderType === 'parcel' ? `*Address:* ${savedOrder.customer.address}\n\n` : `\n`) + `*Items:* ${itemStrings}${claimedText}\n` + (savedOrder.discount > 0 ? `*Coupon:* ${savedOrder.discount}%\n` : ``) + (savedOrder.loyaltyDiscount > 0 ? `*Loyalty:* ${savedOrder.loyaltyTier}\n` : ``) + `*Total:* ₹${savedOrder.finalTotal}\n*Payment:* ${paymentMethod} (${paymentInfo.paid ? "PAID" : "PENDING"})\n` + scheduleText + (notes ? `\n*Notes:* ${notes}` : ``);
       const link = document.createElement('a');
       link.href = `https://wa.me/${RESTAURANT.whatsapp}?text=${encodeURIComponent(waText)}`;
       /* WhatsApp band */
 
       playNotificationSound();
-      sendPushNotification("🛎️ New Order", `Order #${orderId.slice(1, 5)} - ₹${finalTotal}`);
+      sendPushNotification("🛎️ New Order", `Order #${orderId.slice(1, 5)} - ₹${savedOrder.finalTotal}`);
       setMyOrderIds(prev => [...prev, orderId]);
       setCart({});
-      lastPlacedOrderRef.current = order;
+      lastPlacedOrderRef.current = savedOrder;
       setNotes(""); setClaimedReward(null); setCartOpen(false); setActiveModal('orderSuccess');
       setFulfillmentMode("dine_in");
       setOrderType("dine_in");
@@ -7772,9 +7772,12 @@ function authMsg(e) {
     "auth/web-storage-unsupported": "Is browser me storage band hai. Chrome/Safari me link kholo",
     "auth/unauthorized-domain": "Ye website Firebase Authorized domains me nahi hai",
     "auth/too-many-requests": "Bahut try ho gaye, thodi der baad try karo",
+    "functions/failed-precondition": e?.message || "Order details changed. Please refresh and try again.",
+    "functions/invalid-argument": e?.message || "Order details are invalid.",
+    "functions/unauthenticated": "Login session expired. Please retry.",
     "Please contact to billing counter.": "Order allow nahi hua (Firestore rules) - staff ko batao"
   };
-  return "Order fail: " + (m[c] || c || (e && e.message) || "unknown");
+  return m[c] || (e && e.message) || ("Order fail: " + (c || "unknown"));
 }
 let _anonInFlight = null;
 async function ensureUser() {
@@ -8275,11 +8278,20 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   };
   const removeOffer = async (id) => { await saveOffers(offersList.filter(o => o.id !== id)); };
 
-  const placeOrder = async (order) => {
-    try { if (order.coinsClaimed === undefined) order.coinsClaimed = false; const _u = await ensureUser(); order.createdBy = _u.uid;
- await Promise.race([setOrderOnce(order), new Promise((_, rej) => setTimeout(() => rej(new Error("Internet slow hai, order confirm nahi hua. Dobara try karo")), 15000))
-]);
-    setOrdersState(prev => prev.some(x => x.id === order.id) ? prev : [...prev, order]); } catch (e) {
+  const placeOrder = async (order, { customerCheckout = false } = {}) => {
+    try {
+      if (order.coinsClaimed === undefined) order.coinsClaimed = false;
+      const _u = await ensureUser();
+      order.createdBy = _u.uid;
+      const savedOrder = customerCheckout
+        ? (await Promise.race([
+            httpsCallable(functions, "createCustomerOrder")({ order }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("Internet slow hai, order confirm nahi hua. Dobara try karo")), 15000)),
+          ])).data.order
+        : await setOrderOnce(order).then(() => order);
+      setOrdersState(prev => prev.some(x => x.id === savedOrder.id) ? prev : [...prev, savedOrder]);
+      return savedOrder;
+    } catch (e) {
       console.error("placeOrder failed:", e.code, e.message);
       if (e.code === "Please contact to billing counter.") {
         throw new Error("Firestore rules 'orders' collection block kar rahi hain. Firebase Console → Rules check karo.");

@@ -558,7 +558,8 @@ service cloud.firestore {
       allow create: if signedIn()
         && id.matches('^o[a-z0-9]{6,40}$')
         && request.resource.data.createdBy == request.auth.uid
-        && ((isStaff() && (isAdmin() || staffCreateOk())) || validCustomerOrder());
+        && isStaff()
+        && (isAdmin() || staffCreateOk());
 
       allow read: if isStaff()
         || (isDelivery() && resource.data.orderType == 'parcel')

@@ -55,6 +55,25 @@ describe("settings", () => {
 });
 
 describe("orders", () => {
+  test("customer cannot create an order with client-provided prices", () => assertFails(setDoc(doc(as("customer1"), "orders/o123456"), {
+    id: "o123456",
+    createdBy: "customer1",
+    status: "new",
+    paid: false,
+    orderType: "dine_in",
+    table: 1,
+    items: [{ itemId: "dish1", price: 1, qty: 1 }],
+    finalTotal: 1,
+  })));
+  test("staff can still create an order", () => assertSucceeds(setDoc(doc(as("w1"), "orders/o123457"), {
+    id: "o123457",
+    createdBy: "w1",
+    status: "new",
+    paid: false,
+    items: [{ itemId: "dish1", price: 100, qty: 1 }],
+    finalTotal: 100,
+    billDiscountPct: 0,
+  })));
   test("waiter cannot change total on paid order", () => assertFails(updateDoc(doc(as("w1"), "orders/paid1"), { finalTotal: 1 })));
   test("waiter can change status on paid order", () => assertSucceeds(updateDoc(doc(as("w1"), "orders/paid1"), { status: "served" })));
   test("owner can undo paid", () => assertSucceeds(updateDoc(doc(as("o1"), "orders/paid1"), { paid: false })));
