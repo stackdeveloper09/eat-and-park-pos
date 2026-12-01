@@ -10,8 +10,170 @@ import { auth, db } from "./firebase";
 import { vendorCategory } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
+import { blobToDataUrl, compressVendorPhoto } from "./lib/vendorMedia";
 import "./AttendanceApp.css";
 import "./VendorPortal.css";
+
+const VENDOR_COPY = {
+  en: {
+    portal: "VENDOR PORTAL", languageLabel: "हिंदी", languageAria: "Switch language to Hindi",
+    openMenu: "Open vendor navigation", closeMenu: "Close navigation", logout: "Logout", messagesNotifications: "Messages & Notifications",
+    drawerTitle: "Vendor Portal", accountNavigation: "Account navigation", filterStatus: "Filter active section by status",
+    filterMessages: "Filter messages", phonePlaceholder: "+91, 0, or 10-digit number", smsCodePlaceholder: "6-digit code",
+    loading: "Loading…",
+    overviewPayment: "Overview & Payment Request", stockRequests: "Stock Requests",
+    paymentRequests: "Payment Requests", passbook: "Passbook · running balance",
+    supplierAccount: "Supplier account", registeredPhone: "Registered phone",
+    currentDue: "Current Due", approvedStock: "Approved Stock", totalPaid: "Total Paid",
+    approvedOrder: "approved stock order", approvedOrders: "approved stock orders",
+    openingDue: "Opening due", legacyCredit: "legacy credit", payments: "payments",
+    all: "All", pending: "Pending", approved: "Approved", rejected: "Rejected",
+    fromDate: "From date", toDate: "To date", requestAdvance: "Request a small / advance payment",
+    amount: "Amount (₹)", cash: "Cash", upi: "UPI", bank: "Bank", optionalNote: "Optional note",
+    submitRequest: "Submit request", sending: "Sending…", sendWhatsApp: "Send Request on WhatsApp",
+    dismiss: "Dismiss", dateUnavailable: "Date unavailable", vendorToQuote: "Vendor to quote",
+    rateByVendor: "Rate by Vendor", grandTotal: "Grand total",
+    deliveredQuantity: "Delivered quantity", unitRate: "Unit rate", itemTotal: "Item total",
+    markFree: "Mark this requirement free / zero cost", optionalRemark: "Optional remark / price correction",
+    approveSubmit: "Approve & Submit", rejectAction: "Reject",
+    noStockRequests: "No stock requests match these filters.",
+    noPaymentRequests: "No payment requests match these filters.",
+    noTransactions: "No transactions in this date range.",
+    passbookTitle: "Passbook · running balance", paid: "Paid", balance: "Balance",
+    allMessages: "All", unread: "Unread", read: "Read", messageHelp: "Send a question to the restaurant or read its announcements and replies.",
+    messageInput: "Message the restaurant", messagePlaceholder: "Ask about a stock rate, approval, or payment…",
+    sendMessage: "Send message", sendingMessage: "Sending message…", noMessages: "No messages match these filters.",
+    announcement: "Announcement", notification: "Notification", message: "Message", you: "You",
+    voiceNote: "Voice note", billPhoto: "Bill / slip photo", recordVoice: "Record voice note",
+    stopRecording: "Stop recording", attachPhoto: "Attach bill / slip photo", removeAttachment: "Remove attachment",
+    attachmentReady: "Attachment ready. Tap Send message.", quickReplies: "Quick replies",
+    quickOkay: "Okay, understood", quickStock: "On the way with stock", quickCall: "Please call me",
+    speakCurrentDue: "Listen to current due", speakApprovedStock: "Listen to approved stock",
+    speakTotalPaid: "Listen to total paid", speakMessage: "Listen to message",
+    noMicrophone: "Voice recording is not supported in this browser.",
+    microphoneDenied: "Microphone access was denied. Allow microphone access and try again.",
+    recordingTooLarge: "This voice note is too large. Record a shorter note.",
+    speechUnavailable: "Read-aloud is not supported in this browser.",
+    languageSaveFailed: "Language could not be saved on this device.",
+    loginTitle: "Vendor login", verifyPhoneHelp: "Verify the phone number registered with the restaurant to view your account ledger.",
+    registeredPhoneLabel: "Registered phone number", sendSmsHelp: "Firebase will send a one-time SMS verification code to the registered phone.",
+    sendSms: "Send verification code", sendingSms: "Sending SMS…", enterSms: "Enter the SMS code sent to",
+    smsCode: "SMS verification code", verifySignIn: "Verify and sign in", verifying: "Verifying…",
+    changePhone: "Change phone number", returnCustomer: "Return to customer ordering",
+    useAnotherPhone: "Use another phone", phoneUnlinked: "This phone is not linked to an active vendor account. Contact the restaurant administrator.",
+    checkingAccount: "Checking vendor account…", openingHelp: "View account overview, current due, and request a payment.",
+    stockHelp: "Review stock requests and submit delivered quantities and rates.",
+    paymentHelp: "View payment requests and their approval status.", passbookHelp: "Review your date-wise ledger and running balance.",
+    languageSwitchFailed: "Could not save your language preference.",
+  },
+  hi: {
+    portal: "विक्रेता पोर्टल", languageLabel: "EN", languageAria: "Switch language to English",
+    openMenu: "विक्रेता मेनू खोलें", closeMenu: "मेनू बंद करें", logout: "लॉग आउट", messagesNotifications: "संदेश और सूचनाएँ",
+    drawerTitle: "विक्रेता पोर्टल", accountNavigation: "खाता मेनू", filterStatus: "स्थिति के अनुसार फ़िल्टर करें",
+    filterMessages: "संदेश फ़िल्टर करें", phonePlaceholder: "+91, 0 या 10 अंकों का नंबर", smsCodePlaceholder: "6 अंकों का कोड",
+    loading: "लोड हो रहा है…",
+    overviewPayment: "खाता और भुगतान अनुरोध", stockRequests: "स्टॉक अनुरोध",
+    paymentRequests: "भुगतान अनुरोध", passbook: "पासबुक · बाकी रकम",
+    supplierAccount: "विक्रेता खाता", registeredPhone: "पंजीकृत फोन",
+    currentDue: "अभी बाकी", approvedStock: "स्वीकृत सामान", totalPaid: "कुल भुगतान",
+    approvedOrder: "स्वीकृत स्टॉक ऑर्डर", approvedOrders: "स्वीकृत स्टॉक ऑर्डर",
+    openingDue: "पहले से बाकी", legacyCredit: "पुराना उधार", payments: "भुगतान",
+    all: "सभी", pending: "बाकी", approved: "स्वीकृत", rejected: "अस्वीकृत",
+    fromDate: "इस तारीख से", toDate: "इस तारीख तक", requestAdvance: "थोड़े / एडवांस भुगतान का अनुरोध",
+    amount: "रकम (₹)", cash: "नकद", upi: "UPI", bank: "बैंक", optionalNote: "वैकल्पिक जानकारी",
+    submitRequest: "अनुरोध भेजें", sending: "भेज रहे हैं…", sendWhatsApp: "WhatsApp पर अनुरोध भेजें",
+    dismiss: "हटाएँ", dateUnavailable: "तारीख उपलब्ध नहीं", vendorToQuote: "विक्रेता कीमत बताएगा",
+    rateByVendor: "विक्रेता की कीमत", grandTotal: "कुल रकम",
+    deliveredQuantity: "दी गई मात्रा", unitRate: "एक की कीमत", itemTotal: "सामान की रकम",
+    markFree: "इस सामान को मुफ्त / शून्य रकम मानें", optionalRemark: "वैकल्पिक टिप्पणी / कीमत सुधार",
+    approveSubmit: "स्वीकार करें और भेजें", rejectAction: "मना करें",
+    noStockRequests: "इस फ़िल्टर में कोई स्टॉक अनुरोध नहीं है।",
+    noPaymentRequests: "इस फ़िल्टर में कोई भुगतान अनुरोध नहीं है।",
+    noTransactions: "इस तारीख में कोई लेन-देन नहीं है।",
+    passbookTitle: "पासबुक · बाकी रकम", paid: "भुगतान हुआ", balance: "बाकी",
+    allMessages: "सभी", unread: "नए", read: "पढ़े गए", messageHelp: "रेस्टोरेंट को सवाल भेजें या उनके संदेश और सूचनाएँ पढ़ें।",
+    messageInput: "रेस्टोरेंट को संदेश", messagePlaceholder: "स्टॉक की कीमत, मंजूरी या भुगतान के बारे में पूछें…",
+    sendMessage: "संदेश भेजें", sendingMessage: "संदेश भेज रहे हैं…", noMessages: "इस फ़िल्टर में कोई संदेश नहीं है।",
+    announcement: "सूचना", notification: "अलर्ट", message: "संदेश", you: "आप",
+    voiceNote: "आवाज़ संदेश", billPhoto: "बिल / पर्ची की फोटो", recordVoice: "आवाज़ रिकॉर्ड करें",
+    stopRecording: "रिकॉर्डिंग रोकें", attachPhoto: "बिल / पर्ची की फोटो जोड़ें", removeAttachment: "फोटो हटाएँ",
+    attachmentReady: "फाइल तैयार है। भेजने के लिए संदेश बटन दबाएँ।", quickReplies: "जल्दी जवाब",
+    quickOkay: "ठीक है, समझ गया", quickStock: "सामान लेकर आ रहा हूँ", quickCall: "मुझे कॉल कर लीजिए",
+    speakCurrentDue: "बाकी रकम सुनें", speakApprovedStock: "स्वीकृत सामान सुनें",
+    speakTotalPaid: "कुल भुगतान सुनें", speakMessage: "संदेश सुनें",
+    noMicrophone: "इस ब्राउज़र में आवाज़ रिकॉर्ड नहीं हो सकती।",
+    microphoneDenied: "माइक्रोफोन की अनुमति नहीं मिली। अनुमति देकर फिर कोशिश करें।",
+    recordingTooLarge: "आवाज़ संदेश बड़ा है। छोटा संदेश रिकॉर्ड करें।",
+    speechUnavailable: "इस ब्राउज़र में पढ़कर सुनाने की सुविधा नहीं है।",
+    languageSaveFailed: "इस डिवाइस पर भाषा की पसंद सेव नहीं हो सकी।",
+    loginTitle: "विक्रेता लॉग इन", verifyPhoneHelp: "अपना खाता देखने के लिए रेस्टोरेंट में दर्ज फोन नंबर की पुष्टि करें।",
+    registeredPhoneLabel: "पंजीकृत फोन नंबर", sendSmsHelp: "आपके पंजीकृत फोन पर SMS पुष्टि कोड भेजा जाएगा।",
+    sendSms: "पुष्टि कोड भेजें", sendingSms: "SMS भेज रहे हैं…", enterSms: "इस नंबर पर भेजा SMS कोड लिखें",
+    smsCode: "SMS पुष्टि कोड", verifySignIn: "पुष्टि करके लॉग इन करें", verifying: "पुष्टि हो रही है…",
+    changePhone: "फोन नंबर बदलें", returnCustomer: "ग्राहक ऑर्डर पर लौटें",
+    useAnotherPhone: "दूसरा फोन इस्तेमाल करें", phoneUnlinked: "यह फोन सक्रिय विक्रेता खाते से जुड़ा नहीं है। रेस्टोरेंट से संपर्क करें।",
+    checkingAccount: "विक्रेता खाता जाँच रहे हैं…", openingHelp: "खाते की जानकारी, बाकी रकम और भुगतान अनुरोध देखें।",
+    stockHelp: "स्टॉक अनुरोध देखें और दी गई मात्रा व कीमत भेजें।",
+    paymentHelp: "भुगतान अनुरोध और उनकी मंजूरी की स्थिति देखें.", passbookHelp: "तारीख के अनुसार लेन-देन और बाकी रकम देखें।",
+    languageSwitchFailed: "भाषा की पसंद सेव नहीं हो सकी।",
+  },
+};
+
+const CATEGORY_COPY = {
+  "Gas & Fuel": "गैस और ईंधन",
+  "Vegetables & Fruits": "सब्ज़ियाँ और फल",
+  "Dairy & Poultry": "डेयरी और पोल्ट्री",
+  "Grocery & Dry Goods": "किराना और सूखा सामान",
+  Packaging: "पैकेजिंग",
+  Beverages: "पेय पदार्थ",
+  Other: "अन्य",
+};
+
+const VENDOR_NOTICES_HI = {
+  "Enter a valid 10-digit Indian mobile number.": "सही 10 अंकों का भारतीय मोबाइल नंबर लिखें।",
+  "Sign in with SMS verification using the phone number registered to your vendor account.": "अपने विक्रेता खाते में दर्ज फोन नंबर से SMS पुष्टि करके लॉग इन करें।",
+  "This phone number is not registered to a vendor account. Contact the restaurant administrator.": "यह फोन नंबर किसी विक्रेता खाते में दर्ज नहीं है। रेस्टोरेंट एडमिन से संपर्क करें।",
+  "This phone number is linked to multiple vendor accounts. Contact the restaurant administrator.": "यह फोन नंबर कई विक्रेता खातों से जुड़ा है। रेस्टोरेंट एडमिन से संपर्क करें।",
+  "Phone login is disabled for this vendor account. Contact the restaurant administrator.": "इस विक्रेता खाते का फोन लॉग इन बंद है। रेस्टोरेंट एडमिन से संपर्क करें।",
+  "This vendor login is disabled. Contact the restaurant administrator.": "इस विक्रेता खाते का लॉग इन बंद है। रेस्टोरेंट एडमिन से संपर्क करें।",
+  "Enter the six-digit SMS verification code.": "छह अंकों का SMS पुष्टि कोड लिखें।",
+  "Enter a valid delivered quantity and either a unit rate or item total for every item.": "हर सामान की सही मात्रा और प्रति इकाई कीमत या कुल रकम लिखें।",
+  "Confirm that the entire requirement is free / zero cost before approving.": "मंजूरी से पहले पुष्टि करें कि पूरा सामान मुफ्त है।",
+  "The total amount is invalid or exceeds the allowed limit.": "कुल रकम सही नहीं है या तय सीमा से अधिक है।",
+  "This stock requirement has no valid item rows.": "इस स्टॉक अनुरोध में सामान की सही जानकारी नहीं है।",
+  "Enter a valid payment amount greater than zero.": "शून्य से अधिक सही भुगतान रकम लिखें।",
+  "Enter a message of 1–2,000 characters.": "1 से 2,000 अक्षरों का संदेश लिखें।",
+  "Request saved as Pending. Send it to the restaurant on WhatsApp.": "अनुरोध बाकी स्थिति में सेव हुआ। इसे WhatsApp पर रेस्टोरेंट को भेजें।",
+  "Request saved as Pending. The restaurant WhatsApp number is not configured.": "अनुरोध बाकी स्थिति में सेव हुआ। रेस्टोरेंट का WhatsApp नंबर सेट नहीं है।",
+  "Enter a valid Indian mobile number.": "सही भारतीय मोबाइल नंबर लिखें।",
+  "That SMS code is incorrect. Check it and try again.": "SMS कोड गलत है। जाँचकर फिर कोशिश करें।",
+  "That SMS code has expired. Request a new code.": "SMS कोड की अवधि खत्म हो गई। नया कोड मँगाएँ।",
+  "Too many attempts. Wait a while before trying again.": "बहुत कोशिशें हुईं। थोड़ी देर बाद फिर कोशिश करें।",
+  "SMS quota has been reached. Contact the restaurant administrator.": "SMS की सीमा पूरी हो गई। रेस्टोरेंट एडमिन से संपर्क करें।",
+  "Phone sign-in is not enabled for this Firebase project.": "इस Firebase प्रोजेक्ट में फोन लॉग इन चालू नहीं है।",
+  "Phone verification failed. Check this site's Firebase authorized domain and retry.": "फोन पुष्टि नहीं हुई। Firebase में साइट का अधिकृत डोमेन जाँचें।",
+  "This site is not authorized for Firebase Phone Authentication.": "यह साइट Firebase फोन पुष्टि के लिए अधिकृत नहीं है।",
+  "Something went wrong. Please try again.": "कुछ गड़बड़ हुई। फिर कोशिश करें।",
+};
+
+function localizeVendorNotice(value, language) {
+  if (language !== "hi" || !value) return value;
+  if (VENDOR_NOTICES_HI[value]) return VENDOR_NOTICES_HI[value];
+  const prefixes = [
+    ["Could not load your vendor account: ", "विक्रेता खाता नहीं खुल सका: "],
+    ["Could not refresh vendor account: ", "विक्रेता खाता रीफ़्रेश नहीं हो सका: "],
+    ["Could not load messages: ", "संदेश नहीं खुल सके: "],
+    ["Could not mark messages as read: ", "संदेश पढ़े हुए नहीं दिखा सके: "],
+    ["Could not load payment-request contact settings: ", "भुगतान संपर्क की सेटिंग नहीं खुली: "],
+    ["Could not load your ledger: ", "पासबुक नहीं खुल सकी: "],
+    ["Could not sign out: ", "लॉग आउट नहीं हो सका: "],
+    ["Could not update stock requirement: ", "स्टॉक अनुरोध अपडेट नहीं हुआ: "],
+    ["Could not submit payment request: ", "भुगतान अनुरोध नहीं भेजा जा सका: "],
+    ["Could not send message: ", "संदेश नहीं भेजा जा सका: "],
+  ];
+  const prefix = prefixes.find(([english]) => value.startsWith(english));
+  return prefix ? prefix[1] + value.slice(prefix[0].length) : value;
+}
 
 function currency(value) {
   return new Intl.NumberFormat("en-IN", {
@@ -21,9 +183,12 @@ function currency(value) {
   }).format(Number(value) || 0);
 }
 
-function StatusBadge({ value }) {
+function StatusBadge({ value, language = "en" }) {
   const status = String(value || "Pending").toLowerCase();
-  return <span className="vendor-status" data-status={status}>{value || "Pending"}</span>;
+  const label = language === "hi"
+    ? ({ "pending vendor approval": "विक्रेता की मंजूरी बाकी", pending: "बाकी", approved: "स्वीकृत", rejected: "अस्वीकृत", paid: "भुगतान हुआ" }[status] || value)
+    : value;
+  return <span className="vendor-status" data-status={status}>{label || "Pending"}</span>;
 }
 
 function dateKey() {
@@ -59,6 +224,13 @@ export default function VendorPortal() {
   const recaptchaRef = useRef(null);
   const pendingMessageReadsRef = useRef(new Set());
   const [authUser, setAuthUser] = useState(null);
+  const [language, setLanguage] = useState(() => {
+    try {
+      return window.localStorage.getItem("vendor_portal_language") === "hi" ? "hi" : "en";
+    } catch {
+      return "en";
+    }
+  });
   const [vendor, setVendor] = useState(null);
   const [phone, setPhone] = useState("");
   const [smsCode, setSmsCode] = useState("");
@@ -84,13 +256,52 @@ export default function VendorPortal() {
   const [messageSending, setMessageSending] = useState(false);
   const [messageError, setMessageError] = useState("");
   const [messageFilter, setMessageFilter] = useState("all");
+  const [messageAttachment, setMessageAttachment] = useState(null);
+  const [messageRecording, setMessageRecording] = useState(false);
   const [error, setError] = useState("");
   const [ledgerError, setLedgerError] = useState("");
   const [requirementQuotes, setRequirementQuotes] = useState({});
+  const [requirementPhotos, setRequirementPhotos] = useState({});
   const [freeRequirements, setFreeRequirements] = useState({});
   const [adminWhatsAppNumber, setAdminWhatsAppNumber] = useState("");
   const [paymentRequestShareUrl, setPaymentRequestShareUrl] = useState("");
   const [paymentRequestNotice, setPaymentRequestNotice] = useState("");
+  const mediaRecorderRef = useRef(null);
+  const recordingStreamRef = useRef(null);
+  const recordingChunksRef = useRef([]);
+  const recordingBytesRef = useRef(0);
+  const recordingTimeoutRef = useRef(null);
+  const t = (key) => VENDOR_COPY[language][key] || VENDOR_COPY.en[key] || key;
+  const localize = (value) => localizeVendorNotice(value, language);
+  const categoryLabel = (category) => language === "hi"
+    ? CATEGORY_COPY[category] || category
+    : category;
+
+  const toggleLanguage = () => {
+    const nextLanguage = language === "en" ? "hi" : "en";
+    setLanguage(nextLanguage);
+    try {
+      window.localStorage.setItem("vendor_portal_language", nextLanguage);
+    } catch {
+      setError(VENDOR_COPY[nextLanguage].languageSaveFailed);
+    }
+  };
+
+  const speakAloud = (text) => {
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      setError(t("speechUnavailable"));
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = language === "hi" ? "hi-IN" : "en-IN";
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const readButton = (text, label) => (
+    <button type="button" className="vendor-portal-read-button" aria-label={label}
+      title={label} onClick={() => speakAloud(text)}>🔊</button>
+  );
 
   const loadVendor = useCallback(async (user) => {
     const requestId = ++vendorRequestRef.current;
@@ -184,6 +395,10 @@ export default function VendorPortal() {
   useEffect(() => () => {
     recaptchaRef.current?.clear();
     recaptchaRef.current = null;
+    if (recordingTimeoutRef.current) window.clearTimeout(recordingTimeoutRef.current);
+    if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    window.speechSynthesis?.cancel();
   }, []);
 
   useEffect(() => {
@@ -368,6 +583,99 @@ export default function VendorPortal() {
     }
   };
 
+  const attachRequirementPhoto = async (item, file) => {
+    if (!file) return;
+    try {
+      const photo = await compressVendorPhoto(file);
+      setRequirementPhotos((current) => ({ ...current, [item.id]: photo }));
+      setLedgerError("");
+    } catch (photoError) {
+      setLedgerError(photoError.message || "Could not attach the bill photo.");
+    }
+  };
+
+  const attachMessagePhoto = async (file) => {
+    if (!file) return;
+    try {
+      const photo = await compressVendorPhoto(file);
+      setMessageAttachment({ kind: "image", ...photo });
+      setMessageError("");
+    } catch (photoError) {
+      setMessageError(photoError.message || "Could not attach the bill photo.");
+    }
+  };
+
+  const toggleVoiceRecording = async () => {
+    if (messageRecording) {
+      mediaRecorderRef.current?.stop();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setMessageError(t("noMicrophone"));
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordingStreamRef.current = stream;
+      const mimeType = ["audio/webm", "audio/mp4", "audio/ogg"]
+        .find((type) => MediaRecorder.isTypeSupported?.(type));
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      mediaRecorderRef.current = recorder;
+      recordingChunksRef.current = [];
+      recordingBytesRef.current = 0;
+      recorder.ondataavailable = (event) => {
+        if (event.data?.size) {
+          recordingChunksRef.current.push(event.data);
+          recordingBytesRef.current += event.data.size;
+          if (recordingBytesRef.current > 280000 && recorder.state === "recording") recorder.stop();
+        }
+      };
+      recorder.onerror = () => {
+        setMessageError(t("microphoneDenied"));
+        setMessageRecording(false);
+        if (recordingTimeoutRef.current) window.clearTimeout(recordingTimeoutRef.current);
+        recordingTimeoutRef.current = null;
+        recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+        recordingStreamRef.current = null;
+      };
+      recorder.onstop = async () => {
+        if (recordingTimeoutRef.current) window.clearTimeout(recordingTimeoutRef.current);
+        recordingTimeoutRef.current = null;
+        const blob = new Blob(recordingChunksRef.current, { type: recorder.mimeType || mimeType || "audio/webm" });
+        const contentType = blob.type.split(";")[0];
+        recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+        recordingStreamRef.current = null;
+        setMessageRecording(false);
+        if (!blob.size) return;
+        if (blob.size > 280000 || !["audio/webm", "audio/mp4", "audio/ogg"].includes(contentType)) {
+          setMessageError(t("recordingTooLarge"));
+          return;
+        }
+        try {
+          setMessageAttachment({
+            kind: "audio",
+            dataUrl: await blobToDataUrl(blob, contentType),
+            mimeType: contentType,
+            name: `voice-note.${contentType.split("/")[1]}`,
+          });
+          setMessageError("");
+        } catch (audioError) {
+          setMessageError(audioError.message || "Could not prepare the voice note.");
+        }
+      };
+      recorder.start(500);
+      setMessageRecording(true);
+      recordingTimeoutRef.current = window.setTimeout(() => {
+        if (recorder.state === "recording") recorder.stop();
+      }, 30000);
+      setMessageError("");
+    } catch (recordingError) {
+      recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recordingStreamRef.current = null;
+      setMessageError(recordingError.name === "NotAllowedError" ? t("microphoneDenied") : errorText(recordingError));
+    }
+  };
+
   const respondToRequirement = async (item, status) => {
     if (item.status !== "Pending Vendor Approval") return;
     const remark = requirementRemarks[item.id] || "";
@@ -425,11 +733,17 @@ export default function VendorPortal() {
         rateByVendor: true,
         pricingSource: "vendor",
         free: amount === 0,
+        ...(requirementPhotos[item.id] ? { photo: requirementPhotos[item.id] } : {}),
       };
     }
     try {
       await updateDoc(doc(db, "vendorRequirements", item.id), update);
       setRequirementRemarks((current) => ({ ...current, [item.id]: "" }));
+      setRequirementPhotos((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
       setLedgerError("");
     } catch (actionError) {
       setLedgerError("Could not update stock requirement: " + errorText(actionError));
@@ -548,9 +862,9 @@ export default function VendorPortal() {
     setActiveSection(section);
     setDrawerOpen(false);
   };
-  const submitVendorMessage = async (event) => {
-    event.preventDefault();
-    const body = messageDraft.trim();
+  const sendVendorMessage = async (messageText = messageDraft, attachment = messageAttachment) => {
+    const body = String(messageText || "").trim()
+      || (attachment?.kind === "audio" ? t("voiceNote") : attachment ? t("billPhoto") : "");
     if (!vendor || !authUser || !body || body.length > 2000) {
       setMessageError("Enter a message of 1–2,000 characters.");
       return;
@@ -570,132 +884,140 @@ export default function VendorPortal() {
         readByVendor: true,
         readByAdmin: false,
         broadcast: false,
+        ...(attachment ? { media: attachment } : {}),
       });
       setMessageDraft("");
+      setMessageAttachment(null);
     } catch (sendError) {
       setMessageError("Could not send message: " + errorText(sendError));
     } finally {
       setMessageSending(false);
     }
   };
+  const submitVendorMessage = (event) => {
+    event.preventDefault();
+    return sendVendorMessage();
+  };
 
   return (
     <main className="attendance-app vendor-portal-shell">
       <section className="attendance-login vendor-portal-card">
         <header className="vendor-portal-header">
-          <button type="button" className="vendor-portal-icon-button" aria-label="Open vendor navigation"
+          <button type="button" className="vendor-portal-icon-button" aria-label={t("openMenu")}
             aria-expanded={drawerOpen} aria-controls="vendor-portal-drawer" onClick={() => setDrawerOpen(true)}>☰</button>
-          <div className="vendor-portal-header-title"><strong>Eat &amp; Park</strong><small>VENDOR PORTAL</small></div>
+          <div className="vendor-portal-header-title"><strong>Eat &amp; Park</strong><small>{t("portal")}</small></div>
           <div className="vendor-portal-header-actions">
-            <button type="button" className="vendor-portal-notifications-button" aria-label={`Messages and notifications, ${unreadMessageCount} unread`}
+            <button type="button" className="vendor-portal-notifications-button" aria-label={`${t("messagesNotifications")}, ${unreadMessageCount} ${t("unread")}`}
               onClick={() => selectPortalSection("messages")} disabled={!vendor}>
               <span aria-hidden="true">🔔</span>{unreadMessageCount > 0 && <b className="vendor-portal-count">{unreadMessageCount}</b>}
             </button>
-            <button type="button" className="vendor-portal-logout" onClick={logout} disabled={!authUser}>Logout</button>
+            <button type="button" className="vendor-portal-language-button" aria-label={t("languageAria")} onClick={toggleLanguage}>{t("languageLabel")}</button>
+            <button type="button" className="vendor-portal-logout" onClick={logout} disabled={!authUser}>{t("logout")}</button>
           </div>
         </header>
 
         {drawerOpen && <>
-          <button type="button" className="vendor-portal-drawer-backdrop" aria-label="Close vendor navigation" onClick={() => setDrawerOpen(false)} />
-          <nav id="vendor-portal-drawer" className="vendor-portal-drawer" role="dialog" aria-modal="true" aria-label="Vendor portal navigation">
+          <button type="button" className="vendor-portal-drawer-backdrop" aria-label={t("closeMenu")} onClick={() => setDrawerOpen(false)} />
+          <nav id="vendor-portal-drawer" className="vendor-portal-drawer" role="dialog" aria-modal="true" aria-label={t("accountNavigation")}>
             <div className="vendor-portal-drawer-heading">
-              <div><strong>Vendor Portal</strong><small>{vendor?.name || "Account navigation"}</small></div>
-              <button type="button" className="attendance-menu-button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>×</button>
+              <div><strong>{t("drawerTitle")}</strong><small>{vendor?.name || t("accountNavigation")}</small></div>
+              <button type="button" className="attendance-menu-button" aria-label={t("closeMenu")} onClick={() => setDrawerOpen(false)}>×</button>
             </div>
             <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "overview" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("overview")}>
-              <span>Overview &amp; Payment Request</span>{vendor && <span>{currency(totalDue)}</span>}
+              <span>{t("overviewPayment")}</span>{vendor && <span>{currency(totalDue)}</span>}
             </button>
             <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "stock" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("stock")}>
-              <span>Stock Requests</span>{pendingStockCount > 0 && <b className="vendor-portal-count">{pendingStockCount}</b>}
+              <span>{t("stockRequests")}</span>{pendingStockCount > 0 && <b className="vendor-portal-count">{pendingStockCount}</b>}
             </button>
             <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "payments" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("payments")}>
-              <span>Payment Requests</span>{pendingPaymentCount > 0 && <b className="vendor-portal-count">{pendingPaymentCount}</b>}
+              <span>{t("paymentRequests")}</span>{pendingPaymentCount > 0 && <b className="vendor-portal-count">{pendingPaymentCount}</b>}
             </button>
             <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "ledger" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("ledger")}>
-              <span>Passbook · running balance</span>
+              <span>{t("passbook")}</span>
             </button>
             <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "messages" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("messages")}>
-              <span>Messages &amp; Notifications</span>{unreadMessageCount > 0 && <b className="vendor-portal-count">{unreadMessageCount}</b>}
+              <span>{t("messagesNotifications")}</span>{unreadMessageCount > 0 && <b className="vendor-portal-count">{unreadMessageCount}</b>}
             </button>
           </nav>
         </>}
 
-        {error && <div role="alert" className="vendor-portal-alert">{error}</div>}
+        {error && <div role="alert" className="vendor-portal-alert">{localize(error)}</div>}
         {authUser ? (
           vendorLoading ? (
-            <div role="status" className="vendor-portal-loading">Checking vendor account…</div>
+            <div role="status" className="vendor-portal-loading">{t("checkingAccount")}</div>
           ) : vendor ? (
             <>
               {activeSection === "overview" && <>
-              <section id="vendor-overview" aria-label="Vendor due summary">
+              <section id="vendor-overview" aria-label={t("overviewPayment")}>
                 <div className="vendor-portal-account">
                   <div>
-                    <div className="attendance-eyebrow">Supplier account</div>
+                    <div className="attendance-eyebrow">{t("supplierAccount")}</div>
                     <h1>{vendor.name}</h1>
-                    <div className="vendor-portal-muted">Registered phone · +91 {vendor.phone}</div>
+                    <div className="vendor-portal-muted">{t("registeredPhone")} · +91 {vendor.phone}</div>
                   </div>
-                  <span className="vendor-status">{vendorCategory(vendor)}</span>
+                  <span className="vendor-status">{categoryLabel(vendorCategory(vendor))}</span>
                 </div>
-                {ledgerError && <div role="alert" className="vendor-portal-alert">{ledgerError}</div>}
+                {ledgerError && <div role="alert" className="vendor-portal-alert">{localize(ledgerError)}</div>}
                 <div className="vendor-portal-due-hero">
-                  <small>Current Due</small>
-                  <strong aria-live="polite">{ledgerLoading ? "Loading…" : currency(totalDue)}</strong>
-                  <span>{approvedRequirements.length} approved stock order{approvedRequirements.length === 1 ? "" : "s"}</span>
+                  <div className="vendor-portal-summary-heading"><small>{t("currentDue")}</small>{readButton(`${t("currentDue")}: ${currency(totalDue)}`, t("speakCurrentDue"))}</div>
+                  <strong aria-live="polite">{ledgerLoading ? t("loading") : currency(totalDue)}</strong>
+                  <span>{approvedRequirements.length} {approvedRequirements.length === 1 ? t("approvedOrder") : t("approvedOrders")}</span>
                 </div>
                 <div className="vendor-portal-summary-grid">
                   <div className="vendor-portal-summary-card">
-                    <small>Approved Stock</small>
-                    <strong>{ledgerLoading ? "Loading…" : currency(approvedStockTotal)}</strong>
+                    <div className="vendor-portal-summary-heading"><small>{t("approvedStock")}</small>{readButton(`${t("approvedStock")}: ${currency(approvedStockTotal)}`, t("speakApprovedStock"))}</div>
+                    <strong>{ledgerLoading ? t("loading") : currency(approvedStockTotal)}</strong>
                   </div>
                   <div className="vendor-portal-summary-card">
-                    <small>Total Paid</small>
-                    <strong>{ledgerLoading ? "Loading…" : currency(paidTotal)}</strong>
+                    <div className="vendor-portal-summary-heading"><small>{t("totalPaid")}</small>{readButton(`${t("totalPaid")}: ${currency(paidTotal)}`, t("speakTotalPaid"))}</div>
+                    <strong>{ledgerLoading ? t("loading") : currency(paidTotal)}</strong>
                   </div>
                 </div>
                 <div className="vendor-portal-muted vendor-portal-due-breakdown">
-                  Opening due {currency(vendor.openingDue)} + legacy credit {currency(purchaseTotal)} + approved stock {currency(approvedStockTotal)} − payments {currency(paidTotal)}
+                  {t("openingDue")} {currency(vendor.openingDue)} + {t("legacyCredit")} {currency(purchaseTotal)} + {t("approvedStock").toLowerCase()} {currency(approvedStockTotal)} − {t("payments")} {currency(paidTotal)}
                 </div>
               </section>
 
               <form id="vendor-payment-request" className="vendor-portal-section vendor-portal-form" onSubmit={submitPaymentRequest}>
-                <h2 className="vendor-portal-section-title">Request a small / advance payment</h2>
-                <input className="vendor-portal-field" aria-label="Payment request amount" type="number" min="0.01" step="0.01" value={paymentRequestForm.amount}
-                  onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, amount: event.target.value })} placeholder="Amount (₹)" required />
-                <select className="vendor-portal-field" aria-label="Requested payment mode" value={paymentRequestForm.mode}
+                <h2 className="vendor-portal-section-title">{t("requestAdvance")}</h2>
+                <input className="vendor-portal-field" aria-label={t("amount")} type="number" min="0.01" step="0.01" value={paymentRequestForm.amount}
+                  onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, amount: event.target.value })} placeholder={t("amount")} required />
+                <select className="vendor-portal-field" aria-label={t("paymentRequests")} value={paymentRequestForm.mode}
                   onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, mode: event.target.value })}>
-                  <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option>
+                  <option value="cash">{t("cash")}</option><option value="upi">{t("upi")}</option><option value="bank">{t("bank")}</option>
                 </select>
-                <input className="vendor-portal-field" aria-label="Payment request note" value={paymentRequestForm.note}
+                <input className="vendor-portal-field" aria-label={t("optionalNote")} value={paymentRequestForm.note}
                   onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, note: event.target.value })}
-                  placeholder="Optional note" maxLength={500} />
+                  placeholder={t("optionalNote")} maxLength={500} />
                 <button type="submit" className="attendance-primary-button" disabled={requestSending || ledgerLoading}>
-                  <span>{requestSending ? "Sending…" : "Submit request"}</span><span>→</span>
+                  <span>{requestSending ? t("sending") : t("submitRequest")}</span><span>→</span>
                 </button>
                 {paymentRequestNotice && <div role="status" className="vendor-portal-notice">
-                  {paymentRequestNotice}
+                  {localize(paymentRequestNotice)}
                   <div className="vendor-portal-payment-share">
-                    {paymentRequestShareUrl && <a href={paymentRequestShareUrl} target="_blank" rel="noreferrer" className="attendance-primary-button">Send Request on WhatsApp</a>}
-                    <button type="button" className="vendor-portal-text-button" onClick={() => { setPaymentRequestNotice(""); setPaymentRequestShareUrl(""); }}>Dismiss</button>
+                    {paymentRequestShareUrl && <a href={paymentRequestShareUrl} target="_blank" rel="noreferrer" className="attendance-primary-button">{t("sendWhatsApp")}</a>}
+                    <button type="button" className="vendor-portal-text-button" onClick={() => { setPaymentRequestNotice(""); setPaymentRequestShareUrl(""); }}>{t("dismiss")}</button>
                   </div>
                 </div>}
               </form>
               </>}
 
               {["stock", "payments", "ledger"].includes(activeSection) && <div className="vendor-portal-filters">
-                <div className="vendor-portal-status-filters" aria-label="Filter active section by status">
-                  {[["all", "All"], ["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"]].map(([value, label]) => (
+                <div className="vendor-portal-status-filters" aria-label={t("filterStatus")}>
+                  {[["all", t("all")], ["pending", t("pending")], ["approved", t("approved")], ["rejected", t("rejected")]].map(([value, label]) => (
                     <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={statusFilter === value}
                       onClick={() => setStatusFilter(value)}>{label}</button>
                   ))}
                 </div>
                 <div className="vendor-portal-date-filters">
-                  <label>From date<input className="vendor-portal-field" aria-label="Filter from date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
-                  <label>To date<input className="vendor-portal-field" aria-label="Filter to date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
+                  <label>{t("fromDate")}<input className="vendor-portal-field" aria-label={t("fromDate")} type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
+                  <label>{t("toDate")}<input className="vendor-portal-field" aria-label={t("toDate")} type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
                 </div>
               </div>}
 
-              {activeSection === "stock" && <section id="vendor-stock-requests" className="vendor-portal-section" aria-label="Stock requests">
-                <h2 className="vendor-portal-section-title">Stock Requests</h2>
+              {activeSection === "stock" && <section id="vendor-stock-requests" className="vendor-portal-section" aria-label={t("stockRequests")}>
+                <h2 className="vendor-portal-section-title">{t("stockRequests")}</h2>
+                {ledgerError && <div role="alert" className="vendor-portal-alert">{localize(ledgerError)}</div>}
                 <div className="vendor-portal-list">
                   {filteredRequirements.map((item) => (
                     <article key={item.id} className="vendor-portal-stock-item">
@@ -703,18 +1025,20 @@ export default function VendorPortal() {
                         <strong className="vendor-portal-stock-description">
                           {(item.items || []).map((stock) => `${stock.name} × ${stock.quantity} ${stock.unit || ""}${stock.unitPrice == null ? "" : ` @ ${currency(stock.unitPrice)}`}`).join(" · ") || item.description || "Stock requirement"}
                         </strong>
-                        <StatusBadge value={item.status || "Pending Vendor Approval"} />
+                        <StatusBadge value={item.status || "Pending Vendor Approval"} language={language} />
                       </div>
                       <div className="vendor-portal-stock-meta">
-                        <span className="vendor-status">{requirementCategory(item)}</span>
-                        {item.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
-                        <span>{item.date || "Date unavailable"}</span>
+                        <span className="vendor-status">{categoryLabel(requirementCategory(item))}</span>
+                        {item.rateByVendor && <span className="vendor-status">{t("rateByVendor")}</span>}
+                        <span>{item.date || t("dateUnavailable")}</span>
                       </div>
                       {item.note && <p className="vendor-portal-muted">{item.note}</p>}
+                      {(item.photo?.dataUrl || requirementPhotos[item.id]) && <img className="vendor-portal-bill-photo"
+                        src={(requirementPhotos[item.id] || item.photo).dataUrl} alt={t("billPhoto")} />}
                       <div className="vendor-portal-stock-amount">
                         {item.status === "Pending Vendor Approval" && Number(item.amount) === 0
                           && (item.items || []).every((stock) => stock.unitPrice == null)
-                          ? "Vendor to quote"
+                          ? t("vendorToQuote")
                           : currency(item.amount)}
                       </div>
                       {item.status === "Pending Vendor Approval" && <>
@@ -722,148 +1046,180 @@ export default function VendorPortal() {
                           {quoteItemsFor(item).map((stock, index) => (
                             <Fragment key={`${item.id}-${index}`}>
                               <strong className="vendor-portal-quote-name">{stock.name} · {stock.unit}</strong>
-                              <input className="vendor-portal-field" aria-label={`Delivered quantity for ${stock.name}`} type="number" min="0.01" step="0.01"
-                                value={stock.quantity} onChange={(event) => updateRequirementQuote(item, index, "quantity", event.target.value)} placeholder="Qty" />
-                              <input className="vendor-portal-field" aria-label={`Unit rate for ${stock.name}`} type="number" min="0" step="0.01"
-                                value={stock.unitPrice} onChange={(event) => updateRequirementQuote(item, index, "unitPrice", event.target.value)} placeholder="Rate ₹" />
-                              <input className="vendor-portal-field" aria-label={`Item total for ${stock.name}`} type="number" min="0" step="0.01"
-                                value={stock.total} onChange={(event) => updateRequirementQuote(item, index, "total", event.target.value)} placeholder="Item total ₹" />
+                              <input className="vendor-portal-field" aria-label={`${t("deliveredQuantity")} ${stock.name}`} type="number" min="0.01" step="0.01"
+                                value={stock.quantity} onChange={(event) => updateRequirementQuote(item, index, "quantity", event.target.value)} placeholder={t("deliveredQuantity")} />
+                              <input className="vendor-portal-field" aria-label={`${t("unitRate")} ${stock.name}`} type="number" min="0" step="0.01"
+                                value={stock.unitPrice} onChange={(event) => updateRequirementQuote(item, index, "unitPrice", event.target.value)} placeholder={`${t("unitRate")} ₹`} />
+                              <input className="vendor-portal-field" aria-label={`${t("itemTotal")} ${stock.name}`} type="number" min="0" step="0.01"
+                                value={stock.total} onChange={(event) => updateRequirementQuote(item, index, "total", event.target.value)} placeholder={`${t("itemTotal")} ₹`} />
                             </Fragment>
                           ))}
                         </div>
                         <div className="vendor-portal-grand-total">
-                          <span>Grand total</span>
+                          <span>{t("grandTotal")}</span>
                           <strong>{currency(quoteItemsFor(item).reduce((sum, stock) => sum + (Number(stock.total) || 0), 0))}</strong>
                         </div>
                         <label className="vendor-portal-free-check">
                           <input type="checkbox" checked={freeRequirements[item.id] === true} onChange={(event) => setFreeRequirements((current) => ({ ...current, [item.id]: event.target.checked }))} />
-                          Mark this requirement free / zero cost
+                          {t("markFree")}
                         </label>
-                        <input className="vendor-portal-field" aria-label="Remark on stock requirement" value={requirementRemarks[item.id] || ""}
+                        <input className="vendor-portal-field" aria-label={t("optionalRemark")} value={requirementRemarks[item.id] || ""}
                           onChange={(event) => setRequirementRemarks({ ...requirementRemarks, [item.id]: event.target.value })}
-                          placeholder="Optional remark / price correction" maxLength={500} />
+                          placeholder={t("optionalRemark")} maxLength={500} />
+                        <label className="vendor-portal-attachment-label">
+                          📷 {t("attachPhoto")}
+                          <input type="file" accept="image/*" capture="environment"
+                            onChange={(event) => { attachRequirementPhoto(item, event.target.files?.[0]); event.target.value = ""; }} />
+                        </label>
                         <div className="vendor-portal-quote-actions">
                           <button type="button" className="attendance-primary-button" onClick={() => respondToRequirement(item, "Approved")}>
-                            <span>Approve &amp; Submit</span><span>✓</span>
+                            <span>{t("approveSubmit")}</span><span>✓</span>
                           </button>
-                          <button type="button" className="vendor-portal-reject-button" onClick={() => respondToRequirement(item, "Rejected")}>Reject</button>
+                          <button type="button" className="vendor-portal-reject-button" onClick={() => respondToRequirement(item, "Rejected")}>{t("rejectAction")}</button>
                         </div>
                       </>}
-                      {item.vendorRemark && <div className="vendor-portal-muted vendor-portal-remark">Remark: {item.vendorRemark}</div>}
+                      {item.vendorRemark && <div className="vendor-portal-muted vendor-portal-remark">{t("optionalRemark")}: {item.vendorRemark}</div>}
                     </article>
                   ))}
-                  {!ledgerLoading && filteredRequirements.length === 0 && <div className="vendor-portal-empty">No stock requests match these filters.</div>}
+                  {!ledgerLoading && filteredRequirements.length === 0 && <div className="vendor-portal-empty">{t("noStockRequests")}</div>}
                 </div>
               </section>}
 
-              {activeSection === "payments" && <section className="vendor-portal-section" aria-label="Payment requests">
-                <h2 className="vendor-portal-section-title">Payment Requests</h2>
+              {activeSection === "payments" && <section className="vendor-portal-section" aria-label={t("paymentRequests")}>
+                <h2 className="vendor-portal-section-title">{t("paymentRequests")}</h2>
                 <div className="vendor-portal-list">
                   {filteredPaymentRequests.map((item) => (
                     <article key={item.id} className="vendor-portal-payment-row">
                       <div className="vendor-portal-stock-heading">
-                        <strong>{currency(item.amount)}</strong><StatusBadge value={item.status} />
+                        <strong>{currency(item.amount)}</strong><StatusBadge value={item.status} language={language} />
                       </div>
-                      <div className="vendor-portal-muted">{item.date || "Date unavailable"}{item.note ? ` · ${item.note}` : ""}</div>
+                      <div className="vendor-portal-muted">{item.date || t("dateUnavailable")}{item.note ? ` · ${item.note}` : ""}</div>
                       {item.rejectionReason && <div className="vendor-portal-rejection">{item.rejectionReason}</div>}
-                      {item.status === "Approved" && <div className="vendor-portal-paid-amount">Paid {currency(item.approvedAmount)}</div>}
+                      {item.status === "Approved" && <div className="vendor-portal-paid-amount">{t("paid")} {currency(item.approvedAmount)}</div>}
                     </article>
                   ))}
-                  {!ledgerLoading && filteredPaymentRequests.length === 0 && <div className="vendor-portal-empty">No payment requests match these filters.</div>}
+                  {!ledgerLoading && filteredPaymentRequests.length === 0 && <div className="vendor-portal-empty">{t("noPaymentRequests")}</div>}
                 </div>
               </section>}
 
-              {activeSection === "ledger" && <section id="vendor-passbook" className="vendor-portal-section" aria-label="Passbook and ledger">
-                <h2 className="vendor-portal-section-title">Passbook · running balance</h2>
+              {activeSection === "ledger" && <section id="vendor-passbook" className="vendor-portal-section" aria-label={t("passbook")}>
+                <h2 className="vendor-portal-section-title">{t("passbookTitle")}</h2>
                 <div className="vendor-portal-list">
                   {filteredLedger.map((item) => (
                     <article key={`${item.kind}-${item.id}`} className="vendor-portal-ledger-row">
                       <div>
                         <strong className="vendor-portal-ledger-description">{item.description}</strong>
                         <div className="vendor-portal-muted vendor-portal-ledger-meta">
-                          {item.date || "Date unavailable"} · {item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : "Stock"}
-                          {item.reference ? ` · ${item.reference}` : ""} {item.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
+                          {item.date || t("dateUnavailable")} · {item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : t("stockRequests")}
+                          {item.reference ? ` · ${item.reference}` : ""} {item.rateByVendor && <span className="vendor-status">{t("rateByVendor")}</span>}
                         </div>
                       </div>
                       <div className="vendor-portal-ledger-balance">
                         <strong className={item.delta < 0 ? "is-credit" : "is-debit"}>
                           {item.delta < 0 ? "−" : "+"}{currency(Math.abs(item.delta))}
                         </strong>
-                        <small>Balance {currency(item.balance)}</small>
+                        <small>{t("balance")} {currency(item.balance)}</small>
                       </div>
                     </article>
                   ))}
-                  {!ledgerLoading && filteredLedger.length === 0 && <div className="vendor-portal-empty">No transactions in this date range.</div>}
+                  {!ledgerLoading && filteredLedger.length === 0 && <div className="vendor-portal-empty">{t("noTransactions")}</div>}
                 </div>
               </section>}
 
-              {activeSection === "messages" && <section className="vendor-portal-section vendor-portal-messages" aria-label="Messages and notifications">
-                <h2 className="vendor-portal-section-title">Messages &amp; Notifications</h2>
-                <p className="vendor-portal-muted">Send a question to the restaurant or read its announcements and replies.</p>
-                {messageError && <div role="alert" className="vendor-portal-alert">{messageError}</div>}
-                <div className="vendor-portal-message-filters" aria-label="Filter messages">
-                  {[["all", "All"], ["unread", "Unread"], ["read", "Read"]].map(([value, label]) => (
+              {activeSection === "messages" && <section className="vendor-portal-section vendor-portal-messages" aria-label={t("messagesNotifications")}>
+                <h2 className="vendor-portal-section-title">{t("messagesNotifications")}</h2>
+                <p className="vendor-portal-muted">{t("messageHelp")}</p>
+                {messageError && <div role="alert" className="vendor-portal-alert">{localize(messageError)}</div>}
+                <div className="vendor-portal-message-filters" aria-label={t("filterMessages")}>
+                  {[["all", t("allMessages")], ["unread", t("unread")], ["read", t("read")]].map(([value, label]) => (
                     <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={messageFilter === value}
                       onClick={() => setMessageFilter(value)}>{label}</button>
                   ))}
                 </div>
                 <div className="vendor-portal-date-filters">
-                  <label>From date<input className="vendor-portal-field" aria-label="Filter messages from date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
-                  <label>To date<input className="vendor-portal-field" aria-label="Filter messages to date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
+                  <label>{t("fromDate")}<input className="vendor-portal-field" aria-label={t("fromDate")} type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
+                  <label>{t("toDate")}<input className="vendor-portal-field" aria-label={t("toDate")} type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
                 </div>
                 <div className="vendor-portal-message-thread" role="log" aria-live="polite">
                   {filteredMessages.map((message) => (
                     <article key={message.id} className={`vendor-portal-message ${message.senderRole === "vendor" ? "is-own" : "is-incoming"}`}>
                       <div className="vendor-portal-message-meta">
-                        <strong>{message.senderRole === "vendor" ? "You" : message.senderName || "Restaurant Admin"}</strong>
-                        <span>{message.type === "notification" ? (message.broadcast ? "Announcement" : "Notification") : "Message"}</span>
+                        <strong>{message.senderRole === "vendor" ? t("you") : message.senderName || "Restaurant Admin"}</strong>
+                        <span>{message.type === "notification" ? (message.broadcast ? t("announcement") : t("notification")) : t("message")}</span>
+                        {message.senderRole === "admin" && readButton(`${message.senderName || t("messagesNotifications")}. ${message.body}`, t("speakMessage"))}
                       </div>
                       <p>{message.body}</p>
-                      <small>{message.date || new Date(message.createdAt || 0).toLocaleDateString("en-IN")}</small>
+                      {message.media?.kind === "image" && <img className="vendor-portal-message-photo" src={message.media.dataUrl} alt={t("billPhoto")} />}
+                      {message.media?.kind === "audio" && <audio className="vendor-portal-message-audio" controls preload="metadata" src={message.media.dataUrl}>{t("voiceNote")}</audio>}
+                      <small>{message.date || new Date(message.createdAt || 0).toLocaleDateString(language === "hi" ? "hi-IN" : "en-IN")}</small>
                     </article>
                   ))}
-                  {!filteredMessages.length && <div className="vendor-portal-empty">No messages match these filters.</div>}
+                  {!filteredMessages.length && <div className="vendor-portal-empty">{t("noMessages")}</div>}
                 </div>
                 <form className="vendor-portal-message-compose" onSubmit={submitVendorMessage}>
-                  <label htmlFor="vendor-message-draft">Message the restaurant</label>
+                  <strong className="vendor-portal-quick-reply-heading">{t("quickReplies")}</strong>
+                  <div className="vendor-portal-quick-replies">
+                    <button type="button" onClick={() => sendVendorMessage(language === "hi" ? "ठीक है, समझ गया" : "Okay, understood")} disabled={messageSending}>👍 {t("quickOkay")}</button>
+                    <button type="button" onClick={() => sendVendorMessage(language === "hi" ? "सामान लेकर आ रहा हूँ" : "On the way with stock")} disabled={messageSending}>🚚 {t("quickStock")}</button>
+                    <button type="button" onClick={() => sendVendorMessage(language === "hi" ? "मुझे कॉल कर लीजिए" : "Please call me")} disabled={messageSending}>📞 {t("quickCall")}</button>
+                  </div>
+                  <label htmlFor="vendor-message-draft">{t("messageInput")}</label>
                   <textarea id="vendor-message-draft" className="vendor-portal-field" maxLength={2000} rows={3}
                     value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)}
-                    placeholder="Ask about a stock rate, approval, or payment…" required />
-                  <button type="submit" className="attendance-primary-button" disabled={messageSending || !messageDraft.trim()}>
-                    <span>{messageSending ? "Sending…" : "Send message"}</span><span>→</span>
+                    placeholder={t("messagePlaceholder")} required={!messageAttachment} />
+                  {messageAttachment && <div className="vendor-portal-attachment-preview">
+                    {messageAttachment.kind === "image"
+                      ? <img src={messageAttachment.dataUrl} alt={t("billPhoto")} />
+                      : <audio controls preload="metadata" src={messageAttachment.dataUrl}>{t("voiceNote")}</audio>}
+                    <span>{t("attachmentReady")}</span>
+                    <button type="button" aria-label={t("removeAttachment")} onClick={() => setMessageAttachment(null)}>×</button>
+                  </div>}
+                  <div className="vendor-portal-compose-actions">
+                    <label className="vendor-portal-attachment-label">
+                      📷 {t("attachPhoto")}
+                      <input type="file" accept="image/*" capture="environment"
+                        onChange={(event) => { attachMessagePhoto(event.target.files?.[0]); event.target.value = ""; }} />
+                    </label>
+                    <button type="button" className={`vendor-portal-record-button${messageRecording ? " is-recording" : ""}`}
+                      onClick={toggleVoiceRecording} aria-label={messageRecording ? t("stopRecording") : t("recordVoice")}>
+                      {messageRecording ? "⏹️" : "🎤"} {messageRecording ? t("stopRecording") : t("recordVoice")}
+                    </button>
+                  </div>
+                  <button type="submit" className="attendance-primary-button" disabled={messageSending || (!messageDraft.trim() && !messageAttachment)}>
+                    <span>{messageSending ? t("sendingMessage") : t("sendMessage")}</span><span>→</span>
                   </button>
                 </form>
               </section>}
             </>
           ) : (
             <div className="vendor-portal-unlinked">
-              <p>{error || "This phone is not linked to an active vendor account. Contact the restaurant administrator."}</p>
-              <button type="button" onClick={logout} className="attendance-primary-button"><span>Use another phone</span><span>↪</span></button>
+              <p>{localize(error) || t("phoneUnlinked")}</p>
+              <button type="button" onClick={logout} className="attendance-primary-button"><span>{t("useAnotherPhone")}</span><span>↪</span></button>
             </div>
           )
         ) : (
           <div className="vendor-portal-login">
-            <div className="attendance-eyebrow">Supplier account</div>
-            <h1>Vendor login</h1>
-            <p className="vendor-portal-muted">Verify the phone number registered with the restaurant to view your account ledger.</p>
+            <div className="attendance-eyebrow">{t("supplierAccount")}</div>
+            <h1>{t("loginTitle")}</h1>
+            <p className="vendor-portal-muted">{t("verifyPhoneHelp")}</p>
             <div id="vendor-phone-recaptcha"></div>
             {!confirmationResult ? <>
-              <label>Registered phone number
+              <label>{t("registeredPhoneLabel")}
                 <input className="vendor-portal-field" type="tel" inputMode="tel" autoComplete="tel" maxLength={16}
-                  value={phone} placeholder="+91, 0, or 10-digit number" onChange={(event) => setPhone(event.target.value)} />
+                  value={phone} placeholder={t("phonePlaceholder")} onChange={(event) => setPhone(event.target.value)} />
               </label>
-              <p className="vendor-portal-muted">Firebase will send a one-time SMS verification code to the registered phone.</p>
+              <p className="vendor-portal-muted">{t("sendSmsHelp")}</p>
               <button type="button" className="attendance-primary-button" disabled={sendingCode || !normalizeIndianPhone(phone)} onClick={sendSmsCode}>
-                <span>{sendingCode ? "Sending SMS…" : "Send verification code"}</span><span>→</span>
+                <span>{sendingCode ? t("sendingSms") : t("sendSms")}</span><span>→</span>
               </button>
             </> : <>
-              <p className="vendor-portal-muted">Enter the SMS code sent to +91 {normalizeIndianPhone(phone)}.</p>
-              <label>SMS verification code
+              <p className="vendor-portal-muted">{t("enterSms")} +91 {normalizeIndianPhone(phone)}.</p>
+              <label>{t("smsCode")}
                 <input className="vendor-portal-field" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                  value={smsCode} placeholder="6-digit code" onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+                  value={smsCode} placeholder={t("smsCodePlaceholder")} onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
               </label>
               <button type="button" className="attendance-primary-button" disabled={verifying || !/^\d{6}$/.test(smsCode)} onClick={verifySmsCode}>
-                <span>{verifying ? "Verifying…" : "Verify and sign in"}</span><span>→</span>
+                <span>{verifying ? t("verifying") : t("verifySignIn")}</span><span>→</span>
               </button>
               <button type="button" className="vendor-portal-secondary-button" disabled={verifying} onClick={() => {
                 recaptchaRef.current?.clear();
@@ -873,13 +1229,13 @@ export default function VendorPortal() {
                 setConfirmationResult(null);
                 setSmsCode("");
                 setError("");
-              }}>Change phone number</button>
+              }}>{t("changePhone")}</button>
             </>}
           </div>
         )}
 
         <div className="attendance-login-footer">
-          <a href="/" className="vendor-portal-footer-link">Return to customer ordering</a>
+          <a href="/" className="vendor-portal-footer-link">{t("returnCustomer")}</a>
         </div>
       </section>
     </main>

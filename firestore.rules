@@ -45,11 +45,35 @@ service cloud.firestore {
           && (!data.loginEnabled
             || (data.phone is string && data.phone.matches('^[6-9][0-9]{9}$'))));
     }
+    function validVendorPhoto(photo) {
+      return photo is map
+        && photo.keys().hasOnly(['dataUrl', 'mimeType', 'name'])
+        && photo.keys().hasAll(['dataUrl', 'mimeType', 'name'])
+        && photo.dataUrl is string && photo.dataUrl.size() <= 700000
+        && photo.dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$')
+        && photo.mimeType == 'image/jpeg'
+        && photo.name is string && photo.name.size() <= 100;
+    }
+    function validVendorMessageMedia(media) {
+      return media is map
+        && media.keys().hasOnly(['kind', 'dataUrl', 'mimeType', 'name'])
+        && media.keys().hasAll(['kind', 'dataUrl', 'mimeType', 'name'])
+        && media.kind in ['image', 'audio']
+        && media.dataUrl is string
+        && media.name is string && media.name.size() <= 100
+        && (media.kind == 'image'
+          ? media.dataUrl.size() <= 700000
+            && media.dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$')
+            && media.mimeType == 'image/jpeg'
+          : media.dataUrl.size() <= 400000
+            && media.mimeType in ['audio/webm', 'audio/mp4', 'audio/ogg']
+            && media.dataUrl.matches('^data:audio/(webm|mp4|ogg);base64,[A-Za-z0-9+/]+=*$'));
+    }
     function validVendorMessage(data) {
       return data.keys().hasOnly([
           'vendorId', 'senderRole', 'senderId', 'senderName', 'body', 'type',
           'date', 'createdAt', 'readByVendor', 'readByAdmin', 'broadcast',
-          'readByVendorAt', 'readByAdminAt'
+          'readByVendorAt', 'readByAdminAt', 'media'
         ])
         && data.keys().hasAll([
           'vendorId', 'senderRole', 'senderId', 'senderName', 'body', 'type',
@@ -67,6 +91,7 @@ service cloud.firestore {
         && data.readByVendor is bool
         && data.readByAdmin is bool
         && data.broadcast is bool
+        && (!('media' in data) || validVendorMessageMedia(data.media))
         && (!('readByVendorAt' in data) || data.readByVendorAt is int)
         && (!('readByAdminAt' in data) || data.readByAdminAt is int);
     }
@@ -725,7 +750,7 @@ service cloud.firestore {
         || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
       allow create: if isStaff()
         && request.resource.data.keys().hasOnly([
-          'vendorId', 'category', 'items', 'amount', 'note', 'status', 'date', 'createdAt', 'createdBy'
+          'vendorId', 'category', 'items', 'amount', 'note', 'status', 'date', 'createdAt', 'createdBy', 'photo'
         ])
         && request.resource.data.keys().hasAll([
           'vendorId', 'category', 'items', 'amount', 'note', 'status', 'date', 'createdAt', 'createdBy'
@@ -745,19 +770,21 @@ service cloud.firestore {
         && request.resource.data.status == 'Pending Vendor Approval'
         && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.createdAt is int
-        && request.resource.data.createdBy == request.auth.uid;
+        && request.resource.data.createdBy == request.auth.uid
+        && (!('photo' in request.resource.data) || validVendorPhoto(request.resource.data.photo));
       allow update: if isStaff()
         || (resource.data.status == 'Pending Vendor Approval'
           && vendorOwns(resource.data.vendorId)
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly([
               'status', 'vendorRemark', 'respondedAt', 'items', 'amount',
-              'rateByVendor', 'pricingSource', 'free'
+              'rateByVendor', 'pricingSource', 'free', 'photo'
             ])
           && request.resource.data.status in ['Approved', 'Rejected']
           && request.resource.data.vendorRemark is string
           && request.resource.data.vendorRemark.size() <= 500
           && request.resource.data.respondedAt is int
+          && (!('photo' in request.resource.data) || validVendorPhoto(request.resource.data.photo))
           && (
             request.resource.data.status == 'Rejected'
             || (

@@ -199,9 +199,85 @@
 .vendor-message-meta {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 10px;
   color: #ffd09b;
   font-size: 10px;
+}
+
+.vendor-message-read-button {
+  flex: 0 0 auto;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 2px 6px;
+  border: 1px solid #48546a;
+  border-radius: 9px;
+  background: #202a3b;
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.vendor-message-photo {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  max-height: 260px;
+  margin: 8px 0;
+  border: 1px solid #30394c;
+  border-radius: 10px;
+  object-fit: contain;
+  background: #0c1421;
+}
+
+.vendor-message-audio {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 8px 0;
+}
+
+.vendor-message-attachment {
+  position: relative;
+  display: grid;
+  gap: 7px;
+  color: #c4ccda;
+  font-size: 11px;
+}
+
+.vendor-message-attachment img {
+  width: min(100%, 240px);
+  max-height: 180px;
+  border: 1px solid #30394c;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.vendor-message-attachment-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  min-height: 40px;
+  padding: 7px 10px;
+  overflow: hidden;
+  border: 1px solid #48546a;
+  border-radius: 10px;
+  background: #202a3b;
+  color: #f5f7fb;
+  font-size: 11px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.vendor-message-attachment-label input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .vendor-message-bubble p {

@@ -6,6 +6,7 @@ import {
 import { db, auth } from "./firebase";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
 import { collectVendorCategories, vendorCategory, VENDOR_ITEM_TEMPLATES } from "./lib/vendorCategories";
+import { compressVendorPhoto } from "./lib/vendorMedia";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import "./VendorManagement.css";
 
@@ -49,6 +50,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [messages, setMessages] = useState([]);
   const [messageVendorId, setMessageVendorId] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
+  const [messageAttachment, setMessageAttachment] = useState(null);
   const [messageType, setMessageType] = useState("message");
   const [broadcastMessage, setBroadcastMessage] = useState(false);
   const [messageSaving, setMessageSaving] = useState(false);
@@ -61,6 +63,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
   const [editingVendor, setEditingVendor] = useState("");
   const [requirement, setRequirement] = useState({ category: "", vendorId: "", note: "", items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }] });
+  const [requirementPhoto, setRequirementPhoto] = useState(null);
   const [requestAmounts, setRequestAmounts] = useState({});
   const [paymentForm, setPaymentForm] = useState({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "" });
   const [paymentEditor, setPaymentEditor] = useState(null);
@@ -222,6 +225,25 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     : activeVendors[0]?.id || "";
   const selectedMessageVendor = activeVendors.find((vendor) => vendor.id === activeMessageVendorId);
   const messageThread = messages.filter((message) => message.vendorId === activeMessageVendorId);
+  const speakMessage = (text) => {
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      showNotice("Read-aloud is not supported in this browser.", "error");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "en-IN";
+    window.speechSynthesis.speak(utterance);
+  };
+  const choosePhoto = async (file, onReady) => {
+    if (!file) return;
+    try {
+      onReady(await compressVendorPhoto(file));
+      showNotice("Photo attached.");
+    } catch (error) {
+      showNotice(error.message || "Could not attach the photo.", "error");
+    }
+  };
 
   useEffect(() => {
     if (sectionTab !== "messages" || !activeMessageVendorId) return undefined;
@@ -253,7 +275,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
 
   const sendAdminMessage = async (event) => {
     event.preventDefault();
-    const body = messageDraft.trim();
+    const body = messageDraft.trim() || (messageAttachment ? "Bill / slip photo" : "");
     const targets = broadcastMessage ? activeVendors : [selectedMessageVendor].filter(Boolean);
     if (!body || body.length > 2000 || !targets.length) {
       showNotice(!body ? "Enter a message before sending." : "Select an active vendor to receive this message.", "error");
@@ -277,11 +299,13 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             readByVendor: false,
             readByAdmin: true,
             broadcast: broadcastMessage,
+            ...(messageAttachment ? { media: messageAttachment } : {}),
           });
         });
         await batch.commit();
       }
       setMessageDraft("");
+      setMessageAttachment(null);
       setBroadcastMessage(false);
       setMessageType("message");
       showNotice(broadcastMessage
@@ -412,6 +436,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         date: todayKey(),
         createdAt: nowMillis(),
         createdBy: auth.currentUser?.uid || "",
+        ...(requirementPhoto ? { photo: requirementPhoto } : {}),
       });
       const message = [
         `Namaste ${targetVendor.name},`,
@@ -425,6 +450,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       const shareUrl = whatsappUrl(targetVendor.phone, message);
       setPendingShare(shareUrl ? { url: shareUrl, vendorName: targetVendor.name } : null);
       setRequirement({ category: "", vendorId: "", note: "", items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }] });
+      setRequirementPhoto(null);
       showNotice(shareUrl
         ? "Stock requirement saved. Send it to the vendor on WhatsApp."
         : "Stock requirement saved. Add a valid vendor phone number to share it on WhatsApp.");
@@ -668,8 +694,13 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                 <div className="vendor-message-meta">
                   <strong>{message.senderRole === "admin" ? "You" : message.senderName || "Vendor"}</strong>
                   <span>{message.type === "notification" ? (message.broadcast ? "Broadcast" : "Notification") : "Message"}</span>
+                  <button type="button" className="vendor-message-read-button"
+                    aria-label={`Read message from ${message.senderName || "vendor"} aloud`}
+                    onClick={() => speakMessage(`${message.senderName || "Vendor"}. ${message.body}`)}>🔊</button>
                 </div>
                 <p>{message.body}</p>
+                {message.media?.kind === "image" && <img className="vendor-message-photo" src={message.media.dataUrl} alt="Vendor bill or slip" />}
+                {message.media?.kind === "audio" && <audio className="vendor-message-audio" controls preload="metadata" src={message.media.dataUrl}>Voice note</audio>}
                 <small>{message.date || stampDate(message.createdAt)}</small>
               </article>
             ))}
@@ -691,8 +722,18 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             </select>
           </div>
           <textarea className={field} aria-label="Message or notification" maxLength={2000} rows={3} value={messageDraft}
-            onChange={(event) => setMessageDraft(event.target.value)} placeholder="Write a reply, alert, or announcement…" required />
-          <button type="submit" className={`${button} primary`} disabled={messageSaving || !messageDraft.trim() || !activeVendors.length}>
+            onChange={(event) => setMessageDraft(event.target.value)} placeholder="Write a reply, alert, or announcement…" required={!messageAttachment} />
+          {messageAttachment && <div className="vendor-message-attachment">
+            <img src={messageAttachment.dataUrl} alt="Attached bill or slip" />
+            <span>Bill / slip photo attached</span>
+            <button type="button" className={button} onClick={() => setMessageAttachment(null)}>Remove photo</button>
+          </div>}
+          <label className="vendor-message-attachment-label">
+            📷 Attach bill / slip photo
+            <input type="file" accept="image/*" capture="environment"
+              onChange={(event) => { choosePhoto(event.target.files?.[0], setMessageAttachment); event.target.value = ""; }} />
+          </label>
+          <button type="submit" className={`${button} primary`} disabled={messageSaving || (!messageDraft.trim() && !messageAttachment) || !activeVendors.length}>
             {messageSaving ? "Sending…" : broadcastMessage ? "Broadcast notification" : messageType === "notification" ? "Send notification" : "Send message"}
           </button>
         </form>
@@ -761,13 +802,17 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
               <select className={field} value={requirement.category} onChange={(event) => {
                 const category = event.target.value;
                 const unit = (VENDOR_ITEM_TEMPLATES[category] || [])[0]?.unit || "unit";
+                setRequirementPhoto(null);
                 setRequirement({ ...requirement, category, vendorId: "", items: [{ name: "", quantity: "1", unit, unitPrice: "" }] });
               }} required>
                 <option value="">Choose category</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}
               </select>
             </label>
             <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Step 2 · Vendor
-              <select className={field} value={requirement.vendorId} onChange={(event) => setRequirement({ ...requirement, vendorId: event.target.value })} required disabled={!requirement.category}>
+              <select className={field} value={requirement.vendorId} onChange={(event) => {
+                if (event.target.value !== requirement.vendorId) setRequirementPhoto(null);
+                setRequirement({ ...requirement, vendorId: event.target.value });
+              }} required disabled={!requirement.category}>
                 <option value="">Choose vendor</option>{vendorsForRequirement.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
               </select>
             </label>
@@ -795,6 +840,16 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             </div>
             <button type="button" className={button} disabled={requirement.items.length >= 50} onClick={() => setRequirement({ ...requirement, items: [...requirement.items, { name: "", quantity: "1", unit: (VENDOR_ITEM_TEMPLATES[requirement.category] || [])[0]?.unit || "unit", unitPrice: "" }] })}>+ Add item</button>
             <textarea className={field} maxLength={500} value={requirement.note} onChange={(event) => setRequirement({ ...requirement, note: event.target.value })} placeholder="Optional note / delivery details" />
+            {requirementPhoto && <div className="vendor-message-attachment">
+              <img src={requirementPhoto.dataUrl} alt="Stock requirement bill or slip" />
+              <span>Bill / slip photo attached</span>
+              <button type="button" className={button} onClick={() => setRequirementPhoto(null)}>Remove photo</button>
+            </div>}
+            <label className="vendor-message-attachment-label">
+              📷 Attach bill / slip photo
+              <input type="file" accept="image/*" capture="environment"
+                onChange={(event) => { choosePhoto(event.target.files?.[0], setRequirementPhoto); event.target.value = ""; }} />
+            </label>
           </div>
           <div style={{ color: "#9ba8ba", fontSize: 12, margin: "10px 0" }}>Requirement total: <strong style={{ color: "#f5f7fb" }}>{requirement.items.some((item) => item.unitPrice.trim()) ? money(itemTotal) : "Vendor to quote"}</strong> · Pending approval does not change due.</div>
           <button type="submit" className={`${button} primary`} disabled={saving || !activeVendors.length}>{saving ? "Sending…" : "Send for vendor approval"}</button>
@@ -835,7 +890,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         <h3 style={{ fontSize: 13, color: "#c4ccda", margin: "14px 0 8px" }}>Stock requirements</h3>
         {allRequirements.map((entry) => (
           <article key={entry.id} style={{ padding: "12px 0", borderTop: "1px solid #293448", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <div><strong>{selectedVendor(entry.vendorId)}</strong> <span className="vendor-status">{requirementCategory(entry)}</span><div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Vendor to quote" : money(item.unitPrice)}`).join(" · ")} · {entry.date || stampDate(entry.createdAt)}</div>{entry.note && <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{entry.note}</div>}{entry.vendorRemark && <div style={{ color: "#ffd09b", fontSize: 11, marginTop: 4 }}>Vendor: {entry.vendorRemark}</div>}{entry.rateByVendor && <span className="vendor-status" style={{ marginTop: 5 }}>Rate by Vendor</span>}</div>
+            <div><strong>{selectedVendor(entry.vendorId)}</strong> <span className="vendor-status">{requirementCategory(entry)}</span><div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Vendor to quote" : money(item.unitPrice)}`).join(" · ")} · {entry.date || stampDate(entry.createdAt)}</div>{entry.note && <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{entry.note}</div>}{entry.photo?.dataUrl && <img className="vendor-message-photo" src={entry.photo.dataUrl} alt="Stock requirement bill or slip" />}{entry.vendorRemark && <div style={{ color: "#ffd09b", fontSize: 11, marginTop: 4 }}>Vendor: {entry.vendorRemark}</div>}{entry.rateByVendor && <span className="vendor-status" style={{ marginTop: 5 }}>Rate by Vendor</span>}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <strong>{entry.status === "Pending Vendor Approval" && Number(entry.amount) === 0
                 && (entry.items || []).every((item) => item.unitPrice == null) ? "Vendor to quote" : money(entry.amount)}</strong>

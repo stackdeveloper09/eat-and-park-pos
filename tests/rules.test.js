@@ -148,6 +148,26 @@ describe("other collections", () => {
       body: "Can you confirm the payment?", type: "message", date: "2026-11-30",
       createdAt: Date.now(), readByVendor: true, readByAdmin: false, broadcast: false,
     });
+    const voiceMessage = await addDoc(collection(vendorDb, "vendorMessages"), {
+      vendorId: "vendor1", senderRole: "vendor", senderId: "vendor-user-1", senderName: "Ramesh",
+      body: "Voice note", type: "message", date: "2026-11-30",
+      createdAt: Date.now(), readByVendor: true, readByAdmin: false, broadcast: false,
+      media: { kind: "audio", dataUrl: "data:audio/webm;base64,AQID", mimeType: "audio/webm", name: "voice-note.webm" },
+    });
+    const photoMessage = await addDoc(collection(vendorDb, "vendorMessages"), {
+      vendorId: "vendor1", senderRole: "vendor", senderId: "vendor-user-1", senderName: "Ramesh",
+      body: "Here is the bill.", type: "message", date: "2026-11-30",
+      createdAt: Date.now(), readByVendor: true, readByAdmin: false, broadcast: false,
+      media: { kind: "image", dataUrl: "data:image/jpeg;base64,AQID", mimeType: "image/jpeg", name: "bill.jpg" },
+    });
+    await assertFails(addDoc(collection(vendorDb, "vendorMessages"), {
+      vendorId: "vendor1", senderRole: "vendor", senderId: "vendor-user-1", senderName: "Ramesh",
+      body: "Invalid attachment.", type: "message", date: "2026-11-30",
+      createdAt: Date.now(), readByVendor: true, readByAdmin: false, broadcast: false,
+      media: { kind: "image", dataUrl: "data:image/svg+xml;base64,AQID", mimeType: "image/svg+xml", name: "bad.svg" },
+    }));
+    await assertSucceeds(getDoc(doc(adminDb, "vendorMessages", voiceMessage.id)));
+    await assertSucceeds(getDoc(doc(adminDb, "vendorMessages", photoMessage.id)));
     await assertSucceeds(getDoc(doc(adminDb, "vendorMessages", vendorMessage.id)));
     await assertSucceeds(updateDoc(doc(adminDb, "vendorMessages", vendorMessage.id), {
       readByAdmin: true, readByAdminAt: Date.now(),
@@ -181,6 +201,7 @@ describe("other collections", () => {
       items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: 50, total: 100 }],
       amount: 100, note: "", status: "Pending Vendor Approval",
       date: "2026-11-30", createdAt: Date.now(), createdBy: "w1",
+      photo: { dataUrl: "data:image/jpeg;base64,AQID", mimeType: "image/jpeg", name: "bill.jpg" },
     });
     await assertSucceeds(updateDoc(doc(waiterDb, "vendorRequirements", requirement.id), { status: "Rejected" }));
     const payment = await addDoc(collection(waiterDb, "vendorPayments"), {
@@ -216,6 +237,7 @@ describe("other collections", () => {
       rateByVendor: true,
       pricingSource: "vendor",
       free: false,
+      photo: { dataUrl: "data:image/jpeg;base64,AQID", mimeType: "image/jpeg", name: "delivery.jpg" },
     }));
     await assertFails(addDoc(collection(vendorDb, "vendorPaymentRequests"), {
       vendorId: "vendor2", amount: 300, note: "", mode: "cash",
