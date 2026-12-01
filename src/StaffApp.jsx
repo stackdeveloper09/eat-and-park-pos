@@ -3721,12 +3721,12 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const cartSubtotal = Math.round(cartSubtotalRaw);
   const grossSub = cartSubtotal;
   const discAmt = Math.round(grossSub * discount / 100);
-  const gstAmt = Math.round((grossSub - discAmt) * gstRate / 100);
+  const gstAmt = calculateGstOnCashDiscountedTaxable(grossSub - discAmt, cashDiscount, gstRate);
   const totalAmount = Math.max(0, grossSub - discAmt + gstAmt - Number(cashDiscount || 0));
   const discountPreviewRate = Math.min(100, Math.max(0, Number(discountDraft) || 0));
   const discountPreviewAmount = Math.round(grossSub * discountPreviewRate / 100);
   const gstPreviewTaxable = Math.max(0, grossSub - discAmt);
-  const gstPreviewAmount = Math.round(gstPreviewTaxable * (Number(gstDraft) || 0) / 100);
+  const gstPreviewAmount = calculateGstOnCashDiscountedTaxable(gstPreviewTaxable, cashDiscount, Number(gstDraft) || 0);
   const gstPreviewTotal = Math.max(0, gstPreviewTaxable + gstPreviewAmount - Number(cashDiscount || 0));
   const partialAmounts = partialPayment(totalAmount, splitCash, partialOnline);
   const splitTarget = calculateSplitTarget(
@@ -3801,7 +3801,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
 
     const sub = Math.round(finalItems.reduce((s, it) => s + it.price * it.qty, 0));
     const d = Math.round((sub * discount) / 100);
-    const g = Math.round(((sub - d) * gstRate) / 100);
+    const g = calculateGstOnCashDiscountedTaxable(sub - d, cashDiscount, gstRate);
     const finalTotal = Math.max(0, sub - d + g - Number(cashDiscount || 0));
 
     /*P9*/ if (removedItems.length) {
@@ -3893,7 +3893,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       const orderId = uid("o");
       const sub = cartSubtotal;
       const d = Math.round((sub * discount) / 100);
-      const g = Math.round(((sub - d) * gstRate) / 100);
+      const g = calculateGstOnCashDiscountedTaxable(sub - d, cashDiscount, gstRate);
       const finalTotal = Math.max(0, sub - d + g - Number(cashDiscount || 0));
       const isDineIn = orderMode === "dine_in";
       const order = {
