@@ -2543,7 +2543,7 @@ const openUpiApp = (amount, ref) => {
   window.location.href = url;
 };
 
-function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [] }) {
+function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, openVendorLogin, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [] }) {
   const [category, setCategory] = useState(categories[0] || "Thali");
   /* ENP-CAT-FIRST */ const [catPickerOpen, setCatPickerOpen] = useState(true);
   const [viewMode, setViewMode] = useViewMode();
@@ -3751,10 +3751,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               👤 Continue as Guest
             </button>
 
-            <div style={{ display: "flex", gap: 8, marginTop: 20 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8, marginTop: 20 }}>
               <button onClick={() => requestPinPrompt("staff")} style={{ flex: 1, minHeight: 44, padding: "10px 0", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 12, color: "#6B6B6B", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>Staff</button>
               <button onClick={() => setShowWaiterPinModal(true)} style={{ flex: 1, minHeight: 44, padding: "10px 0", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 12, color: "#6B6B6B", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>Waiter</button>
               <button onClick={() => requestPinPrompt("admin")} style={{ flex: 1, minHeight: 44, padding: "10px 0", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 12, color: "#6B6B6B", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>Admin</button>
+              <button onClick={openVendorLogin} style={{ minHeight: 44, padding: "10px 0", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 12, color: "#6B6B6B", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>Vendor</button>
             </div>
           </div>
         </div>
@@ -4091,7 +4092,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 14 }}>
           <button onClick={() => requestPinPrompt("staff")} style={{ minHeight: 44, background: "#fff", border: "1.5px solid #C2410C", color: "#C2410C", borderRadius: 14, padding: "0 14px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>🔒 Staff Login</button>
           <button onClick={() => requestPinPrompt("admin")} style={{ minHeight: 44, background: "#fff", border: "1.5px solid #C2410C", color: "#C2410C", borderRadius: 14, padding: "0 14px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>⚙️ Admin Login</button>
-          <button onClick={() => setShowVendorLogin(true)} style={{ minHeight: 44, background: "#fff", border: "1.5px solid #C2410C", color: "#C2410C", borderRadius: 14, padding: "0 14px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>Vendor Login</button>
+          <button onClick={openVendorLogin} style={{ minHeight: 44, background: "#fff", border: "1.5px solid #C2410C", color: "#C2410C", borderRadius: 14, padding: "0 14px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>Vendor Login</button>
         </div>
       </div>
 
@@ -8514,7 +8515,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
         <div className="app-content">
   
   
-  {role === "customer" && <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} /></ErrorBoundary>}
+  {role === "customer" && <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} openVendorLogin={() => setShowVendorLogin(true)} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} /></ErrorBoundary>}
   
   {role === "staff" && <ErrorBoundary key="staff"><StaffView menu={currentMenu} orders={orders} placeOrder={placeOrder} categories={currentCategories} setMenuState={setMenuState} advanceStatus={advanceStatus} requestPinPrompt={requestPinPrompt} calls={calls} resolveCall={resolveCall} cancelOrderByStaff={cancelOrderByStaff} /></ErrorBoundary>}
   
