@@ -219,7 +219,9 @@ export default function Staff({ C, isMobile }) {
   const [advanceFilterStaff, setAdvanceFilterStaff] = useState("all");
   const [advanceFilterMonth, setAdvanceFilterMonth] = useState(currentMonthKey);
   const [advanceNoteDrafts, setAdvanceNoteDrafts] = useState({});
+  const [advanceApprovalAmounts, setAdvanceApprovalAmounts] = useState({});
   const [leaveNoteDrafts, setLeaveNoteDrafts] = useState({});
+  const [leaveApprovalDates, setLeaveApprovalDates] = useState({});
   const [legacyPayroll, setLegacyPayroll] = useState({});
   const [advanceRequests, setAdvanceRequests] = useState([]);
   const [legacyAdvances, setLegacyAdvances] = useState([]);
@@ -1052,10 +1054,24 @@ export default function Staff({ C, isMobile }) {
     );
   };
 
-  const handleAdvanceDecision = async (advance, status) => {
+  const handleAdvanceDecision = async (advance, status, amountValue = advanceApprovalAmounts[advance.id] ?? advance.amount) => {
+    if (!canEditShifts || String(advance.status || "").toLowerCase() !== "pending") {
+      setActionError("Sirf admin/owner pending advance approve ya reject kar sakte hain.");
+      return;
+    }
     const adminUid = auth.currentUser?.uid;
     if (!adminUid) {
       setActionError("Admin session expire ho gaya. Dobara sign in karein.");
+      return;
+    }
+    const requestedAmount = Number(advance.requestedAmount ?? advance.amount);
+    const approvedAmount = Number(amountValue);
+    if (status === "Approved" && (
+      !Number.isFinite(requestedAmount) || requestedAmount <= 0
+      || !Number.isFinite(approvedAmount) || approvedAmount <= 0
+      || approvedAmount > requestedAmount
+    )) {
+      setActionError("Approved amount ₹0 se zyada aur requested amount se kam ya barabar hona chahiye.");
       return;
     }
     setActionError("");
@@ -1063,7 +1079,13 @@ export default function Staff({ C, isMobile }) {
     setBusyId(operationId);
     try {
       const update = status === "Approved"
-        ? { status, approvedBy: adminUid, approvedAt: Date.now() }
+        ? {
+          status,
+          amount: approvedAmount,
+          requestedAmount,
+          approvedBy: adminUid,
+          approvedAt: serverTimestamp(),
+        }
         : {
           status,
           rejectedBy: adminUid,
@@ -1076,7 +1098,7 @@ export default function Staff({ C, isMobile }) {
         userId: getStaffId(advance),
         title: `Advance ${status.toLowerCase()}`,
         message: status === "Approved"
-          ? `Your advance request for ${formatCurrency(Number(advance.amount || 0))} was approved.`
+          ? `Your advance request for ${formatCurrency(requestedAmount)} was approved for ${formatCurrency(approvedAmount)}.`
           : `Your advance request was rejected.${update.adminNote ? ` Admin note: ${update.adminNote}` : ""}`,
         read: false,
         createdAt: Date.now(),
@@ -1191,16 +1213,50 @@ export default function Staff({ C, isMobile }) {
   };
 
   const handleLeaveDecision = async (leave, nextStatus) => {
+    const leaveStatus = String(leave.status || "").toLowerCase();
+    const canDecidePending = leaveStatus === "pending" && ["approved", "rejected"].includes(nextStatus);
+    const canCancelApproved = leaveStatus === "approved" && nextStatus === "cancelled";
+    if (!canEditShifts || (!canDecidePending && !canCancelApproved)) {
+      setActionError("Sirf admin/owner leave request approve ya reject kar sakte hain.");
+      return;
+    }
     const adminUid = auth.currentUser?.uid;
     if (!adminUid) {
       setActionError("Admin session expire ho gaya. Dobara sign in karein.");
+      return;
+    }
+    const requestedFromDate = leave.requestedFromDate || leave.fromDate;
+    const requestedToDate = leave.requestedToDate || leave.toDate;
+    const approvalRange = leaveApprovalDates[leave.id] || {
+      fromDate: leave.fromDate,
+      toDate: leave.toDate,
+    };
+    const approvedFromDate = approvalRange.fromDate;
+    const approvedToDate = approvalRange.toDate;
+    const validRequestedRange = isValidDateKey(requestedFromDate)
+      && isValidDateKey(requestedToDate)
+      && requestedFromDate <= requestedToDate;
+    const requestedDays = validRequestedRange
+      ? dateRangeInclusive(requestedFromDate, requestedToDate).length
+      : 0;
+    const validApprovedRange = isValidDateKey(approvedFromDate)
+      && isValidDateKey(approvedToDate)
+      && approvedFromDate <= approvedToDate;
+    const approvedDates = nextStatus === "approved" && validApprovedRange
+      ? dateRangeInclusive(approvedFromDate, approvedToDate)
+      : [];
+    if (nextStatus === "approved" && (
+      !validRequestedRange || !validApprovedRange
+      || !requestedDays || !approvedDates.length || approvedDates.length > requestedDays
+    )) {
+      setActionError("Approved leave dates valid honi chahiye aur approved days requested days se zyada nahi ho sakte.");
       return;
     }
     setActionError("");
     setBusyId(`leave-${leave.id}`);
     try {
       if (nextStatus === "approved") {
-        const dates = dateRangeInclusive(leave.fromDate, leave.toDate);
+        const dates = approvedDates;
         const attendanceOps = [];
         const presentConflicts = [];
         const status = leave.type === "Paid Leave"
@@ -1245,6 +1301,14 @@ export default function Staff({ C, isMobile }) {
         decidedBy: adminUid,
         decidedAt: Date.now(),
       };
+      if (nextStatus === "approved") {
+        decision.fromDate = approvedFromDate;
+        decision.toDate = approvedToDate;
+        decision.requestedFromDate = requestedFromDate;
+        decision.requestedToDate = requestedToDate;
+        decision.approvedBy = adminUid;
+        decision.approvedAt = serverTimestamp();
+      }
       if (nextStatus === "cancelled") {
         decision.cancelledBy = adminUid;
         decision.cancelledAt = Date.now();
@@ -1255,7 +1319,7 @@ export default function Staff({ C, isMobile }) {
         batch.set(doc(collection(db, "notifications")), {
           userId: leave.staffId,
           title: `Leave request ${nextStatus}`,
-          message: `Your ${leave.type} request for ${leave.fromDate} to ${leave.toDate} was ${nextStatus}.${decision.adminNote ? ` Admin note: ${decision.adminNote}` : ""}`,
+          message: `Your ${leave.type} request for ${nextStatus === "approved" ? approvedFromDate : leave.fromDate} to ${nextStatus === "approved" ? approvedToDate : leave.toDate} was ${nextStatus}.${decision.adminNote ? ` Admin note: ${decision.adminNote}` : ""}`,
           read: false,
           createdAt: Date.now(),
         });
@@ -2196,6 +2260,14 @@ export default function Staff({ C, isMobile }) {
                     const staffId = getStaffId(advance);
                     const member = members.find((entry) => entry.id === staffId);
                     const requestBusy = busyId === `advance-${advance.id}`;
+                    const requestedAmount = Number(advance.requestedAmount ?? advance.amount);
+                    const approvedAmount = advanceApprovalAmounts[advance.id] ?? String(advance.amount || "");
+                    const parsedApprovedAmount = Number(approvedAmount);
+                    const validApprovedAmount = Number.isFinite(requestedAmount)
+                      && requestedAmount > 0
+                      && Number.isFinite(parsedApprovedAmount)
+                      && parsedApprovedAmount > 0
+                      && parsedApprovedAmount <= requestedAmount;
                     return (
                       <article key={`${advance.collectionName}-${advance.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, padding: 13, border: `1px solid ${C.line}`, borderRadius: 11 }}>
                         <div>
@@ -2203,22 +2275,44 @@ export default function Staff({ C, isMobile }) {
                           <div style={{ color: C.gray, fontSize: 12, marginTop: 4 }}>
                             {advance.reason || advance.note || "No note"} · {advance.date || advance.month || ""}
                           </div>
-                          <input
-                            aria-label={`Admin note for ${displayStaffName(member)}`}
-                            placeholder="Optional admin note"
-                            value={advanceNoteDrafts[advance.id] || ""}
-                            onChange={(event) => setAdvanceNoteDrafts((current) => ({ ...current, [advance.id]: event.target.value }))}
-                            style={{ ...inputStyle, marginTop: 7, maxWidth: 340, padding: "7px 8px" }}
-                          />
+                          {canEditShifts && (
+                            <input
+                              aria-label={`Admin note for ${displayStaffName(member)}`}
+                              placeholder="Optional admin note"
+                              value={advanceNoteDrafts[advance.id] || ""}
+                              onChange={(event) => setAdvanceNoteDrafts((current) => ({ ...current, [advance.id]: event.target.value }))}
+                              style={{ ...inputStyle, marginTop: 7, maxWidth: 340, padding: "7px 8px" }}
+                            />
+                          )}
+                          {canEditShifts && (
+                            <label style={{ ...labelStyle, marginTop: 7, maxWidth: 220 }}>
+                              Approved amount (₹)
+                              <input
+                                aria-label={`Approved amount for ${displayStaffName(member)}`}
+                                required
+                                type="number"
+                                min="0.01"
+                                max={requestedAmount}
+                                step="0.01"
+                                value={approvedAmount}
+                                onChange={(event) => setAdvanceApprovalAmounts((current) => ({ ...current, [advance.id]: event.target.value }))}
+                                style={{ ...inputStyle, padding: "7px 8px" }}
+                              />
+                            </label>
+                          )}
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                          <strong style={{ color: C.gold }}>{formatCurrency(Number(advance.amount || 0))}</strong>
-                          <button type="button" disabled={requestBusy} onClick={() => handleAdvanceDecision(advance, "Approved")} style={buttonStyle}>
-                            {requestBusy ? "Saving..." : "Approve"}
-                          </button>
-                          <button type="button" disabled={requestBusy} onClick={() => handleAdvanceDecision(advance, "Rejected")} style={{ ...buttonStyle, background: "#5B2630", color: "#FCA5A5" }}>
-                            Reject
-                          </button>
+                          <strong style={{ color: C.gold }}>Requested: {formatCurrency(requestedAmount)}</strong>
+                          {canEditShifts && (
+                            <>
+                              <button type="button" disabled={requestBusy || !validApprovedAmount} onClick={() => handleAdvanceDecision(advance, "Approved", parsedApprovedAmount)} style={buttonStyle}>
+                                {requestBusy ? "Saving..." : "Edit & Approve"}
+                              </button>
+                              <button type="button" disabled={requestBusy} onClick={() => handleAdvanceDecision(advance, "Rejected")} style={{ ...buttonStyle, background: "#5B2630", color: "#FCA5A5" }}>
+                                Reject
+                              </button>
+                            </>
+                          )}
                         </div>
                       </article>
                     );
@@ -2297,6 +2391,28 @@ export default function Staff({ C, isMobile }) {
               const member = members.find((entry) => entry.id === leave.staffId);
               const status = String(leave.status || "pending").toLowerCase();
               const decisionBusy = busyId === `leave-${leave.id}`;
+              const requestedFromDate = leave.requestedFromDate || leave.fromDate;
+              const requestedToDate = leave.requestedToDate || leave.toDate;
+              const approvalRange = leaveApprovalDates[leave.id] || {
+                fromDate: leave.fromDate,
+                toDate: leave.toDate,
+              };
+              const validRequestedDates = isValidDateKey(requestedFromDate)
+                && isValidDateKey(requestedToDate)
+                && requestedFromDate <= requestedToDate;
+              const requestedDays = validRequestedDates
+                ? dateRangeInclusive(requestedFromDate, requestedToDate).length
+                : 0;
+              const validApprovalDates = isValidDateKey(approvalRange.fromDate)
+                && isValidDateKey(approvalRange.toDate)
+                && approvalRange.fromDate <= approvalRange.toDate;
+              const approvedDays = validApprovalDates
+                ? dateRangeInclusive(approvalRange.fromDate, approvalRange.toDate).length
+                : 0;
+              const validApprovalRange = validApprovalDates
+                && requestedDays > 0
+                && approvedDays > 0
+                && approvedDays <= requestedDays;
               const statusColor = status === "approved" ? C.green
                 : status === "rejected" || status === "cancelled" ? "#FCA5A5" : C.gold;
               return (
@@ -2304,7 +2420,14 @@ export default function Staff({ C, isMobile }) {
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                     <div>
                       <strong style={{ color: C.ink }}>{member ? displayStaffName(member) : leave.staffName || leave.staffId}</strong>
-                      <div style={{ color: C.gray, fontSize: 12, marginTop: 4 }}>{leave.fromDate} – {leave.toDate} · {leave.type}</div>
+                      <div style={{ color: C.gray, fontSize: 12, marginTop: 4 }}>
+                        {status === "approved" ? "Approved" : "Requested"}: {status === "approved" ? leave.fromDate : requestedFromDate} – {status === "approved" ? leave.toDate : requestedToDate} · {leave.type}
+                      </div>
+                      {status === "approved" && leave.requestedFromDate && (
+                        <div style={{ color: C.gray, fontSize: 12, marginTop: 3 }}>
+                          Originally requested: {leave.requestedFromDate} – {leave.requestedToDate}
+                        </div>
+                      )}
                       <div style={{ color: C.gray, fontSize: 12, marginTop: 3 }}>{leave.reason}</div>
                     </div>
                     <strong style={{ color: statusColor, textTransform: "capitalize" }}>{status}</strong>
@@ -2312,30 +2435,63 @@ export default function Staff({ C, isMobile }) {
                   {leave.adminNote && <div style={{ color: C.gray, fontSize: 12 }}>Admin note: {leave.adminNote}</div>}
                   {status === "pending" && (
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                      <input
-                        aria-label={`Admin note for ${leave.staffName || leave.staffId}`}
-                        maxLength={500}
-                        placeholder="Optional admin note"
-                        value={leaveNoteDrafts[leave.id] || ""}
-                        onChange={(event) => setLeaveNoteDrafts((current) => ({ ...current, [leave.id]: event.target.value }))}
-                        style={{ ...inputStyle, maxWidth: 360 }}
-                      />
-                      <button type="button" disabled={decisionBusy} onClick={() => handleLeaveDecision(leave, "approved")} style={buttonStyle}>
-                        {decisionBusy ? "Saving..." : "Approve"}
-                      </button>
-                      <button type="button" disabled={decisionBusy} onClick={() => handleLeaveDecision(leave, "rejected")} style={{ ...buttonStyle, background: "#5B2630", color: "#FCA5A5" }}>
-                        Reject
-                      </button>
+                      {canEditShifts && (
+                        <>
+                          <label style={labelStyle}>
+                            Approved from
+                            <input
+                              aria-label={`Approved leave start date for ${leave.staffName || leave.staffId}`}
+                              type="date"
+                              value={approvalRange.fromDate}
+                              onChange={(event) => setLeaveApprovalDates((current) => ({
+                                ...current,
+                                [leave.id]: { ...approvalRange, fromDate: event.target.value },
+                              }))}
+                              style={inputStyle}
+                            />
+                          </label>
+                          <label style={labelStyle}>
+                            Approved to
+                            <input
+                              aria-label={`Approved leave end date for ${leave.staffName || leave.staffId}`}
+                              type="date"
+                              value={approvalRange.toDate}
+                              onChange={(event) => setLeaveApprovalDates((current) => ({
+                                ...current,
+                                [leave.id]: { ...approvalRange, toDate: event.target.value },
+                              }))}
+                              style={inputStyle}
+                            />
+                          </label>
+                          <span style={{ color: C.gray, fontSize: 12 }}>Requested {requestedDays} day(s); approving {approvedDays}.</span>
+                          <input
+                            aria-label={`Admin note for ${leave.staffName || leave.staffId}`}
+                            maxLength={500}
+                            placeholder="Optional admin note"
+                            value={leaveNoteDrafts[leave.id] || ""}
+                            onChange={(event) => setLeaveNoteDrafts((current) => ({ ...current, [leave.id]: event.target.value }))}
+                            style={{ ...inputStyle, maxWidth: 360 }}
+                          />
+                          <button type="button" disabled={decisionBusy || !validApprovalRange} onClick={() => handleLeaveDecision(leave, "approved")} style={buttonStyle}>
+                            {decisionBusy ? "Saving..." : "Edit & Approve"}
+                          </button>
+                          <button type="button" disabled={decisionBusy} onClick={() => handleLeaveDecision(leave, "rejected")} style={{ ...buttonStyle, background: "#5B2630", color: "#FCA5A5" }}>
+                            Reject
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                   {status === "approved" && (
-                    <button type="button" disabled={decisionBusy} onClick={() => {
-                      if (window.confirm("Approved leave cancel karein aur is request se bane attendance records hata dein?")) {
-                        handleLeaveDecision(leave, "cancelled");
-                      }
-                    }} style={{ ...buttonStyle, justifySelf: "start", background: "#5B2630", color: "#FCA5A5" }}>
-                      {decisionBusy ? "Cancelling..." : "Cancel approved leave"}
-                    </button>
+                    canEditShifts && (
+                      <button type="button" disabled={decisionBusy} onClick={() => {
+                        if (window.confirm("Approved leave cancel karein aur is request se bane attendance records hata dein?")) {
+                          handleLeaveDecision(leave, "cancelled");
+                        }
+                      }} style={{ ...buttonStyle, justifySelf: "start", background: "#5B2630", color: "#FCA5A5" }}>
+                        {decisionBusy ? "Cancelling..." : "Cancel approved leave"}
+                      </button>
+                    )
                   )}
                 </article>
               );

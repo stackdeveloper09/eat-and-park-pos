@@ -131,7 +131,7 @@ describe("other collections", () => {
   test("waiter cannot manually mark attendance", () => assertFails(addDoc(collection(as("w1"), "attendance"), {
     staffId: "w1", date: "2026-11-21", status: "Present", markedBy: "Admin", source: "manual",
   })));
-  test("staff can request an advance and admin can approve it", async () => {
+  test("admin can approve a reduced advance amount but not one above the request", async () => {
     const request = await addDoc(collection(as("w1"), "advances"), {
       staffId: "w1",
       staffName: "Waiter",
@@ -143,8 +143,25 @@ describe("other collections", () => {
     });
     await assertSucceeds(getDocs(query(collection(as("w1"), "advances"), where("staffId", "==", "w1"))));
     await assertSucceeds(getDocs(query(collection(as("a1"), "advances"), where("status", "==", "Pending"))));
+    await assertFails(updateDoc(doc(as("w1"), "advances", request.id), {
+      status: "Approved",
+    }));
+    await assertFails(updateDoc(doc(as("w1"), "advances", request.id), {
+      amount: 1500,
+    }));
+    await assertFails(updateDoc(doc(as("a1"), "advances", request.id), {
+      status: "Approved",
+      amount: 1001,
+      requestedAmount: 1000,
+      approvedBy: "a1",
+      approvedAt: serverTimestamp(),
+    }));
     await assertSucceeds(updateDoc(doc(as("a1"), "advances", request.id), {
-      status: "Approved", approvedBy: "a1", approvedAt: Date.now(),
+      status: "Approved",
+      amount: 750,
+      requestedAmount: 1000,
+      approvedBy: "a1",
+      approvedAt: serverTimestamp(),
     }));
     await assertFails(updateDoc(doc(as("w1"), "advances", request.id), { status: "Approved" }));
     await assertFails(updateDoc(doc(as("m1"), "advances", request.id), {
@@ -197,11 +214,31 @@ describe("other collections", () => {
       staffId: "w1", staffName: "Waiter", fromDate: "2026-12-01", toDate: "2026-12-01",
       type: "Paid Leave", reason: "Appointment", status: "pending", createdAt: Date.now(),
     });
-    await assertSucceeds(updateDoc(doc(as("m1"), "leaveRequests", managerDecision.id), {
+    await assertFails(updateDoc(doc(as("m1"), "leaveRequests", managerDecision.id), {
       status: "rejected", adminNote: "Not approved", decidedBy: "m1", decidedAt: Date.now(),
     }));
+    await assertFails(updateDoc(doc(as("a1"), "leaveRequests", other), {
+      status: "approved",
+      fromDate: "2026-11-20",
+      toDate: "2026-11-20",
+      requestedFromDate: "2026-11-19",
+      requestedToDate: "2026-11-21",
+      approvedBy: "a1",
+      approvedAt: serverTimestamp(),
+      decidedBy: "a1",
+      decidedAt: Date.now(),
+    }));
     await assertSucceeds(updateDoc(doc(as("a1"), "leaveRequests", other), {
-      status: "approved", adminNote: "Approved", decidedBy: "a1", decidedAt: Date.now(),
+      status: "approved",
+      fromDate: "2026-11-20",
+      toDate: "2026-11-20",
+      requestedFromDate: "2026-11-20",
+      requestedToDate: "2026-11-21",
+      approvedBy: "a1",
+      approvedAt: serverTimestamp(),
+      adminNote: "Approved",
+      decidedBy: "a1",
+      decidedAt: Date.now(),
     }));
     await assertSucceeds(setDoc(doc(as("a1"), "attendance/a1_2026-11-20"), {
       staffId: "a1", date: "2026-11-20", status: "Paid Leave", markedBy: "Admin",
