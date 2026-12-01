@@ -13,7 +13,7 @@ import { calculateGstOnCashDiscountedTaxable, calculateSplitTarget, paymentBreak
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "firebase/auth";
 import {
   collection, doc, setDoc, onSnapshot, getDoc, updateDoc, addDoc,
-  query, where, runTransaction, deleteDoc, getDocs, orderBy, limit, writeBatch
+  query, where, runTransaction, deleteDoc, getDocs, orderBy, limit, writeBatch, serverTimestamp
 } from "firebase/firestore";
 const csvCellSafe = (c) => {
   const s = String(c ?? "");
@@ -2452,6 +2452,11 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
   const payLockRef = useRef(false);
   const [payFor, setPayFor] = useState(null);
   const [splitCash, setSplitCash] = useState("");
+  const [editPaymentFor, setEditPaymentFor] = useState(null);
+  const [editPaymentMode, setEditPaymentMode] = useState("cash");
+  const [editPaymentCash, setEditPaymentCash] = useState("");
+  const [editPaymentUpi, setEditPaymentUpi] = useState("");
+  const [savingPaymentEdit, setSavingPaymentEdit] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
   const start = rangeStart ?? defaultStart;
   const end = rangeEnd ?? Date.now();
@@ -2609,6 +2614,104 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
     }
   };
 
+  const beginEditPayment = (order) => {
+    const totalCents = Math.max(0, Math.round((Number(order.finalTotal) || 0) * 100));
+    const mode = ["cash", "upi", "split"].includes(order.payment) ? order.payment : "cash";
+    let cashCents = mode === "cash" ? totalCents : mode === "upi" ? 0 : Math.round(Number(order.paymentSplit?.cash) * 100);
+    let upiCents = mode === "upi" ? totalCents : mode === "cash" ? 0 : Math.round(Number(order.paymentSplit?.online) * 100);
+    if (mode === "split" && (!Number.isFinite(cashCents) || !Number.isFinite(upiCents) || cashCents + upiCents !== totalCents)) {
+      cashCents = Math.floor(totalCents / 2);
+      upiCents = totalCents - cashCents;
+    }
+    setEditPaymentFor(order);
+    setEditPaymentMode(mode);
+    setEditPaymentCash((cashCents / 100).toFixed(2));
+    setEditPaymentUpi((upiCents / 100).toFixed(2));
+  };
+
+  const changeEditSplitAmount = (field, value) => {
+    if (value !== "" && Number.isFinite(Number(value)) && Number(value) < 0) return;
+    if (field === "cash") setEditPaymentCash(value);
+    else setEditPaymentUpi(value);
+    if (!editPaymentFor || value === "" || !Number.isFinite(Number(value))) {
+      if (field === "cash") setEditPaymentUpi("");
+      else setEditPaymentCash("");
+      return;
+    }
+    const totalCents = Math.max(0, Math.round((Number(editPaymentFor.finalTotal) || 0) * 100));
+    const amountCents = Math.round(Number(value) * 100);
+    const remainder = Math.max(0, totalCents - amountCents);
+    if (field === "cash") setEditPaymentUpi((remainder / 100).toFixed(2));
+    else setEditPaymentCash((remainder / 100).toFixed(2));
+  };
+
+  const saveEditedPayment = async () => {
+    if (!isOwner || !editPaymentFor || savingPaymentEdit) return;
+    const order = editPaymentFor;
+    const totalCents = Math.max(0, Math.round((Number(order.finalTotal) || 0) * 100));
+    const cashCents = editPaymentMode === "cash"
+      ? totalCents
+      : editPaymentMode === "split" ? Math.round(Number(editPaymentCash) * 100) : 0;
+    const upiCents = editPaymentMode === "upi"
+      ? totalCents
+      : editPaymentMode === "split" ? Math.round(Number(editPaymentUpi) * 100) : 0;
+    if (editPaymentMode === "split" && (
+      !Number.isFinite(cashCents) || !Number.isFinite(upiCents)
+      || cashCents <= 0 || upiCents <= 0 || cashCents + upiCents !== totalCents
+    )) return;
+
+    const previousEvents = (Array.isArray(order.paymentEvents) ? order.paymentEvents : [])
+      .filter(event => Number.isFinite(Number(event.amount)) && Number(event.amount) > 0);
+    const previousTotalCents = previousEvents.reduce((sum, event) => sum + Math.round(Number(event.amount) * 100), 0);
+    const events = previousTotalCents === totalCents && previousEvents.length
+      ? previousEvents
+      : totalCents > 0 ? [{
+        kind: "payment_edit",
+        amount: totalCents / 100,
+        mode: order.payment || "cash",
+        at: toMillis(order.paidAt) || toMillis(order.createdAt) || Date.now(),
+      }] : [];
+    let cashRemaining = cashCents;
+    let eventTotalRemaining = totalCents;
+    const paymentEvents = [];
+    events.forEach((event, index) => {
+      const eventCents = Math.round(Number(event.amount) * 100);
+      const eventCashCents = editPaymentMode === "cash"
+        ? eventCents
+        : editPaymentMode === "upi" ? 0
+          : index === events.length - 1
+            ? cashRemaining
+            : Math.round(cashRemaining * eventCents / eventTotalRemaining);
+      const boundedCashCents = Math.min(eventCents, Math.max(0, eventCashCents));
+      const eventUpiCents = eventCents - boundedCashCents;
+      if (boundedCashCents > 0) paymentEvents.push({ ...event, amount: boundedCashCents / 100, mode: "cash" });
+      if (eventUpiCents > 0) paymentEvents.push({ ...event, amount: eventUpiCents / 100, mode: "upi" });
+      cashRemaining -= boundedCashCents;
+      eventTotalRemaining -= eventCents;
+    });
+
+    const patch = {
+      payment: editPaymentMode,
+      paymentSplit: editPaymentMode === "split"
+        ? { cash: cashCents / 100, online: upiCents / 100 }
+        : null,
+      paymentEvents,
+      paymentEditedBy: waiterName || auth.currentUser?.uid || "Admin",
+      paymentEditedAt: serverTimestamp(),
+    };
+    setSavingPaymentEdit(true);
+    try {
+      await updateDoc(doc(db, "orders", order.id), patch);
+      setOrders(prev => prev.map(item => item.id === order.id ? { ...item, ...patch, paymentEditedAt: Date.now() } : item));
+      toast("Payment updated", "success");
+      setEditPaymentFor(null);
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setSavingPaymentEdit(false);
+    }
+  };
+
   const saveOrderDetails = async (order, draft) => {
     if (order.paid || PAID_STATUSES.includes(order.paymentStatus) || order.status === "cancelled") {
       toast("Paid/cancelled order details edit nahi ho sakte", "warning");
@@ -2633,6 +2736,12 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
 
   const filterLabel = filter === "cancelled" ? "Cancelled" : filter.charAt(0).toUpperCase() + filter.slice(1);
   const exportCsv = () => exportOrdersCsv(filtered, rangeLabel);
+  const editCashCents = Math.round(Number(editPaymentCash) * 100);
+  const editUpiCents = Math.round(Number(editPaymentUpi) * 100);
+  const editSplitValid = Number.isFinite(editCashCents) && Number.isFinite(editUpiCents)
+    && Boolean(editPaymentFor)
+    && editCashCents > 0 && editUpiCents > 0
+    && editCashCents + editUpiCents === Math.max(0, Math.round((Number(editPaymentFor?.finalTotal) || 0) * 100));
 
   return (
     <>
@@ -2732,6 +2841,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
                       <div className="ep-orders__row-actions" onClick={event => event.stopPropagation()}>
                         <IconButton title="View order" aria-label={`View order ${order.id}`} onClick={event => { event.stopPropagation(); openOrderScreen(order); }}>👁</IconButton>
                         <IconButton title="Print KOT" aria-label={`Print KOT for ${order.id}`} disabled={order.status === "cancelled"} onClick={event => { event.stopPropagation(); printKOT(order); }}>🖨</IconButton>
+                        {order.paid && isOwner && <SecondaryButton onClick={event => { event.stopPropagation(); beginEditPayment(order); }}>Edit Payment</SecondaryButton>}
                       </div>
                     </td>
                   </tr>
@@ -2859,6 +2969,46 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
             Confirm Split Payment
           </button>
         </div>
+      </ModalShell>
+    )}
+    {editPaymentFor && (
+      <ModalShell C={C} open onClose={() => setEditPaymentFor(null)} isMobile={isMobile} title="Edit Payment" icon="💰" maxWidth={380}>
+        <div style={{ fontSize: 13, color: C.gray, marginBottom: 14 }}>
+          {editPaymentFor.orderType === "parcel" ? "Parcel" : "Table " + editPaymentFor.table} - {inr(editPaymentFor.finalTotal || 0)}
+        </div>
+        <label style={{ display: "block", fontSize: 11, color: C.gray, fontWeight: 800, marginBottom: 10 }}>
+          Payment mode
+          <select value={editPaymentMode} onChange={event => {
+            const mode = event.target.value;
+            setEditPaymentMode(mode);
+            if (mode === "split" && editPaymentFor.payment !== "split") {
+              const totalCents = Math.max(0, Math.round((Number(editPaymentFor.finalTotal) || 0) * 100));
+              const cashCents = Math.floor(totalCents / 2);
+              setEditPaymentCash((cashCents / 100).toFixed(2));
+              setEditPaymentUpi(((totalCents - cashCents) / 100).toFixed(2));
+            }
+          }} style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 5, padding: 10, border: `1px solid ${C.line}`, borderRadius: 7, background: C.card, color: C.ink, fontWeight: 800 }}>
+            <option value="cash">Cash</option>
+            <option value="upi">UPI</option>
+            <option value="split">Split</option>
+          </select>
+        </label>
+        {editPaymentMode === "split" && (
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <label style={{ fontSize: 10, color: C.gray, fontWeight: 800 }}>Cash amount
+                <input aria-label="Edit payment cash amount" type="number" min="0.01" step="0.01" value={editPaymentCash} onChange={event => changeEditSplitAmount("cash", event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 4, padding: "9px 8px", border: `1px solid ${C.line}`, borderRadius: 7, background: C.card, color: C.ink, fontWeight: 800 }} />
+              </label>
+              <label style={{ fontSize: 10, color: C.gray, fontWeight: 800 }}>UPI amount
+                <input aria-label="Edit payment UPI amount" type="number" min="0.01" step="0.01" value={editPaymentUpi} onChange={event => changeEditSplitAmount("upi", event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 4, padding: "9px 8px", border: `1px solid ${C.line}`, borderRadius: 7, background: C.card, color: C.ink, fontWeight: 800 }} />
+              </label>
+            </div>
+            {!editSplitValid && <small style={{ display: "block", color: C.red, fontSize: 10, marginTop: 5 }}>Cash aur UPI ka sum order total ke barabar hona chahiye; dono amount 0 se zyada hon.</small>}
+          </>
+        )}
+        <button type="button" onClick={saveEditedPayment} disabled={savingPaymentEdit || (editPaymentMode === "split" && !editSplitValid)} style={{ width: "100%", marginTop: 14, padding: 11, border: "none", borderRadius: 8, background: C.gold, color: "#fff", fontWeight: 900, fontSize: 13, cursor: savingPaymentEdit || (editPaymentMode === "split" && !editSplitValid) ? "not-allowed" : "pointer", opacity: savingPaymentEdit || (editPaymentMode === "split" && !editSplitValid) ? 0.6 : 1, fontFamily: "inherit" }}>
+          {savingPaymentEdit ? "Saving..." : "Save Payment"}
+        </button>
       </ModalShell>
     )}
     {detailOrder && <OrderDetailDrawer
