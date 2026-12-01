@@ -4,6 +4,7 @@ const crypto = require("node:crypto");
 const nodemailer = require("nodemailer");
 const { defineSecret } = require("firebase-functions/params");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { priceCustomerOrder } = require("./orderPricing");
 
 admin.initializeApp();
 
@@ -29,6 +30,231 @@ async function requireAdminOrOwner(uid) {
     throw new functions.https.HttpsError("permission-denied", "Only an active admin or owner can manage staff accounts.");
   }
 }
+
+exports.createCustomerOrder = functions.region("us-central1").https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Login required.");
+  }
+
+  const requested = data && data.order;
+  const orderId = typeof requested?.id === "string" ? requested.id : "";
+  if (!/^o[a-z0-9]{6,40}$/.test(orderId)) {
+    throw new functions.https.HttpsError("invalid-argument", "Order ID is invalid.");
+  }
+
+  const db = admin.firestore();
+  const uid = context.auth.uid;
+  const phone = String(requested?.customer?.phone || "").replace(/\D/g, "").slice(-10);
+  const verifiedPhone = String(context.auth.token.phone_number || "").replace(/\D/g, "").slice(-10);
+  const ownsVerifiedPhone = phone.length === 10 && phone === verifiedPhone;
+  const requestedRewardCoins = Number(requested?.rewardUsedCoins) || 0;
+  if (requestedRewardCoins > 0 && !ownsVerifiedPhone) {
+    throw new functions.https.HttpsError("permission-denied", "Verify the reward account phone before redeeming coins.");
+  }
+
+  const orderRef = db.collection("orders").doc(orderId);
+  const menuRef = db.collection("settings").doc("menu");
+  const availabilityRef = db.collection("settings").doc("availability");
+  const promotionsRef = db.collection("settings").doc("promotions");
+  const couponsRef = db.collection("settings").doc("coupons");
+  const loyaltyRulesRef = db.collection("settings").doc("loyaltyRules");
+  const loyaltyRef = ownsVerifiedPhone ? db.collection("loyaltyUsers").doc(phone) : null;
+  const customerRef = ownsVerifiedPhone ? db.collection("customers").doc(phone) : null;
+  const customer = requested.customer && typeof requested.customer === "object" ? requested.customer : {};
+  const couponCode = typeof requested.couponCode === "string" ? requested.couponCode.trim().toUpperCase() : "";
+  const requestedCoupon = requested.discount > 0 && couponCode ? couponCode : "";
+  const fulfillmentMode = ["dine_in", "takeaway", "delivery"].includes(requested.fulfillmentMode)
+    ? requested.fulfillmentMode
+    : "dine_in";
+  const paymentMode = ["cash", "upi", "card", "razorpay"].includes(requested.payment) ? requested.payment : "cash";
+  const now = Date.now();
+  const today = getTodayIST(new Date(now));
+
+  try {
+    const result = await db.runTransaction(async (transaction) => {
+      const refs = [orderRef, menuRef, availabilityRef, promotionsRef, couponsRef, loyaltyRulesRef];
+      if (loyaltyRef) refs.push(loyaltyRef);
+      if (customerRef) refs.push(customerRef);
+      const snapshots = new Map();
+      for (const ref of refs) snapshots.set(ref.path, await transaction.get(ref));
+      const existingSnapshot = snapshots.get(orderRef.path);
+      const menuSnapshot = snapshots.get(menuRef.path);
+      const availabilitySnapshot = snapshots.get(availabilityRef.path);
+      const promotionsSnapshot = snapshots.get(promotionsRef.path);
+      const couponsSnapshot = snapshots.get(couponsRef.path);
+      const loyaltyRulesSnapshot = snapshots.get(loyaltyRulesRef.path);
+      const loyaltySnapshot = loyaltyRef ? snapshots.get(loyaltyRef.path) : null;
+      const customerSnapshot = customerRef ? snapshots.get(customerRef.path) : null;
+
+      if (existingSnapshot.exists) {
+        const existingOrder = existingSnapshot.data();
+        if (existingOrder.createdBy === uid) return existingOrder;
+        throw new functions.https.HttpsError("already-exists", "Order ID already exists.");
+      }
+
+      const menuItems = menuSnapshot.exists() && Array.isArray(menuSnapshot.data().items)
+        ? menuSnapshot.data().items
+        : [];
+      const availability = availabilitySnapshot.exists() && Array.isArray(availabilitySnapshot.data().ids)
+        ? availabilitySnapshot.data().ids
+        : [];
+      const promotions = promotionsSnapshot.exists() ? promotionsSnapshot.data() : {};
+      const couponItems = couponsSnapshot.exists() && Array.isArray(couponsSnapshot.data().items)
+        ? couponsSnapshot.data().items
+        : [];
+      let coupon = null;
+      let couponIndex = -1;
+      if (requestedCoupon) {
+        couponIndex = couponItems.findIndex((entry) => String(entry.code || "").toUpperCase() === requestedCoupon);
+        coupon = couponItems[couponIndex];
+        if (!coupon || coupon.active !== true) {
+          throw new functions.https.HttpsError("failed-precondition", "Coupon is invalid or inactive.");
+        }
+        if ((coupon.startDate && today < coupon.startDate) || (coupon.endDate && today > coupon.endDate)) {
+          throw new functions.https.HttpsError("failed-precondition", "Coupon is not valid today.");
+        }
+        if (Number(coupon.usageLimit) > 0 && Number(coupon.usedCount) >= Number(coupon.usageLimit)) {
+          throw new functions.https.HttpsError("resource-exhausted", "Coupon usage limit has been reached.");
+        }
+      }
+
+      let loyaltyUser = loyaltySnapshot && loyaltySnapshot.exists ? loyaltySnapshot.data() : null;
+      const customerProfile = customerSnapshot && customerSnapshot.exists ? customerSnapshot.data() : null;
+      const activeLoyaltyProfile = loyaltyUser || customerProfile;
+      let reward = null;
+      const loyaltyRules = loyaltyRulesSnapshot.exists() ? loyaltyRulesSnapshot.data().rules || {} : {};
+      if (requested?.claimedReward) {
+        const rewardRule = (Array.isArray(loyaltyRules.rewards) ? loyaltyRules.rewards : [])
+          .find((entry) => entry.item === requested.claimedReward);
+        if (!rewardRule || Number(rewardRule.cost) !== requestedRewardCoins || requestedRewardCoins <= 0) {
+          throw new functions.https.HttpsError("invalid-argument", "The selected reward is invalid.");
+        }
+        if (!loyaltyUser || Number(loyaltyUser.coins) < requestedRewardCoins) {
+          throw new functions.https.HttpsError("failed-precondition", "Not enough loyalty coins for this reward.");
+        }
+        reward = { item: rewardRule.item, cost: requestedRewardCoins };
+      } else if (requestedRewardCoins > 0) {
+        throw new functions.https.HttpsError("invalid-argument", "Reward coins require a selected reward.");
+      }
+
+      if (coupon?.firstOrderOnly) {
+        const previousOrders = await transaction.get(
+          db.collection("orders").where("createdBy", "==", uid).limit(1),
+        );
+        if (!previousOrders.empty) {
+          throw new functions.https.HttpsError("failed-precondition", "This coupon is valid for a first order only.");
+        }
+      }
+      if (coupon?.minCoins && Number(loyaltyUser?.coins || 0) < Number(coupon.minCoins)) {
+        throw new functions.https.HttpsError("failed-precondition", "Not enough loyalty coins for this coupon.");
+      }
+
+      const loyaltyTiers = [
+        { points: 0, discount: 0.05 },
+        { points: 500, discount: 0.1 },
+        { points: 1000, discount: 0.15 },
+        { points: 2000, discount: 0.25 },
+      ];
+      const currentCoins = Number(loyaltyUser?.coins) || 0;
+      const loyaltyTier = loyaltyTiers.filter((tier) => currentCoins >= tier.points).at(-1);
+      const priced = priceCustomerOrder({
+        items: requested.items,
+        comboSelections: requested.comboSelections || [],
+        menu: menuItems,
+        combos: Array.isArray(promotions.comboOffers) ? promotions.comboOffers : [],
+        flashSales: Array.isArray(promotions.flashSale) ? promotions.flashSale : [],
+        unavailableIds: availability,
+        fulfillmentMode,
+        coupon,
+        loyaltyDiscountRate: activeLoyaltyProfile && !coupon ? loyaltyTier.discount : 0,
+        vip: activeLoyaltyProfile?.isVip === true,
+        reward,
+      });
+
+      const table = fulfillmentMode === "dine_in" ? Number(requested.table) : 0;
+      if (!Number.isInteger(table) || table < (fulfillmentMode === "dine_in" ? 1 : 0) || table > 20) {
+        throw new functions.https.HttpsError("invalid-argument", "Table number is invalid.");
+      }
+      const customerName = String(customer.name || "Guest").trim().slice(0, 80) || "Guest";
+      const customerPhone = String(customer.phone || "WALK-IN").trim().slice(0, 30) || "WALK-IN";
+      const orderItems = priced.items.map((item, index) => ({ ...item, kotNumber: 1, lineId: `${orderId}_${index}` }));
+      const order = {
+        id: orderId,
+        table,
+        orderType: fulfillmentMode === "dine_in" ? "dine_in" : "parcel",
+        fulfillmentMode,
+        customer: {
+          name: customerName,
+          phone: customerPhone,
+          address: String(customer.address || "").slice(0, 500),
+          exactAddress: String(customer.exactAddress || "").slice(0, 500),
+          pincode: String(customer.pincode || "").slice(0, 6),
+        },
+        items: orderItems,
+        comboSelections: requested.comboSelections || [],
+        claimedReward: reward ? reward.item : null,
+        rewardUsedCoins: reward ? reward.cost : 0,
+        rewardDiscount: priced.rewardDiscount,
+        rewardCoinsDeducted: false,
+        earnedCoins: Math.floor(priced.finalTotal / (Number(loyaltyRules.rate) || 10)),
+        coinsClaimed: false,
+        discount: coupon ? Number(coupon.discount) || 0 : 0,
+        couponCode: coupon ? requestedCoupon : "",
+        couponDiscountAmount: priced.couponDiscountAmount,
+        loyaltyDiscount: priced.loyaltyDiscount,
+        vipDiscount: priced.vipDiscount,
+        deliveryFee: priced.deliveryFee,
+        subtotal: priced.subtotal,
+        finalTotal: priced.finalTotal,
+        notes: String(requested.notes || "").slice(0, 500),
+        payment: paymentMode,
+        paymentStatus: "pending",
+        paymentId: null,
+        status: "new",
+        paid: false,
+        createdAt: now,
+        createdBy: uid,
+        scheduledDate: typeof requested.scheduledDate === "string" ? requested.scheduledDate.slice(0, 10) : null,
+        scheduledTime: typeof requested.scheduledTime === "string" ? requested.scheduledTime.slice(0, 10) : null,
+        isScheduled: requested.isScheduled === true,
+        kots: [{
+          id: crypto.randomUUID(),
+          kotNumber: 1,
+          items: orderItems,
+          createdAt: now,
+          status: "new",
+          isRunning: false,
+        }],
+      };
+
+      transaction.create(orderRef, order);
+      if (coupon) {
+        const updatedCoupons = [...couponItems];
+        updatedCoupons[couponIndex] = { ...coupon, usedCount: (Number(coupon.usedCount) || 0) + 1 };
+        transaction.update(couponsRef, { items: updatedCoupons });
+      }
+      if (Object.keys(priced.flashSaleUsage).length > 0) {
+        const flashSale = promotions.flashSale.map((sale) => {
+          const used = priced.flashSaleUsage[sale.id] || 0;
+          if (used === 0 || sale.stock == null) return sale;
+          const stock = Math.max(0, Number(sale.stock) - used);
+          return { ...sale, stock, active: stock > 0 && sale.active };
+        });
+        transaction.update(promotionsRef, { flashSale });
+      }
+      return order;
+    });
+
+    return { order: result };
+  } catch (error) {
+    if (error instanceof functions.https.HttpsError) throw error;
+    if (error instanceof RangeError || error instanceof TypeError) {
+      throw new functions.https.HttpsError("invalid-argument", error.message);
+    }
+    console.error("createCustomerOrder failed:", error?.code || "unknown");
+    throw toHttpsError(error);
+  }
+});
 
 async function sendWelcomeEmail({ email, name, temporaryPassword, requiresPasswordChange }) {
   const port = Number(smtpPort.value());
