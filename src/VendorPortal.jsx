@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   onAuthStateChanged,
   RecaptchaVerifier,
@@ -7,10 +7,11 @@ import {
 } from "firebase/auth";
 import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { auth, db } from "./firebase";
-import { collectVendorCategories, vendorCategory } from "./lib/vendorCategories";
+import { vendorCategory } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
 import "./AttendanceApp.css";
+import "./VendorPortal.css";
 
 function currency(value) {
   return new Intl.NumberFormat("en-IN", {
@@ -18,6 +19,11 @@ function currency(value) {
     currency: "INR",
     maximumFractionDigits: 2,
   }).format(Number(value) || 0);
+}
+
+function StatusBadge({ value }) {
+  const status = String(value || "Pending").toLowerCase();
+  return <span className="vendor-status" data-status={status}>{value || "Pending"}</span>;
 }
 
 function dateKey() {
@@ -68,9 +74,9 @@ export default function VendorPortal() {
   const [requirementRemarks, setRequirementRemarks] = useState({});
   const [requestSending, setRequestSending] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
-  const [requirementCategoryFilter, setRequirementCategoryFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [error, setError] = useState("");
   const [ledgerError, setLedgerError] = useState("");
   const [requirementQuotes, setRequirementQuotes] = useState({});
@@ -162,6 +168,15 @@ export default function VendorPortal() {
     recaptchaRef.current?.clear();
     recaptchaRef.current = null;
   }, []);
+
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setDrawerOpen(false);
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [drawerOpen]);
 
   useEffect(() => {
     if (!vendor?.id) return undefined;
@@ -449,205 +464,271 @@ export default function VendorPortal() {
   const approvedStockTotal = approvedRequirements.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
   const totalDue = calculateVendorDue({ openingDue: vendor?.openingDue, expenses: purchases, requirements, payments });
   const ledger = buildVendorLedger({ openingDue: vendor?.openingDue, expenses: purchases, requirements, payments });
+  const pendingStockCount = requirements.filter((item) => item.status === "Pending Vendor Approval").length;
+  const pendingPaymentCount = paymentRequests.filter((item) => item.status === "Pending").length;
   const inDateRange = (item) => {
     const date = String(item.date || (item.createdAt ? new Date(item.createdAt).toISOString().slice(0, 10) : ""));
     return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
   };
   const requirementCategory = (item) => item.category ? vendorCategory(item) : vendorCategory(vendor);
+  const matchesStatus = (status) => statusFilter === "all"
+    || (statusFilter === "pending" && String(status || "").toLowerCase().startsWith("pending"))
+    || String(status || "").toLowerCase() === statusFilter;
   const filteredRequirements = requirements.filter((item) =>
-    (requirementCategoryFilter === "all" || requirementCategory(item) === requirementCategoryFilter)
-    &&
-    (statusFilter === "all" || String(item.status || "Pending Vendor Approval").toLowerCase() === statusFilter.toLowerCase())
+    matchesStatus(item.status || "Pending Vendor Approval")
     && inDateRange(item));
   const filteredPaymentRequests = paymentRequests.filter((item) =>
-    (statusFilter === "all" || String(item.status || "Pending").toLowerCase() === statusFilter.toLowerCase())
+    matchesStatus(item.status || "Pending")
     && inDateRange(item));
-  const filteredLedger = ledger.filter(inDateRange).filter((item) =>
-    statusFilter === "all"
-    || (statusFilter === "Paid" && item.kind === "payment")
-    || (statusFilter === "Approved" && item.kind === "purchase"));
-  const categories = collectVendorCategories(vendor ? [vendor] : []);
+  const filteredLedger = ledger.filter(inDateRange);
+  const scrollToPortalSection = (sectionId) => {
+    setDrawerOpen(false);
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const adminWhatsAppUrl = normalizeIndianPhone(adminWhatsAppNumber)
+    ? `https://wa.me/91${normalizeIndianPhone(adminWhatsAppNumber)}?text=${encodeURIComponent(`Hello, ${vendor?.name || "vendor"} needs assistance with their vendor account.`)}`
+    : "";
 
   return (
-    <main className="attendance-app">
-      <section className="attendance-login" style={{ width: "min(100%, 940px)" }}>
-        <div className="attendance-brand">
-          <div className="attendance-brand-mark"><span>EP</span></div>
-          <div>
-            <strong>Eat &amp; Park</strong>
-            <small>VENDOR PORTAL</small>
-          </div>
-        </div>
+    <main className="attendance-app vendor-portal-shell">
+      <section className="attendance-login vendor-portal-card">
+        <header className="vendor-portal-header">
+          <button type="button" className="vendor-portal-icon-button" aria-label="Open vendor navigation"
+            aria-expanded={drawerOpen} aria-controls="vendor-portal-drawer" onClick={() => setDrawerOpen(true)}>≡</button>
+          <div className="vendor-portal-header-title"><strong>Eat &amp; Park</strong><small>VENDOR PORTAL</small></div>
+          <button type="button" className="vendor-portal-logout" onClick={logout} disabled={!authUser}>Logout</button>
+        </header>
 
-        <div className="attendance-login-copy">
-          <div className="attendance-eyebrow">Supplier account</div>
-          <h1>Vendor login</h1>
-          <p>Verify the phone number registered with the restaurant to view your account ledger.</p>
-        </div>
+        {drawerOpen && <>
+          <button type="button" className="vendor-portal-drawer-backdrop" aria-label="Close vendor navigation" onClick={() => setDrawerOpen(false)} />
+          <nav id="vendor-portal-drawer" className="vendor-portal-drawer" role="dialog" aria-modal="true" aria-label="Vendor portal navigation">
+            <div className="vendor-portal-drawer-heading">
+              <div><strong>Vendor Portal</strong><small>{vendor?.name || "Account navigation"}</small></div>
+              <button type="button" className="attendance-menu-button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>×</button>
+            </div>
+            <button type="button" className="vendor-portal-drawer-item" disabled={!vendor} onClick={() => scrollToPortalSection("vendor-overview")}>
+              <span>Overview / Due Summary</span>{vendor && <span>{currency(totalDue)}</span>}
+            </button>
+            <button type="button" className="vendor-portal-drawer-item" disabled={!vendor} onClick={() => scrollToPortalSection("vendor-stock-requests")}>
+              <span>Stock Requests</span>{pendingStockCount > 0 && <b className="vendor-portal-count">{pendingStockCount}</b>}
+            </button>
+            <button type="button" className="vendor-portal-drawer-item" disabled={!vendor} onClick={() => scrollToPortalSection("vendor-payment-request")}>
+              <span>Request Payment</span>{pendingPaymentCount > 0 && <b className="vendor-portal-count">{pendingPaymentCount}</b>}
+            </button>
+            <button type="button" className="vendor-portal-drawer-item" disabled={!vendor} onClick={() => scrollToPortalSection("vendor-passbook")}>
+              <span>Passbook / Ledger</span>
+            </button>
+            {adminWhatsAppUrl
+              ? <a className="vendor-portal-drawer-item" href={adminWhatsAppUrl} target="_blank" rel="noreferrer" onClick={() => setDrawerOpen(false)}>Contact Admin on WhatsApp</a>
+              : <button type="button" className="vendor-portal-drawer-item" disabled>Contact Admin on WhatsApp</button>}
+            <button type="button" className="vendor-portal-drawer-item vendor-portal-drawer-logout" disabled={!authUser} onClick={logout}>Logout</button>
+          </nav>
+        </>}
 
-        {error && <div role="alert" style={{ color: "#ffb4a9", background: "#451A1A", border: "1px solid #8e3b36", borderRadius: 12, padding: 12, marginBottom: 16, fontSize: 13, lineHeight: 1.5 }}>{error}</div>}
+        {error && <div role="alert" className="vendor-portal-alert">{error}</div>}
         {authUser ? (
           vendorLoading ? (
-            <div role="status" style={{ color: "#9ba8ba", padding: "18px 0" }}>Checking vendor account…</div>
+            <div role="status" className="vendor-portal-loading">Checking vendor account…</div>
           ) : vendor ? (
             <>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 20 }}>
-                <div>
-                  <div className="attendance-eyebrow">Account</div>
-                  <h2 style={{ margin: "8px 0 4px", color: "#f5f7fb", fontSize: 22 }}>{vendor.name}</h2>
-                  <div style={{ color: "#9ba8ba", fontSize: 12 }}>Registered phone · +91 {vendor.phone}</div>
-                  <span className="vendor-status" style={{ marginTop: 8 }}>{vendorCategory(vendor)}</span>
-                </div>
-                <button type="button" onClick={logout} className="attendance-menu-button" aria-label="Log out">↪</button>
-              </div>
-
-              {ledgerError && <div role="alert" style={{ color: "#ffb4a9", background: "#451A1A", border: "1px solid #8e3b36", borderRadius: 12, padding: 12, marginBottom: 14, fontSize: 13 }}>{ledgerError}</div>}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 }}>
-                {[
-                  ["Current due", totalDue],
-                  ["Approved stock", approvedStockTotal + purchaseTotal],
-                  ["Payments received", paidTotal],
-                  ["Approved orders", approvedRequirements.length],
-                ].map(([label, amount]) => (
-                  <div key={label} style={{ background: "linear-gradient(145deg, #3A2520, #101827)", border: "1px solid rgba(232,135,98,0.35)", borderRadius: 15, padding: 14 }}>
-                    <div style={{ color: "#9ba8ba", fontSize: 9, fontWeight: 800, letterSpacing: "0.1em", textTransform: "uppercase" }}>{label}</div>
-                    <div aria-live="polite" style={{ color: "#f5f7fb", fontSize: 19, fontWeight: 900, fontFamily: "monospace", marginTop: 6 }}>{ledgerLoading ? "Loading…" : typeof amount === "number" && label !== "Approved orders" ? currency(amount) : amount}</div>
+              <section id="vendor-overview" aria-label="Vendor due summary">
+                <div className="vendor-portal-account">
+                  <div>
+                    <div className="attendance-eyebrow">Supplier account</div>
+                    <h1>{vendor.name}</h1>
+                    <div className="vendor-portal-muted">Registered phone · +91 {vendor.phone}</div>
                   </div>
+                  <span className="vendor-status">{vendorCategory(vendor)}</span>
+                </div>
+                {ledgerError && <div role="alert" className="vendor-portal-alert">{ledgerError}</div>}
+                <div className="vendor-portal-due-hero">
+                  <small>Current Due</small>
+                  <strong aria-live="polite">{ledgerLoading ? "Loading…" : currency(totalDue)}</strong>
+                  <span>{approvedRequirements.length} approved stock order{approvedRequirements.length === 1 ? "" : "s"}</span>
+                </div>
+                <div className="vendor-portal-summary-grid">
+                  <div className="vendor-portal-summary-card">
+                    <small>Approved Stock</small>
+                    <strong>{ledgerLoading ? "Loading…" : currency(approvedStockTotal)}</strong>
+                  </div>
+                  <div className="vendor-portal-summary-card">
+                    <small>Total Paid</small>
+                    <strong>{ledgerLoading ? "Loading…" : currency(paidTotal)}</strong>
+                  </div>
+                </div>
+                <div className="vendor-portal-muted vendor-portal-due-breakdown">
+                  Opening due {currency(vendor.openingDue)} + legacy credit {currency(purchaseTotal)} + approved stock {currency(approvedStockTotal)} − payments {currency(paidTotal)}
+                </div>
+              </section>
+
+              <div className="vendor-portal-status-filters" aria-label="Filter requests by status">
+                {[["all", "All"], ["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"]].map(([value, label]) => (
+                  <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={statusFilter === value}
+                    onClick={() => setStatusFilter(value)}>{label}</button>
                 ))}
               </div>
-              <div style={{ color: "#9ba8ba", fontSize: 11, marginBottom: 16 }}>
-                Opening due {currency(vendor.openingDue)} + legacy credit {currency(purchaseTotal)} + approved stock {currency(approvedStockTotal)} − payments {currency(paidTotal)}
+              <div className="vendor-portal-date-filters">
+                <label>From date<input className="vendor-portal-field" aria-label="Filter from date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
+                <label>To date<input className="vendor-portal-field" aria-label="Filter to date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
               </div>
 
-              <form onSubmit={submitPaymentRequest} style={{ background: "#101827", border: "1px solid #30394c", borderRadius: 15, padding: 14, marginBottom: 18 }}>
-                <h2 style={{ color: "#f5f7fb", fontSize: 15, margin: "0 0 10px" }}>Request a small / advance payment</h2>
-                <div style={{ display: "grid", gridTemplateColumns: "minmax(100px, 1fr) minmax(115px, 1fr) minmax(130px, 2fr) auto", gap: 8 }}>
-                  <input aria-label="Payment request amount" type="number" min="0.01" step="0.01" value={paymentRequestForm.amount} onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, amount: event.target.value })} placeholder="Amount (₹)" required />
-                  <select aria-label="Requested payment mode" value={paymentRequestForm.mode} onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, mode: event.target.value })}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select>
-                  <input aria-label="Payment request note" value={paymentRequestForm.note} onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, note: event.target.value })} placeholder="Optional note" maxLength={500} />
-                  <button type="submit" className="attendance-primary-button" disabled={requestSending || ledgerLoading}><span>{requestSending ? "Sending…" : "Submit request"}</span><span>→</span></button>
-                </div>
-                {paymentRequestNotice && <div role="status" style={{ color: "#80d6ad", fontSize: 12, marginTop: 10 }}>
+              <form id="vendor-payment-request" className="vendor-portal-section vendor-portal-form" onSubmit={submitPaymentRequest}>
+                <h2 className="vendor-portal-section-title">Request a small / advance payment</h2>
+                <input className="vendor-portal-field" aria-label="Payment request amount" type="number" min="0.01" step="0.01" value={paymentRequestForm.amount}
+                  onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, amount: event.target.value })} placeholder="Amount (₹)" required />
+                <select className="vendor-portal-field" aria-label="Requested payment mode" value={paymentRequestForm.mode}
+                  onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, mode: event.target.value })}>
+                  <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option>
+                </select>
+                <input className="vendor-portal-field" aria-label="Payment request note" value={paymentRequestForm.note}
+                  onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, note: event.target.value })}
+                  placeholder="Optional note" maxLength={500} />
+                <button type="submit" className="attendance-primary-button" disabled={requestSending || ledgerLoading}>
+                  <span>{requestSending ? "Sending…" : "Submit request"}</span><span>→</span>
+                </button>
+                {paymentRequestNotice && <div role="status" className="vendor-portal-notice">
                   {paymentRequestNotice}
-                  {paymentRequestShareUrl && <a href={paymentRequestShareUrl} target="_blank" rel="noreferrer" className="attendance-primary-button" style={{ display: "inline-flex", alignItems: "center", marginLeft: 8, padding: "0 12px", textDecoration: "none" }}>Send Request on WhatsApp</a>}
-                  <button type="button" onClick={() => { setPaymentRequestNotice(""); setPaymentRequestShareUrl(""); }} style={{ marginLeft: 8, border: 0, background: "transparent", color: "#9ba8ba" }}>Dismiss</button>
+                  <div className="vendor-portal-payment-share">
+                    {paymentRequestShareUrl && <a href={paymentRequestShareUrl} target="_blank" rel="noreferrer" className="attendance-primary-button">Send Request on WhatsApp</a>}
+                    <button type="button" className="vendor-portal-text-button" onClick={() => { setPaymentRequestNotice(""); setPaymentRequestShareUrl(""); }}>Dismiss</button>
+                  </div>
                 </div>}
               </form>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 8, marginBottom: 16 }}>
-                <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={{ minHeight: 44, padding: "0 10px", border: "1px solid #30394c", borderRadius: 10, background: "#101827", color: "#f5f7fb" }}>
-                  <option value="all">All statuses</option><option value="Pending Vendor Approval">Pending stock approval</option><option value="Pending">Pending payment</option><option value="Approved">Approved stock</option><option value="Rejected">Rejected</option><option value="Paid">Paid</option>
-                </select>
-                <input aria-label="Filter from date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
-                <input aria-label="Filter to date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
-              </div>
-              <div aria-label="Filter stock requirements by category" style={{ display: "flex", gap: 7, overflowX: "auto", paddingBottom: 10 }}>
-                {["all", ...categories].map((category) => <button key={category} type="button" aria-pressed={requirementCategoryFilter === category}
-                  onClick={() => setRequirementCategoryFilter(category)}
-                  style={{ minHeight: 36, padding: "0 12px", border: "1px solid", borderColor: requirementCategoryFilter === category ? "#e88762" : "#30394c", borderRadius: 999, background: requirementCategoryFilter === category ? "#d94f30" : "#101827", color: "#f5f7fb", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>
-                  {category === "all" ? "All categories" : category}
-                </button>)}
-              </div>
-
-              <h2 style={{ color: "#f5f7fb", fontSize: 16, margin: "18px 0 8px" }}>Stock requirements</h2>
-              {filteredRequirements.map((item) => (
-                <article key={item.id} style={{ borderTop: "1px solid #293448", padding: "12px 0" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                    <div>
-                      <strong style={{ color: "#f5f7fb", fontSize: 13 }}>{(item.items || []).map((stock) => `${stock.name} × ${stock.quantity} ${stock.unit || ""}${stock.unitPrice == null ? "" : ` @ ${currency(stock.unitPrice)}`}`).join(" · ") || item.description || "Stock requirement"} <span className="vendor-status">{requirementCategory(item)}</span> {item.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}</strong>
-                      <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{item.date || "Date unavailable"}{item.note ? " · " + item.note : ""}</div>
-                    </div>
-                    <div style={{ color: "#ffd09b", fontFamily: "monospace", fontWeight: 850 }}>{item.status === "Pending Vendor Approval" && Number(item.amount) === 0
-                      && (item.items || []).every((stock) => stock.unitPrice == null) ? "Vendor to quote" : currency(item.amount)} · {item.status}</div>
-                  </div>
-                  {item.status === "Pending Vendor Approval" && (
-                    <>
-                      <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
-                        {quoteItemsFor(item).map((stock, index) => (
-                          <div key={`${item.id}-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(120px, 1.4fr) minmax(75px, .7fr) minmax(85px, .8fr) minmax(90px, .9fr)", gap: 7, alignItems: "center" }}>
-                            <strong style={{ color: "#c4ccda", fontSize: 12 }}>{stock.name} · {stock.unit}</strong>
-                            <input aria-label={`Delivered quantity for ${stock.name}`} type="number" min="0.01" step="0.01" value={stock.quantity} onChange={(event) => updateRequirementQuote(item, index, "quantity", event.target.value)} placeholder="Qty" />
-                            <input aria-label={`Unit rate for ${stock.name}`} type="number" min="0" step="0.01" value={stock.unitPrice} onChange={(event) => updateRequirementQuote(item, index, "unitPrice", event.target.value)} placeholder="Rate ₹" />
-                            <input aria-label={`Item total for ${stock.name}`} type="number" min="0" step="0.01" value={stock.total} onChange={(event) => updateRequirementQuote(item, index, "total", event.target.value)} placeholder="Item total ₹" />
-                          </div>
-                        ))}
-                        <div style={{ display: "flex", justifyContent: "space-between", color: "#ffd09b", fontSize: 12, fontWeight: 800 }}>
-                          <span>Grand total</span>
-                          <span>{currency(quoteItemsFor(item).reduce((sum, stock) => sum + (Number(stock.total) || 0), 0))}</span>
+              <section id="vendor-stock-requests" className="vendor-portal-section" aria-label="Stock requests">
+                <h2 className="vendor-portal-section-title">Stock Requests</h2>
+                <div className="vendor-portal-list">
+                  {filteredRequirements.map((item) => (
+                    <article key={item.id} className="vendor-portal-stock-item">
+                      <div className="vendor-portal-stock-heading">
+                        <strong className="vendor-portal-stock-description">
+                          {(item.items || []).map((stock) => `${stock.name} × ${stock.quantity} ${stock.unit || ""}${stock.unitPrice == null ? "" : ` @ ${currency(stock.unitPrice)}`}`).join(" · ") || item.description || "Stock requirement"}
+                        </strong>
+                        <StatusBadge value={item.status || "Pending Vendor Approval"} />
+                      </div>
+                      <div className="vendor-portal-stock-meta">
+                        <span className="vendor-status">{requirementCategory(item)}</span>
+                        {item.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
+                        <span>{item.date || "Date unavailable"}</span>
+                      </div>
+                      {item.note && <p className="vendor-portal-muted">{item.note}</p>}
+                      <div className="vendor-portal-stock-amount">
+                        {item.status === "Pending Vendor Approval" && Number(item.amount) === 0
+                          && (item.items || []).every((stock) => stock.unitPrice == null)
+                          ? "Vendor to quote"
+                          : currency(item.amount)}
+                      </div>
+                      {item.status === "Pending Vendor Approval" && <>
+                        <div className="vendor-portal-quote-grid">
+                          {quoteItemsFor(item).map((stock, index) => (
+                            <Fragment key={`${item.id}-${index}`}>
+                              <strong className="vendor-portal-quote-name">{stock.name} · {stock.unit}</strong>
+                              <input className="vendor-portal-field" aria-label={`Delivered quantity for ${stock.name}`} type="number" min="0.01" step="0.01"
+                                value={stock.quantity} onChange={(event) => updateRequirementQuote(item, index, "quantity", event.target.value)} placeholder="Qty" />
+                              <input className="vendor-portal-field" aria-label={`Unit rate for ${stock.name}`} type="number" min="0" step="0.01"
+                                value={stock.unitPrice} onChange={(event) => updateRequirementQuote(item, index, "unitPrice", event.target.value)} placeholder="Rate ₹" />
+                              <input className="vendor-portal-field" aria-label={`Item total for ${stock.name}`} type="number" min="0" step="0.01"
+                                value={stock.total} onChange={(event) => updateRequirementQuote(item, index, "total", event.target.value)} placeholder="Item total ₹" />
+                            </Fragment>
+                          ))}
                         </div>
-                        <label style={{ display: "flex", gap: 7, alignItems: "center", color: "#c4ccda", fontSize: 11 }}>
+                        <div className="vendor-portal-grand-total">
+                          <span>Grand total</span>
+                          <strong>{currency(quoteItemsFor(item).reduce((sum, stock) => sum + (Number(stock.total) || 0), 0))}</strong>
+                        </div>
+                        <label className="vendor-portal-free-check">
                           <input type="checkbox" checked={freeRequirements[item.id] === true} onChange={(event) => setFreeRequirements((current) => ({ ...current, [item.id]: event.target.checked }))} />
                           Mark this requirement free / zero cost
                         </label>
-                        <input aria-label="Remark on stock requirement" value={requirementRemarks[item.id] || ""} onChange={(event) => setRequirementRemarks({ ...requirementRemarks, [item.id]: event.target.value })} placeholder="Optional remark / price correction" maxLength={500} />
-                        <div style={{ display: "flex", gap: 8 }}>
-                          <button type="button" className="attendance-primary-button" onClick={() => respondToRequirement(item, "Approved")}><span>Approve &amp; Submit</span><span>✓</span></button>
-                          <button type="button" onClick={() => respondToRequirement(item, "Rejected")} style={{ minHeight: 44, padding: "0 14px", border: "1px solid #8e3b36", borderRadius: 12, background: "transparent", color: "#ffb4a9", fontWeight: 800 }}>Reject</button>
+                        <input className="vendor-portal-field" aria-label="Remark on stock requirement" value={requirementRemarks[item.id] || ""}
+                          onChange={(event) => setRequirementRemarks({ ...requirementRemarks, [item.id]: event.target.value })}
+                          placeholder="Optional remark / price correction" maxLength={500} />
+                        <div className="vendor-portal-quote-actions">
+                          <button type="button" className="attendance-primary-button" onClick={() => respondToRequirement(item, "Approved")}>
+                            <span>Approve &amp; Submit</span><span>✓</span>
+                          </button>
+                          <button type="button" className="vendor-portal-reject-button" onClick={() => respondToRequirement(item, "Rejected")}>Reject</button>
+                        </div>
+                      </>}
+                      {item.vendorRemark && <div className="vendor-portal-muted vendor-portal-remark">Remark: {item.vendorRemark}</div>}
+                    </article>
+                  ))}
+                  {!ledgerLoading && filteredRequirements.length === 0 && <div className="vendor-portal-empty">No stock requests match these filters.</div>}
+                </div>
+              </section>
+
+              <section className="vendor-portal-section" aria-label="Payment requests">
+                <h2 className="vendor-portal-section-title">Payment Requests</h2>
+                <div className="vendor-portal-list">
+                  {filteredPaymentRequests.map((item) => (
+                    <article key={item.id} className="vendor-portal-payment-row">
+                      <div className="vendor-portal-stock-heading">
+                        <strong>{currency(item.amount)}</strong><StatusBadge value={item.status} />
+                      </div>
+                      <div className="vendor-portal-muted">{item.date || "Date unavailable"}{item.note ? ` · ${item.note}` : ""}</div>
+                      {item.rejectionReason && <div className="vendor-portal-rejection">{item.rejectionReason}</div>}
+                      {item.status === "Approved" && <div className="vendor-portal-paid-amount">Paid {currency(item.approvedAmount)}</div>}
+                    </article>
+                  ))}
+                  {!ledgerLoading && filteredPaymentRequests.length === 0 && <div className="vendor-portal-empty">No payment requests match these filters.</div>}
+                </div>
+              </section>
+
+              <section id="vendor-passbook" className="vendor-portal-section" aria-label="Passbook and ledger">
+                <h2 className="vendor-portal-section-title">Passbook · running balance</h2>
+                <div className="vendor-portal-list">
+                  {filteredLedger.map((item) => (
+                    <article key={`${item.kind}-${item.id}`} className="vendor-portal-ledger-row">
+                      <div>
+                        <strong className="vendor-portal-ledger-description">{item.description}</strong>
+                        <div className="vendor-portal-muted vendor-portal-ledger-meta">
+                          {item.date || "Date unavailable"} · {item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : "Stock"}
+                          {item.reference ? ` · ${item.reference}` : ""} {item.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
                         </div>
                       </div>
-                    </>
-                  )}
-                  {item.vendorRemark && <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 6 }}>Remark: {item.vendorRemark}</div>}
-                </article>
-              ))}
-              {!ledgerLoading && filteredRequirements.length === 0 && <div style={{ color: "#9ba8ba", padding: "8px 0", fontSize: 12 }}>No stock requirements match the selected filters.</div>}
-
-              <h2 style={{ color: "#f5f7fb", fontSize: 16, margin: "18px 0 8px" }}>Payment requests</h2>
-              {filteredPaymentRequests.map((item) => (
-                <div key={item.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, borderTop: "1px solid #293448", padding: "12px 0" }}>
-                  <div><div style={{ color: "#f5f7fb", fontSize: 13, fontWeight: 700 }}>{currency(item.amount)} · {item.status}</div><div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{item.date || "Date unavailable"}{item.note ? " · " + item.note : ""}</div>{item.rejectionReason && <div style={{ color: "#ffb4a9", fontSize: 11, marginTop: 4 }}>{item.rejectionReason}</div>}</div>
-                  {item.status === "Approved" && <strong style={{ color: "#80d6ad", whiteSpace: "nowrap" }}>Paid {currency(item.approvedAmount)}</strong>}
+                      <div className="vendor-portal-ledger-balance">
+                        <strong className={item.delta < 0 ? "is-credit" : "is-debit"}>
+                          {item.delta < 0 ? "−" : "+"}{currency(Math.abs(item.delta))}
+                        </strong>
+                        <small>Balance {currency(item.balance)}</small>
+                      </div>
+                    </article>
+                  ))}
+                  {!ledgerLoading && filteredLedger.length === 0 && <div className="vendor-portal-empty">No transactions in this date range.</div>}
                 </div>
-              ))}
-              {!ledgerLoading && filteredPaymentRequests.length === 0 && <div style={{ color: "#9ba8ba", padding: "8px 0", fontSize: 12 }}>No payment requests match the selected filters.</div>}
-
-              <h2 style={{ color: "#f5f7fb", fontSize: 16, margin: "20px 0 8px" }}>Passbook · running balance</h2>
-              {filteredLedger.map((item) => (
-                <div key={`${item.kind}-${item.id}`} style={{ display: "flex", justifyContent: "space-between", gap: 12, borderTop: "1px solid #293448", padding: "12px 0" }}>
-                  <div>
-                    <div style={{ color: "#f5f7fb", fontSize: 13, fontWeight: 700 }}>{item.description}</div>
-                    <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{item.date || "Date unavailable"} · {item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : "Stock"}{item.reference ? " · " + item.reference : ""} {item.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}</div>
-                  </div>
-                  <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                    <strong style={{ color: item.delta < 0 ? "#80d6ad" : "#ffd09b", fontFamily: "monospace" }}>{item.delta < 0 ? "−" : "+"}{currency(Math.abs(item.delta))}</strong>
-                    <div style={{ color: "#9ba8ba", fontSize: 10, marginTop: 4 }}>Balance {currency(item.balance)}</div>
-                  </div>
-                </div>
-              ))}
-              {!ledgerLoading && filteredLedger.length === 0 && <div style={{ color: "#9ba8ba", padding: "8px 0", fontSize: 12 }}>No transactions in this date range.</div>}
+              </section>
             </>
           ) : (
-            <div style={{ display: "grid", gap: 14 }}>
-              <p style={{ color: "#c4ccda", fontSize: 13, lineHeight: 1.6, margin: 0 }}>
-                {error || "This phone is not linked to an active vendor account. Contact the restaurant administrator."}
-              </p>
+            <div className="vendor-portal-unlinked">
+              <p>{error || "This phone is not linked to an active vendor account. Contact the restaurant administrator."}</p>
               <button type="button" onClick={logout} className="attendance-primary-button"><span>Use another phone</span><span>↪</span></button>
             </div>
           )
         ) : (
-          <div className="attendance-login-form">
+          <div className="vendor-portal-login">
+            <div className="attendance-eyebrow">Supplier account</div>
+            <h1>Vendor login</h1>
+            <p className="vendor-portal-muted">Verify the phone number registered with the restaurant to view your account ledger.</p>
             <div id="vendor-phone-recaptcha"></div>
             {!confirmationResult ? <>
-              <label>
-                Registered phone number
-                <input type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={phone} placeholder="+91, 0, or 10-digit number" onChange={(event) => setPhone(event.target.value)} />
+              <label>Registered phone number
+                <input className="vendor-portal-field" type="tel" inputMode="tel" autoComplete="tel" maxLength={16}
+                  value={phone} placeholder="+91, 0, or 10-digit number" onChange={(event) => setPhone(event.target.value)} />
               </label>
-              <p style={{ color: "#9ba8ba", fontSize: 12, margin: 0 }}>Firebase will send a one-time SMS verification code to the registered phone.</p>
+              <p className="vendor-portal-muted">Firebase will send a one-time SMS verification code to the registered phone.</p>
               <button type="button" className="attendance-primary-button" disabled={sendingCode || !normalizeIndianPhone(phone)} onClick={sendSmsCode}>
                 <span>{sendingCode ? "Sending SMS…" : "Send verification code"}</span><span>→</span>
               </button>
             </> : <>
-              <p style={{ color: "#c4ccda", fontSize: 12, lineHeight: 1.5, margin: 0 }}>
-                Enter the SMS code sent to +91 {normalizeIndianPhone(phone)}.
-              </p>
-              <label>
-                SMS verification code
-                <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={smsCode} placeholder="6-digit code" onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+              <p className="vendor-portal-muted">Enter the SMS code sent to +91 {normalizeIndianPhone(phone)}.</p>
+              <label>SMS verification code
+                <input className="vendor-portal-field" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                  value={smsCode} placeholder="6-digit code" onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
               </label>
               <button type="button" className="attendance-primary-button" disabled={verifying || !/^\d{6}$/.test(smsCode)} onClick={verifySmsCode}>
                 <span>{verifying ? "Verifying…" : "Verify and sign in"}</span><span>→</span>
               </button>
-              <button type="button" className="attendance-menu-button" disabled={verifying} onClick={() => {
+              <button type="button" className="vendor-portal-secondary-button" disabled={verifying} onClick={() => {
                 recaptchaRef.current?.clear();
                 recaptchaRef.current = null;
                 const container = document.getElementById("vendor-phone-recaptcha");
@@ -661,7 +742,7 @@ export default function VendorPortal() {
         )}
 
         <div className="attendance-login-footer">
-          <a href="/" style={{ color: "#9ba8ba", textDecoration: "none" }}>Return to customer ordering</a>
+          <a href="/" className="vendor-portal-footer-link">Return to customer ordering</a>
         </div>
       </section>
     </main>
