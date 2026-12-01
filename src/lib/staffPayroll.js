@@ -57,7 +57,8 @@ export function getAdvancePayrollMonth(advance) {
     return `${payrollMonth.getUTCFullYear()}-${String(payrollMonth.getUTCMonth() + 1).padStart(2, "0")}`;
   }
 
-  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(advance?.month || "")) return advance.month;
+  const savedPayrollMonth = advance?.payrollMonth || advance?.month;
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(savedPayrollMonth || "")) return savedPayrollMonth;
 
   const createdAt = advance?.createdAt;
   const createdDate = createdAt && typeof createdAt.toDate === "function"
@@ -74,28 +75,35 @@ export function getAdvancePayrollMonth(advance) {
   return `${payrollMonth.getUTCFullYear()}-${String(payrollMonth.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-export function getSalaryAdvanceBreakdown(advances, salaryMonth) {
+export function getSalaryAdvanceDateRange(salaryMonth) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(salaryMonth || "")) {
-    return { currentMonth: 0, nextMonthFirstTwelveDays: 0 };
+    throw new RangeError("Month must be in YYYY-MM format.");
   }
 
   const [year, month] = salaryMonth.split("-").map(Number);
   const nextMonthDate = new Date(Date.UTC(year, month, 1));
   const nextMonth = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
-  const windowStart = `${salaryMonth}-13`;
-  const windowEnd = `${nextMonth}-12`;
+  return {
+    startDate: `${salaryMonth}-${salaryMonth === "2026-11" ? "01" : "13"}`,
+    endDate: `${nextMonth}-12`,
+  };
+}
+
+export function getSalaryAdvanceBreakdown(advances, salaryMonth) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(salaryMonth || "")) {
+    return { currentMonth: 0, nextMonthFirstTwelveDays: 0 };
+  }
+
+  const { startDate, endDate } = getSalaryAdvanceDateRange(salaryMonth);
+  const nextMonth = endDate.slice(0, 7);
   return advances.reduce((totals, advance) => {
     if (String(advance.status || "").toLowerCase() !== "approved") return totals;
     const amount = Number(advance.amount || 0);
     if (!Number.isFinite(amount) || amount < 0) return totals;
 
-    if (isValidDateKey(advance.date)) {
-      if (advance.date < windowStart || advance.date > windowEnd) return totals;
-      if (advance.date.startsWith(nextMonth)) totals.nextMonthFirstTwelveDays += amount;
-      else totals.currentMonth += amount;
-    } else if (advance.month === salaryMonth) {
-      totals.currentMonth += amount;
-    }
+    if (!isValidDateKey(advance.date) || advance.date < startDate || advance.date > endDate) return totals;
+    if (advance.date.startsWith(nextMonth)) totals.nextMonthFirstTwelveDays += amount;
+    else totals.currentMonth += amount;
     return totals;
   }, { currentMonth: 0, nextMonthFirstTwelveDays: 0 });
 }

@@ -20,6 +20,7 @@ import {
   dateRangeInclusive,
   daysInMonth,
   getAdvancePayrollMonth,
+  getSalaryAdvanceDateRange,
   getSalaryAdvanceBreakdown,
   haversineDistanceMeters,
   isValidDateKey,
@@ -147,6 +148,8 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const [legacyAttendanceRecords, setLegacyAttendanceRecords] = useState([]);
   const [advanceRecords, setAdvanceRecords] = useState([]);
   const [legacyAdvanceRecords, setLegacyAdvanceRecords] = useState([]);
+  const [payrollAdvanceRecords, setPayrollAdvanceRecords] = useState([]);
+  const [legacyPayrollAdvanceRecords, setLegacyPayrollAdvanceRecords] = useState([]);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [staffNotifications, setStaffNotifications] = useState([]);
@@ -222,6 +225,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const displayNow = new Date(serverNow || now);
   const today = getTodayIST(displayNow);
   const selectedMonth = selectedMonthDraft || today.slice(0, 7);
+  const salaryAdvanceDateRange = getSalaryAdvanceDateRange(selectedMonth);
   const effectiveCheckOutLabel = (record) => {
     if (record?.checkOutAt) return formatIndiaTime(record.checkOutAt);
     if (!record?.checkInAt || !record?.date) return null;
@@ -297,6 +301,10 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       .sort((a, b) => timestampMillis(b.createdAt) - timestampMillis(a.createdAt)),
     [advanceRecords, legacyAdvanceRecords],
   );
+  const payrollAdvanceHistory = useMemo(
+    () => [...payrollAdvanceRecords, ...legacyPayrollAdvanceRecords],
+    [payrollAdvanceRecords, legacyPayrollAdvanceRecords],
+  );
   const overlappingLeaveRequests = leaveRequests.filter((leave) => (
     ["pending", "approved"].includes(String(leave.status || "").toLowerCase())
     && leave.fromDate <= leaveForm.toDate
@@ -362,7 +370,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   ), 0);
   const selectedPaidLeaveDays = selectedMonthRecords.filter((record) => record.status === "Paid Leave").length;
   const salaryMonthlyAmount = Number(staff?.monthlySalary ?? payroll?.monthlySalary ?? 0);
-  const salaryAdvanceBreakdown = getSalaryAdvanceBreakdown(advanceHistory, selectedMonth);
+  const salaryAdvanceBreakdown = getSalaryAdvanceBreakdown(payrollAdvanceHistory, selectedMonth);
   const [salaryYear, salaryMonthNumber] = selectedMonth.split("-").map(Number);
   const salaryPayoutDate = new Date(Date.UTC(salaryYear, salaryMonthNumber, 12));
   const salaryPayoutDateLabel = salaryPayoutDate.toLocaleDateString(language === "hi" ? "hi-IN" : "en-IN", {
@@ -692,6 +700,9 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       staffUid !== user.uid
     ) return undefined;
 
+    setPayrollAdvanceRecords([]);
+    setLegacyPayrollAdvanceRecords([]);
+
     const unsubscribeAttendance = onSnapshot(
       query(collection(db, "attendance"), where("staffId", "==", staffUid)),
       (snapshot) => {
@@ -744,6 +755,42 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         markDataLoaded("legacyAdvances");
         console.error("Legacy advance history load failed:", error);
         setProfileError(`Advance history load nahi hui: ${getErrorMessage(error)}`);
+      },
+    );
+    const unsubscribePayrollAdvances = onSnapshot(
+      query(
+        collection(db, "advances"),
+        where("staffId", "==", staffUid),
+        where("date", ">=", salaryAdvanceDateRange.startDate),
+        where("date", "<=", salaryAdvanceDateRange.endDate),
+      ),
+      (snapshot) => {
+        setPayrollAdvanceRecords(snapshot.docs.map((entry) => {
+          const data = entry.data();
+          return { id: entry.id, ...data, source: data.source || "request" };
+        }));
+      },
+      (error) => {
+        console.error("Payroll advance load failed:", error);
+        setProfileError(`Payroll advances load nahi hue: ${getErrorMessage(error)}`);
+      },
+    );
+    const unsubscribeLegacyPayrollAdvances = onSnapshot(
+      query(
+        collection(db, "staffAdvances"),
+        where("uid", "==", staffUid),
+        where("date", ">=", salaryAdvanceDateRange.startDate),
+        where("date", "<=", salaryAdvanceDateRange.endDate),
+      ),
+      (snapshot) => {
+        setLegacyPayrollAdvanceRecords(snapshot.docs.map((entry) => {
+          const data = entry.data();
+          return { id: entry.id, ...data, source: data.source || "request" };
+        }));
+      },
+      (error) => {
+        console.error("Legacy payroll advance load failed:", error);
+        setProfileError(`Legacy payroll advances load nahi hue: ${getErrorMessage(error)}`);
       },
     );
     const unsubscribePayroll = onSnapshot(doc(db, "staffPayroll", staffUid), (snapshot) => {
@@ -828,6 +875,8 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       unsubscribeLegacyAttendance();
       unsubscribeAdvances();
       unsubscribeLegacyAdvances();
+      unsubscribePayrollAdvances();
+      unsubscribeLegacyPayrollAdvances();
       unsubscribePayroll();
       unsubscribeSalaryPayments();
       unsubscribeCarryForwards();
@@ -835,7 +884,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       unsubscribeNotifications();
       unsubscribeStaffNotifications();
     };
-  }, [authInitialized, staff, staffUid, user]);
+  }, [authInitialized, salaryAdvanceDateRange.endDate, salaryAdvanceDateRange.startDate, staff, staffUid, user]);
 
   useEffect(() => onSnapshot(doc(db, "settings", "restaurant"), (snapshot) => {
     setRestaurantSettings(snapshot.exists() ? snapshot.data() : {});
@@ -1276,7 +1325,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         source: "request",
         status: "Pending",
         createdAt: Date.now(),
-        month: today.slice(0, 7),
+        month: getAdvancePayrollMonth({ date: today }),
       });
       setAdvanceAmount("");
       setAdvanceReason("");
@@ -1994,7 +2043,8 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
               <div style={{ color: "#c4ccda", fontSize: 12, marginBottom: 8 }}>
                 {t("approvedThisMonth")} {formatCurrency(advanceHistory
                   .filter((advance) => String(advance.status || "").toLowerCase() === "approved"
-                    && (advance.month === today.slice(0, 7) || String(advance.date || "").startsWith(`${today.slice(0, 7)}-`)))
+                    && isValidDateKey(advance.date)
+                    && getAdvancePayrollMonth(advance) === today.slice(0, 7))
                   .reduce((sum, advance) => sum + Number(advance.amount || 0), 0))}
                 {" · "}{t("overall")} {formatCurrency(overallAdvances)}
               </div>
