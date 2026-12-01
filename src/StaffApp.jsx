@@ -2599,15 +2599,61 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
     if (payLockRef.current) return;
     payLockRef.current = true;
     haptic(30);
-    const patch = { ...buildPaidPatch(order, mode, waiterName), ...(paymentSplit ? { paymentSplit } : { paymentSplit: null }) };
-    // status "served" ka rule: buildPaidPatch (orderRules.js) - orders tab
-    setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...patch } : o));
     try {
-      await updateDoc(doc(db, "orders", order.id), patch);
+      let savedPatch = null;
+      await runTransaction(db, async tx => {
+        const orderRef = doc(db, "orders", order.id);
+        const orderSnap = await tx.get(orderRef);
+        if (!orderSnap.exists()) throw new Error("Order nahi mila");
+        const current = orderSnap.data();
+        if (current.paid === true) {
+          savedPatch = current;
+          return;
+        }
+
+        const phone = String(current.customer?.phone || "").replace(/\D/g, "").slice(-10);
+        const validPhone = /^\d{10}$/.test(phone);
+        const used = current.rewardCoinsDeducted === true ? 0 : Math.max(0, Number(current.rewardUsedCoins) || 0);
+        const earned = current.coinsClaimed === true ? 0 : Math.max(0, Number(current.earnedCoins) || 0);
+        if (used > 0 && !validPhone) throw new Error("Verified customer phone is required to redeem this reward.");
+        const loyaltyRef = validPhone && (used > 0 || earned > 0)
+          ? doc(db, "loyaltyUsers", phone)
+          : null;
+        const loyaltySnap = loyaltyRef ? await tx.get(loyaltyRef) : null;
+
+        if (loyaltyRef && loyaltySnap) {
+          const currentCoins = Number(loyaltySnap.exists() ? loyaltySnap.data().coins : 0) || 0;
+          if (currentCoins < used) throw new Error("Not enough loyalty coins to redeem this reward.");
+          const nextCoins = currentCoins + earned - used;
+          if (loyaltySnap.exists()) tx.update(loyaltyRef, { coins: nextCoins });
+          else tx.set(loyaltyRef, { phone, name: current.customer?.name || "Guest", coins: nextCoins });
+          const timestamp = Date.now();
+          const tag = order.id.slice(1, 5).toUpperCase();
+          if (earned > 0) {
+            tx.set(doc(db, "coinHistory", order.id + "_earn"), {
+              phone, coins: earned, reason: `Order #${tag}`, timestamp,
+            });
+          }
+          if (used > 0) {
+            tx.set(doc(db, "coinHistory", order.id + "_use"), {
+              phone, coins: -used, reason: `Redeemed #${tag}`, timestamp,
+            });
+          }
+        }
+
+        const patch = {
+          ...buildPaidPatch(current, mode, waiterName),
+          ...(paymentSplit ? { paymentSplit } : { paymentSplit: null }),
+          coinsClaimed: true,
+          rewardCoinsDeducted: current.rewardCoinsDeducted === true || used > 0,
+        };
+        tx.update(orderRef, patch);
+        savedPatch = patch;
+      });
+      if (savedPatch) setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...savedPatch } : o));
       logAudit("paid", { orderId: order.id, total: order.finalTotal || 0, mode }); toast("Payment received!", "success");
       if (onPaidSuccess) onPaidSuccess();
     } catch (e) {
-      setOrders(prev => prev.map(o => o.id === order.id ? order : o));
       toast(e.message, "error");
     } finally {
       payLockRef.current = false;
