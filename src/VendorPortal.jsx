@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  signInWithCustomToken,
   onAuthStateChanged,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
   signOut,
 } from "firebase/auth";
-import { addDoc, collection, doc, getDocs, limit, onSnapshot, query, updateDoc, where } from "firebase/firestore";
-import { auth, db } from "./firebase";
+import { addDoc, collection, doc, getDoc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
+import { auth, db, functions } from "./firebase";
 import { collectVendorCategories, vendorCategory } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
@@ -24,17 +24,12 @@ function dateKey() {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
+const nowMillis = () => Date.now();
 
 function errorText(error) {
   const messages = {
-    "auth/operation-not-allowed": "Phone sign-in is disabled in Firebase Authentication.",
-    "auth/invalid-phone-number": "Enter a valid Indian mobile number.",
-    "auth/too-many-requests": "Too many attempts. Please wait and try again.",
-    "auth/quota-exceeded": "SMS quota has been reached. Contact the administrator.",
-    "auth/captcha-check-failed": "reCAPTCHA failed. Check this domain in Firebase Authorized domains.",
-    "auth/billing-not-enabled": "SMS sign-in requires Firebase billing to be enabled.",
-    "auth/invalid-verification-code": "That OTP is incorrect. Check it and try again.",
-    "auth/code-expired": "That OTP has expired. Request a new one.",
+    "functions/unauthenticated": "Phone number or access code is incorrect, expired, or disabled.",
+    "functions/resource-exhausted": "Too many attempts. Wait 15 minutes before trying again.",
   };
   return messages[error?.code] || error?.message || "Something went wrong. Please try again.";
 }
@@ -45,9 +40,6 @@ function sortNewestFirst(left, right) {
 }
 
 export default function VendorPortal() {
-  const recaptchaContainerRef = useRef(null);
-  const recaptchaRef = useRef(null);
-  const confirmationRef = useRef(null);
   const vendorRequestRef = useRef(0);
   const ledgerRequestRef = useRef(0);
   const initialLedgerSnapshotsRef = useRef(0);
@@ -55,10 +47,7 @@ export default function VendorPortal() {
   const [vendor, setVendor] = useState(null);
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
-  const [step, setStep] = useState("phone");
-  const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
   const [vendorLoading, setVendorLoading] = useState(true);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [purchases, setPurchases] = useState([]);
@@ -74,10 +63,14 @@ export default function VendorPortal() {
   const [dateTo, setDateTo] = useState("");
   const [error, setError] = useState("");
   const [ledgerError, setLedgerError] = useState("");
+  const [requirementQuotes, setRequirementQuotes] = useState({});
+  const [freeRequirements, setFreeRequirements] = useState({});
+  const [adminWhatsAppNumber, setAdminWhatsAppNumber] = useState("");
+  const [paymentRequestShareUrl, setPaymentRequestShareUrl] = useState("");
+  const [paymentRequestNotice, setPaymentRequestNotice] = useState("");
 
   const loadVendor = useCallback(async (user) => {
     const requestId = ++vendorRequestRef.current;
-    const verifiedPhone = normalizeIndianPhone(user?.phoneNumber);
     setError("");
     setVendor(null);
     setPurchases([]);
@@ -86,30 +79,23 @@ export default function VendorPortal() {
     setPaymentRequests([]);
     setLedgerError("");
     setLedgerLoading(false);
-    if (!verifiedPhone) {
-      setVendorLoading(false);
-      return;
-    }
-
     setVendorLoading(true);
     try {
-      const snapshot = await getDocs(query(
-        collection(db, "vendors"),
-        where("phone", "==", verifiedPhone),
-        limit(3),
-      ));
-      const activeVendors = snapshot.docs
-        .map((item) => ({ id: item.id, ...item.data() }))
-        .filter((item) => item.active !== false);
+      const token = await user.getIdTokenResult();
+      const vendorId = token.claims.vendorId;
+      if (typeof vendorId !== "string" || token.claims.vendorRole !== "vendor") {
+        setError("Sign in with the phone number and access code provided by the restaurant.");
+        setAuthUser(null);
+        return;
+      }
+      const snapshot = await getDoc(doc(db, "vendors", vendorId));
       if (requestId !== vendorRequestRef.current) return;
-      if (activeVendors.length !== 1) {
-        setError(activeVendors.length > 1
-          ? "This phone is linked to more than one vendor. Ask the restaurant to correct the vendor records."
-          : "No active vendor account matches this verified phone. Ask the restaurant to add or update your vendor phone number.");
+      if (!snapshot.exists() || snapshot.data().active === false || snapshot.data().loginEnabled !== true) {
+        setError("This vendor login is disabled. Contact the restaurant administrator.");
         return;
       }
       setLedgerLoading(true);
-      setVendor(activeVendors[0]);
+      setVendor({ id: snapshot.id, ...snapshot.data() });
     } catch (loadError) {
       if (requestId === vendorRequestRef.current) setError("Could not load your vendor account: " + errorText(loadError));
     } finally {
@@ -120,7 +106,7 @@ export default function VendorPortal() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
-      if (user?.phoneNumber) {
+      if (user) {
         loadVendor(user);
       } else {
         vendorRequestRef.current += 1;
@@ -136,18 +122,15 @@ export default function VendorPortal() {
     return () => {
       unsubscribe();
       vendorRequestRef.current += 1;
-      recaptchaRef.current?.clear();
-      recaptchaRef.current = null;
-      confirmationRef.current = null;
     };
   }, [loadVendor]);
 
   useEffect(() => {
     if (!vendor?.id) return undefined;
     return onSnapshot(doc(db, "vendors", vendor.id), (snapshot) => {
-      if (!snapshot.exists() || snapshot.data().active === false) {
+      if (!snapshot.exists() || snapshot.data().active === false || snapshot.data().loginEnabled !== true) {
         setVendor(null);
-        setError("This vendor account is disabled. Contact the restaurant administrator.");
+        setError("This vendor login is disabled. Contact the restaurant administrator.");
         setLedgerLoading(false);
         return;
       }
@@ -158,10 +141,16 @@ export default function VendorPortal() {
   }, [vendor?.id]);
 
   useEffect(() => {
-    if (cooldown <= 0) return undefined;
-    const timer = window.setTimeout(() => setCooldown((value) => value - 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [cooldown]);
+    if (!vendor?.id) {
+      return undefined;
+    }
+    return onSnapshot(doc(db, "vendorSettings", "main"), (snapshot) => {
+      setAdminWhatsAppNumber(snapshot.exists() ? snapshot.data().adminWhatsAppNumber || "" : "");
+    }, (settingsError) => {
+      console.error("Could not load vendor settings:", settingsError);
+      setLedgerError("Could not load payment-request contact settings: " + errorText(settingsError));
+    });
+  }, [vendor?.id]);
 
   useEffect(() => {
     if (!vendor) {
@@ -208,48 +197,25 @@ export default function VendorPortal() {
     };
   }, [vendor]);
 
-  const sendOtp = async () => {
-    if (sending || cooldown > 0) return;
+  const login = async () => {
+    if (verifying) return;
     const normalizedPhone = normalizeIndianPhone(phone);
     if (!normalizedPhone) {
       setError("Enter a valid 10-digit Indian mobile number.");
       return;
     }
-    setError("");
-    setSending(true);
-    try {
-      if (!recaptchaRef.current) {
-        recaptchaRef.current = new RecaptchaVerifier(auth, recaptchaContainerRef.current, { size: "invisible" });
-      }
-      confirmationRef.current = await signInWithPhoneNumber(auth, "+91" + normalizedPhone, recaptchaRef.current);
-      setPhone(normalizedPhone);
-      setOtp("");
-      setStep("otp");
-      setCooldown(30);
-    } catch (sendError) {
-      recaptchaRef.current?.clear();
-      recaptchaRef.current = null;
-      if (recaptchaContainerRef.current) recaptchaContainerRef.current.innerHTML = "";
-      setError(errorText(sendError));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const verifyOtp = async () => {
-    if (verifying || !confirmationRef.current) return;
-    if (!/^\d{6}$/.test(otp)) {
-      setError("Enter the 6-digit OTP sent to your phone.");
+    if (!/^\d{4,6}$/.test(otp)) {
+      setError("Enter the 4–6 digit access code from the restaurant.");
       return;
     }
     setError("");
     setVerifying(true);
     try {
-      await confirmationRef.current.confirm(otp);
-      confirmationRef.current = null;
-      setStep("phone");
-    } catch (verifyError) {
-      setError(errorText(verifyError));
+      const result = await httpsCallable(functions, "loginVendor")({ phone: normalizedPhone, code: otp });
+      await signInWithCustomToken(auth, result.data.customToken);
+      setOtp("");
+    } catch (loginError) {
+      setError(errorText(loginError));
     } finally {
       setVerifying(false);
     }
@@ -258,11 +224,9 @@ export default function VendorPortal() {
   const logout = async () => {
     try {
       await signOut(auth);
-      confirmationRef.current = null;
       setVendor(null);
       setPhone("");
       setOtp("");
-      setStep("phone");
       setError("");
     } catch (logoutError) {
       setError("Could not sign out: " + errorText(logoutError));
@@ -272,12 +236,64 @@ export default function VendorPortal() {
   const respondToRequirement = async (item, status) => {
     if (item.status !== "Pending Vendor Approval") return;
     const remark = requirementRemarks[item.id] || "";
+    let update = {
+      status,
+      vendorRemark: remark.trim(),
+      respondedAt: nowMillis(),
+    };
+    if (status === "Approved") {
+      const quoteItems = requirementQuotes[item.id] || (item.items || []).map((stock) => ({
+        ...stock,
+        quantity: String(stock.quantity ?? ""),
+        unitPrice: stock.unitPrice == null ? "" : String(stock.unitPrice),
+        total: stock.total == null ? "" : String(stock.total),
+      }));
+      if (!quoteItems.length || quoteItems.length > 50) {
+        setLedgerError("This stock requirement has no valid item rows.");
+        return;
+      }
+      const quotedItems = [];
+      for (const stock of quoteItems) {
+        const quantity = Number(stock.quantity);
+        const rate = stock.unitPrice === "" ? NaN : Number(stock.unitPrice);
+        const enteredTotal = stock.total === "" ? NaN : Number(stock.total);
+        if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000
+          || (!Number.isFinite(rate) && !Number.isFinite(enteredTotal))
+          || (Number.isFinite(rate) && rate < 0)
+          || (Number.isFinite(enteredTotal) && enteredTotal < 0)) {
+          setLedgerError("Enter a valid delivered quantity and either a unit rate or item total for every item.");
+          return;
+        }
+        const total = Number.isFinite(enteredTotal) ? enteredTotal : quantity * rate;
+        const unitPrice = Number.isFinite(enteredTotal) ? total / quantity : rate;
+        quotedItems.push({
+          name: String(stock.name || "").trim(),
+          quantity,
+          unit: String(stock.unit || "").trim(),
+          unitPrice,
+          total,
+        });
+      }
+      const amount = quotedItems.reduce((sum, stock) => sum + stock.total, 0);
+      if (!Number.isFinite(amount) || amount > 100000000
+        || (amount === 0 && freeRequirements[item.id] !== true)) {
+        setLedgerError(amount === 0
+          ? "Confirm that the entire requirement is free / zero cost before approving."
+          : "The total amount is invalid or exceeds the allowed limit.");
+        return;
+      }
+      update = {
+        ...update,
+        status: "Approved",
+        items: quotedItems,
+        amount,
+        rateByVendor: true,
+        pricingSource: "vendor",
+        free: amount === 0,
+      };
+    }
     try {
-      await updateDoc(doc(db, "vendorRequirements", item.id), {
-        status,
-        vendorRemark: remark.trim(),
-        respondedAt: Date.now(),
-      });
+      await updateDoc(doc(db, "vendorRequirements", item.id), update);
       setRequirementRemarks((current) => ({ ...current, [item.id]: "" }));
       setLedgerError("");
     } catch (actionError) {
@@ -301,8 +317,22 @@ export default function VendorPortal() {
         mode: paymentRequestForm.mode,
         date: dateKey(),
         status: "Pending",
-        createdAt: Date.now(),
+        createdAt: nowMillis(),
       });
+      const message = [
+        `Payment request from ${vendor.name}`,
+        `Category: ${vendorCategory(vendor)}`,
+        `Requested amount: ${currency(amount)}`,
+        `Current due: ${currency(totalDue)}`,
+        paymentRequestForm.note.trim() ? `Note: ${paymentRequestForm.note.trim()}` : "",
+      ].filter(Boolean).join("\n");
+      const normalizedAdminPhone = normalizeIndianPhone(adminWhatsAppNumber);
+      setPaymentRequestShareUrl(normalizedAdminPhone
+        ? `https://wa.me/91${normalizedAdminPhone}?text=${encodeURIComponent(message)}`
+        : "");
+      setPaymentRequestNotice(normalizedAdminPhone
+        ? "Request saved as Pending. Send it to the restaurant on WhatsApp."
+        : "Request saved as Pending. The restaurant WhatsApp number is not configured.");
       setPaymentRequestForm({ amount: "", note: "", mode: "cash" });
       setLedgerError("");
     } catch (actionError) {
@@ -310,6 +340,43 @@ export default function VendorPortal() {
     } finally {
       setRequestSending(false);
     }
+  };
+
+  const quoteItemsFor = (item) => requirementQuotes[item.id] || (item.items || []).map((stock) => ({
+    ...stock,
+    quantity: String(stock.quantity ?? ""),
+    unitPrice: stock.unitPrice == null ? "" : String(stock.unitPrice),
+    total: stock.total == null ? "" : String(stock.total),
+  }));
+  const updateRequirementQuote = (item, index, field, value) => {
+    setRequirementQuotes((current) => {
+      const currentItems = current[item.id] || (item.items || []).map((stock) => ({
+        ...stock,
+        quantity: String(stock.quantity ?? ""),
+        unitPrice: stock.unitPrice == null ? "" : String(stock.unitPrice),
+        total: stock.total == null ? "" : String(stock.total),
+      }));
+      const items = currentItems.map((stock, itemIndex) => {
+        if (itemIndex !== index) return stock;
+        const updated = { ...stock, [field]: value };
+        const quantity = Number(updated.quantity);
+        if (field === "quantity") {
+          if (updated.unitPrice !== "" && Number.isFinite(Number(updated.unitPrice))) {
+            updated.total = String(quantity * Number(updated.unitPrice));
+          } else if (updated.total !== "" && quantity > 0) {
+            updated.unitPrice = String(Number(updated.total) / quantity);
+          }
+        } else if (field === "unitPrice") {
+          updated.total = value === "" || !Number.isFinite(quantity) ? "" : String(quantity * Number(value));
+        } else if (field === "total") {
+          updated.unitPrice = value === "" || !Number.isFinite(quantity) || quantity <= 0
+            ? ""
+            : String(Number(value) / quantity);
+        }
+        return updated;
+      });
+      return { ...current, [item.id]: items };
+    });
   };
 
   const purchaseTotal = purchases.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
@@ -355,9 +422,7 @@ export default function VendorPortal() {
         </div>
 
         {error && <div role="alert" style={{ color: "#ffb4a9", background: "#451A1A", border: "1px solid #8e3b36", borderRadius: 12, padding: 12, marginBottom: 16, fontSize: 13, lineHeight: 1.5 }}>{error}</div>}
-        <div ref={recaptchaContainerRef} id="vendor-login-recaptcha" />
-
-        {authUser?.phoneNumber ? (
+        {authUser ? (
           vendorLoading ? (
             <div role="status" style={{ color: "#9ba8ba", padding: "18px 0" }}>Checking vendor account…</div>
           ) : vendor ? (
@@ -366,7 +431,7 @@ export default function VendorPortal() {
                 <div>
                   <div className="attendance-eyebrow">Account</div>
                   <h2 style={{ margin: "8px 0 4px", color: "#f5f7fb", fontSize: 22 }}>{vendor.name}</h2>
-                  <div style={{ color: "#9ba8ba", fontSize: 12 }}>Verified phone · +91 {normalizeIndianPhone(authUser.phoneNumber)}</div>
+                  <div style={{ color: "#9ba8ba", fontSize: 12 }}>Registered phone · +91 {vendor.phone}</div>
                   <span className="vendor-status" style={{ marginTop: 8 }}>{vendorCategory(vendor)}</span>
                 </div>
                 <button type="button" onClick={logout} className="attendance-menu-button" aria-label="Log out">↪</button>
@@ -398,6 +463,11 @@ export default function VendorPortal() {
                   <input aria-label="Payment request note" value={paymentRequestForm.note} onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, note: event.target.value })} placeholder="Optional note" maxLength={500} />
                   <button type="submit" className="attendance-primary-button" disabled={requestSending || ledgerLoading}><span>{requestSending ? "Sending…" : "Submit request"}</span><span>→</span></button>
                 </div>
+                {paymentRequestNotice && <div role="status" style={{ color: "#80d6ad", fontSize: 12, marginTop: 10 }}>
+                  {paymentRequestNotice}
+                  {paymentRequestShareUrl && <a href={paymentRequestShareUrl} target="_blank" rel="noreferrer" className="attendance-primary-button" style={{ display: "inline-flex", alignItems: "center", marginLeft: 8, padding: "0 12px", textDecoration: "none" }}>Send Request on WhatsApp</a>}
+                  <button type="button" onClick={() => { setPaymentRequestNotice(""); setPaymentRequestShareUrl(""); }} style={{ marginLeft: 8, border: 0, background: "transparent", color: "#9ba8ba" }}>Dismiss</button>
+                </div>}
               </form>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 8, marginBottom: 16 }}>
@@ -420,17 +490,38 @@ export default function VendorPortal() {
                 <article key={item.id} style={{ borderTop: "1px solid #293448", padding: "12px 0" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                     <div>
-                      <strong style={{ color: "#f5f7fb", fontSize: 13 }}>{(item.items || []).map((stock) => `${stock.name} × ${stock.quantity} ${stock.unit || ""}`).join(" · ") || item.description || "Stock requirement"} <span className="vendor-status">{requirementCategory(item)}</span></strong>
+                      <strong style={{ color: "#f5f7fb", fontSize: 13 }}>{(item.items || []).map((stock) => `${stock.name} × ${stock.quantity} ${stock.unit || ""}${stock.unitPrice == null ? "" : ` @ ${currency(stock.unitPrice)}`}`).join(" · ") || item.description || "Stock requirement"} <span className="vendor-status">{requirementCategory(item)}</span> {item.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}</strong>
                       <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{item.date || "Date unavailable"}{item.note ? " · " + item.note : ""}</div>
                     </div>
-                    <div style={{ color: "#ffd09b", fontFamily: "monospace", fontWeight: 850 }}>{currency(item.amount)} · {item.status}</div>
+                    <div style={{ color: "#ffd09b", fontFamily: "monospace", fontWeight: 850 }}>{item.status === "Pending Vendor Approval" && Number(item.amount) === 0
+                      && (item.items || []).every((stock) => stock.unitPrice == null) ? "Vendor to quote" : currency(item.amount)} · {item.status}</div>
                   </div>
                   {item.status === "Pending Vendor Approval" && (
-                    <div style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) auto auto", gap: 7, marginTop: 10 }}>
-                      <input aria-label="Remark on stock requirement" value={requirementRemarks[item.id] || ""} onChange={(event) => setRequirementRemarks({ ...requirementRemarks, [item.id]: event.target.value })} placeholder="Optional remark / price correction" maxLength={500} />
-                      <button type="button" className="attendance-primary-button" onClick={() => respondToRequirement(item, "Approved")}><span>Approve</span><span>✓</span></button>
-                      <button type="button" onClick={() => respondToRequirement(item, "Rejected")} style={{ minHeight: 44, border: "1px solid #8e3b36", borderRadius: 12, background: "transparent", color: "#ffb4a9", fontWeight: 800 }}>Reject</button>
-                    </div>
+                    <>
+                      <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
+                        {quoteItemsFor(item).map((stock, index) => (
+                          <div key={`${item.id}-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(120px, 1.4fr) minmax(75px, .7fr) minmax(85px, .8fr) minmax(90px, .9fr)", gap: 7, alignItems: "center" }}>
+                            <strong style={{ color: "#c4ccda", fontSize: 12 }}>{stock.name} · {stock.unit}</strong>
+                            <input aria-label={`Delivered quantity for ${stock.name}`} type="number" min="0.01" step="0.01" value={stock.quantity} onChange={(event) => updateRequirementQuote(item, index, "quantity", event.target.value)} placeholder="Qty" />
+                            <input aria-label={`Unit rate for ${stock.name}`} type="number" min="0" step="0.01" value={stock.unitPrice} onChange={(event) => updateRequirementQuote(item, index, "unitPrice", event.target.value)} placeholder="Rate ₹" />
+                            <input aria-label={`Item total for ${stock.name}`} type="number" min="0" step="0.01" value={stock.total} onChange={(event) => updateRequirementQuote(item, index, "total", event.target.value)} placeholder="Item total ₹" />
+                          </div>
+                        ))}
+                        <div style={{ display: "flex", justifyContent: "space-between", color: "#ffd09b", fontSize: 12, fontWeight: 800 }}>
+                          <span>Grand total</span>
+                          <span>{currency(quoteItemsFor(item).reduce((sum, stock) => sum + (Number(stock.total) || 0), 0))}</span>
+                        </div>
+                        <label style={{ display: "flex", gap: 7, alignItems: "center", color: "#c4ccda", fontSize: 11 }}>
+                          <input type="checkbox" checked={freeRequirements[item.id] === true} onChange={(event) => setFreeRequirements((current) => ({ ...current, [item.id]: event.target.checked }))} />
+                          Mark this requirement free / zero cost
+                        </label>
+                        <input aria-label="Remark on stock requirement" value={requirementRemarks[item.id] || ""} onChange={(event) => setRequirementRemarks({ ...requirementRemarks, [item.id]: event.target.value })} placeholder="Optional remark / price correction" maxLength={500} />
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button type="button" className="attendance-primary-button" onClick={() => respondToRequirement(item, "Approved")}><span>Approve &amp; Submit</span><span>✓</span></button>
+                          <button type="button" onClick={() => respondToRequirement(item, "Rejected")} style={{ minHeight: 44, padding: "0 14px", border: "1px solid #8e3b36", borderRadius: 12, background: "transparent", color: "#ffb4a9", fontWeight: 800 }}>Reject</button>
+                        </div>
+                      </div>
+                    </>
                   )}
                   {item.vendorRemark && <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 6 }}>Remark: {item.vendorRemark}</div>}
                 </article>
@@ -451,7 +542,7 @@ export default function VendorPortal() {
                 <div key={`${item.kind}-${item.id}`} style={{ display: "flex", justifyContent: "space-between", gap: 12, borderTop: "1px solid #293448", padding: "12px 0" }}>
                   <div>
                     <div style={{ color: "#f5f7fb", fontSize: 13, fontWeight: 700 }}>{item.description}</div>
-                    <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{item.date || "Date unavailable"} · {item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : "Stock"}{item.reference ? " · " + item.reference : ""}</div>
+                    <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{item.date || "Date unavailable"} · {item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : "Stock"}{item.reference ? " · " + item.reference : ""} {item.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}</div>
                   </div>
                   <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                     <strong style={{ color: item.delta < 0 ? "#80d6ad" : "#ffd09b", fontFamily: "monospace" }}>{item.delta < 0 ? "−" : "+"}{currency(Math.abs(item.delta))}</strong>
@@ -463,36 +554,24 @@ export default function VendorPortal() {
             </>
           ) : (
             <div style={{ display: "grid", gap: 14 }}>
-              <p style={{ color: "#c4ccda", fontSize: 13, lineHeight: 1.6, margin: 0 }}>This verified number is not linked to one active vendor account. Contact the restaurant to add or correct your vendor phone number.</p>
+              <p style={{ color: "#c4ccda", fontSize: 13, lineHeight: 1.6, margin: 0 }}>This login is not linked to an active vendor account. Contact the restaurant administrator.</p>
               <button type="button" onClick={logout} className="attendance-primary-button"><span>Use another phone</span><span>↪</span></button>
             </div>
           )
-        ) : step === "phone" ? (
-          <div className="attendance-login-form">
-            <label>
-              Registered mobile number
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ color: "#9ba8ba", fontWeight: 800 }}>+91</span>
-                <input type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={10} value={phone} placeholder="10-digit number" onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))} />
-              </div>
-            </label>
-            <button type="button" className="attendance-primary-button" disabled={sending || cooldown > 0} onClick={sendOtp}>
-              <span>{sending ? "Sending OTP…" : cooldown > 0 ? `Try again in ${cooldown}s` : "Send OTP"}</span><span>→</span>
-            </button>
-          </div>
         ) : (
           <div className="attendance-login-form">
             <label>
-              6-digit verification code
-              <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} placeholder="••••••" onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))} />
+              Registered phone number
+              <input type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={phone} placeholder="+91, 0, or 10-digit number" onChange={(event) => setPhone(event.target.value)} />
             </label>
-            <button type="button" className="attendance-primary-button" disabled={verifying || otp.length !== 6} onClick={verifyOtp}>
-              <span>{verifying ? "Verifying…" : "Verify and continue"}</span><span>→</span>
+            <label>
+              Login OTP / Access Code
+              <input type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} placeholder="4–6 digit code" onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+            </label>
+            <p style={{ color: "#9ba8ba", fontSize: 12, margin: 0 }}>Get your login code from the restaurant. No SMS or phone verification is needed.</p>
+            <button type="button" className="attendance-primary-button" disabled={verifying || !/^\d{4,6}$/.test(otp)} onClick={login}>
+              <span>{verifying ? "Signing in…" : "Sign in"}</span><span>→</span>
             </button>
-            <button type="button" disabled={sending || cooldown > 0} onClick={sendOtp} style={{ minHeight: 42, border: "1px solid #30394c", borderRadius: 12, background: "transparent", color: "#c4ccda", fontWeight: 750, cursor: "pointer" }}>
-              {cooldown > 0 ? `Resend available in ${cooldown}s` : "Resend OTP"}
-            </button>
-            <button type="button" onClick={() => { confirmationRef.current = null; setOtp(""); setStep("phone"); }} style={{ minHeight: 38, border: 0, background: "transparent", color: "#9ba8ba", cursor: "pointer" }}>Change phone number</button>
           </div>
         )}
 

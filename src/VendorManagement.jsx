@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, query, runTransaction,
+  addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, query, runTransaction, setDoc,
   updateDoc, where,
 } from "firebase/firestore";
-import { db, auth } from "./firebase";
+import { httpsCallable } from "firebase/functions";
+import { db, auth, functions } from "./firebase";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
 import { collectVendorCategories, vendorCategory, VENDOR_ITEM_TEMPLATES } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
@@ -21,6 +22,11 @@ const stampDate = (value) => {
   return value ? new Date(Number(value)).toISOString().slice(0, 10) : todayKey();
 };
 const nowMillis = () => Date.now();
+const generatedCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+const whatsappUrl = (phone, message) => {
+  const normalizedPhone = normalizeIndianPhone(phone);
+  return normalizedPhone ? `https://wa.me/91${normalizedPhone}?text=${encodeURIComponent(message)}` : "";
+};
 
 function Status({ value }) {
   const status = String(value || "Pending").toLowerCase();
@@ -46,14 +52,24 @@ export default function VendorManagement({ isMobile, waiterName }) {
   const [dateTo, setDateTo] = useState("");
   const [ledgerVendorId, setLedgerVendorId] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
-  const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
+  const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "", loginCode: "", loginCodeMode: "one-time" });
   const [editingVendor, setEditingVendor] = useState("");
   const [requirement, setRequirement] = useState({ category: "", vendorId: "", note: "", items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }] });
   const [requestAmounts, setRequestAmounts] = useState({});
   const [paymentForm, setPaymentForm] = useState({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "" });
   const [paymentEditor, setPaymentEditor] = useState(null);
+  const [adminWhatsAppNumber, setAdminWhatsAppNumber] = useState("");
+  const [savingWhatsApp, setSavingWhatsApp] = useState(false);
+  const [loginCodes, setLoginCodes] = useState({});
+  const [pendingShare, setPendingShare] = useState(null);
+  const [requirementEditor, setRequirementEditor] = useState(null);
 
   useEffect(() => {
+    const initialSnapshots = new Set();
+    const markLoaded = (key) => {
+      initialSnapshots.add(key);
+      if (initialSnapshots.size === 6) setLoading(false);
+    };
     const handleError = (error) => {
       console.error("Vendor management data load failed:", error);
       setLoadError(error?.message || "Vendor data could not be loaded.");
@@ -63,19 +79,27 @@ export default function VendorManagement({ isMobile, waiterName }) {
       onSnapshot(collection(db, "vendors"), (snapshot) => {
         setVendors(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))
           .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))));
-        setLoading(false);
+        markLoaded("vendors");
       }, handleError),
       onSnapshot(query(collection(db, "expenses"), where("mode", "==", "credit")), (snapshot) => {
         setExpenses(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+        markLoaded("expenses");
       }, handleError),
       onSnapshot(collection(db, "vendorRequirements"), (snapshot) => {
         setRequirements(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+        markLoaded("requirements");
       }, handleError),
       onSnapshot(collection(db, "vendorPaymentRequests"), (snapshot) => {
         setPaymentRequests(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+        markLoaded("paymentRequests");
       }, handleError),
       onSnapshot(collection(db, "vendorPayments"), (snapshot) => {
         setPayments(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+        markLoaded("payments");
+      }, handleError),
+      onSnapshot(doc(db, "vendorSettings", "main"), (snapshot) => {
+        setAdminWhatsAppNumber(snapshot.exists() ? snapshot.data().adminWhatsAppNumber || "" : "");
+        markLoaded("settings");
       }, handleError),
     ];
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
@@ -84,6 +108,57 @@ export default function VendorManagement({ isMobile, waiterName }) {
   const showNotice = (message, type = "success") => {
     setNotice({ message, type });
     window.setTimeout(() => setNotice(null), 4500);
+  };
+  const setVendorCode = async (targetVendorId, code, mode) => {
+    await httpsCallable(functions, "setVendorLoginCode")({ vendorId: targetVendorId, code, mode });
+    setLoginCodes((current) => ({ ...current, [targetVendorId]: code }));
+  };
+  const generateVendorCode = async (vendor) => {
+    const code = generatedCode();
+    try {
+      await setVendorCode(vendor.id, code, vendor.loginCodeMode || "one-time");
+      showNotice(`Login code generated for ${vendor.name}.`);
+    } catch (error) {
+      showNotice(`Could not generate vendor login code: ${error.message}`, "error");
+    }
+  };
+  const revealVendorCode = async (vendor) => {
+    try {
+      const result = await httpsCallable(functions, "getVendorLoginCode")({ vendorId: vendor.id });
+      setLoginCodes((current) => ({ ...current, [vendor.id]: result.data.code }));
+    } catch (error) {
+      showNotice(`Could not retrieve vendor login code: ${error.message}`, "error");
+    }
+  };
+  const copyVendorCode = async (vendor) => {
+    const code = loginCodes[vendor.id];
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      showNotice("Vendor login code copied.");
+    } catch (error) {
+      showNotice(`Could not copy login code: ${error.message}`, "error");
+    }
+  };
+  const saveAdminWhatsApp = async (event) => {
+    event.preventDefault();
+    const phone = normalizeIndianPhone(adminWhatsAppNumber);
+    if (!phone) {
+      showNotice("Enter a valid 10-digit Indian WhatsApp number.", "error");
+      return;
+    }
+    setSavingWhatsApp(true);
+    try {
+      await setDoc(doc(db, "vendorSettings", "main"), {
+        adminWhatsAppNumber: phone,
+        updatedAt: Date.now(),
+        updatedBy: auth.currentUser?.uid || "",
+      }, { merge: true });
+      setAdminWhatsAppNumber(phone);
+      showNotice("Admin WhatsApp number saved.");
+    } catch (error) {
+      showNotice(`Could not save WhatsApp setting: ${error.message}`, "error");
+    } finally { setSavingWhatsApp(false); }
   };
   const categories = collectVendorCategories(vendors);
   const activeVendors = vendors.filter((vendor) => vendor.active !== false);
@@ -160,7 +235,9 @@ export default function VendorManagement({ isMobile, waiterName }) {
     const phone = account.phone.trim() ? normalizeIndianPhone(account.phone) : "";
     const openingDue = Number(account.openingDue || 0);
     const category = account.category === "__custom__" ? account.customCategory.trim() : account.category;
-    if (!name || !category || category.length > 80 || !Number.isFinite(openingDue) || openingDue < 0 || openingDue > 100000000 || (account.phone.trim() && !phone)) {
+    if (!name || !category || category.length > 80 || !Number.isFinite(openingDue) || openingDue < 0 || openingDue > 100000000
+      || (account.phone.trim() && !phone)
+      || (account.loginCode.trim() && (!phone || !/^\d{4,6}$/.test(account.loginCode.trim())))) {
       showNotice("Enter a vendor name, category, valid phone number, and non-negative opening due.", "error");
       return;
     }
@@ -176,16 +253,34 @@ export default function VendorManagement({ isMobile, waiterName }) {
     if (previousVendor && Number(previousVendor.openingDue || 0) !== openingDue
       && !window.confirm("Changing the opening due will change the existing vendor balance. Continue?")) return;
     setSaving(true);
+    let savedVendorId = editingVendor;
+    let accountRecordSaved = false;
     try {
-      const details = { name, phone, category, openingDue, active: previousVendor ? previousVendor.active !== false : true };
+      const details = {
+        name, phone, category, openingDue,
+        active: previousVendor ? previousVendor.active !== false : true,
+        loginEnabled: previousVendor?.loginEnabled === true,
+      };
       if (editingVendor) await updateDoc(doc(db, "vendors", editingVendor), details);
-      else await addDoc(collection(db, "vendors"), { ...details, createdAt: Date.now() });
-      setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
+      else {
+        const created = await addDoc(collection(db, "vendors"), { ...details, createdAt: Date.now() });
+        savedVendorId = created.id;
+      }
+      accountRecordSaved = true;
+      if (account.loginCode.trim()) {
+        await setVendorCode(savedVendorId, account.loginCode.trim(), account.loginCodeMode);
+      }
+      setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "", loginCode: "", loginCodeMode: "one-time" });
       setEditingVendor("");
       setAccountOpen(false);
-      showNotice(editingVendor ? "Vendor account updated." : "Vendor added.");
+      showNotice(account.loginCode.trim()
+        ? `${editingVendor ? "Vendor account updated" : "Vendor added"} and login code saved.`
+        : editingVendor ? "Vendor account updated." : "Vendor added.");
     } catch (error) {
-      showNotice(`Could not save vendor: ${error.message}`, "error");
+      if (accountRecordSaved && !editingVendor) setEditingVendor(savedVendorId);
+      showNotice(accountRecordSaved
+        ? `Vendor account saved, but the login code was not saved: ${error.message}`
+        : `Could not save vendor: ${error.message}`, "error");
     } finally { setSaving(false); }
   };
 
@@ -197,16 +292,26 @@ export default function VendorManagement({ isMobile, waiterName }) {
       openingDue: String(vendor.openingDue || 0),
       category: vendorCategory(vendor),
       customCategory: "",
+      loginCode: "",
+      loginCodeMode: vendor.loginCodeMode || "one-time",
     });
     setAccountOpen(true);
   };
 
   const toggleAccount = async (vendor) => {
-    const action = vendor.active === false ? "enable" : "disable";
-    if (!window.confirm(`${action === "enable" ? "Enable" : "Disable"} ${vendor.name}'s vendor login?`)) return;
+    if (vendor.loginEnabled !== true || !window.confirm(`Disable ${vendor.name}'s vendor login?`)) return;
     try {
-      await updateDoc(doc(db, "vendors", vendor.id), { active: vendor.active === false, updatedAt: Date.now() });
-      showNotice(`${vendor.name}'s vendor login ${action}d.`);
+      await updateDoc(doc(db, "vendors", vendor.id), {
+        loginEnabled: false,
+        loginCodeHash: deleteField(),
+        loginCodeCiphertext: deleteField(),
+        loginCodeIv: deleteField(),
+        loginCodeTag: deleteField(),
+        loginCodeUsedAt: deleteField(),
+        updatedAt: Date.now(),
+      });
+      setLoginCodes((current) => { const next = { ...current }; delete next[vendor.id]; return next; });
+      showNotice(`${vendor.name}'s vendor login disabled.`);
     } catch (error) { showNotice(`Could not change vendor login: ${error.message}`, "error"); }
   };
 
@@ -215,21 +320,25 @@ export default function VendorManagement({ isMobile, waiterName }) {
     if (!requirement.category || !requirement.vendorId || !vendorsForRequirement.some((vendor) => vendor.id === requirement.vendorId)
       || !requirement.items.length || requirement.items.some((item) => !item.name.trim()
       || item.name.trim().length > 100 || !Number.isFinite(Number(item.quantity))
-      || !(Number(item.quantity) > 0) || !item.unitPrice.trim()
+      || !(Number(item.quantity) > 0)
       || !item.unit.trim() || item.unit.trim().length > 20
-      || !Number.isFinite(Number(item.unitPrice)) || !(Number(item.unitPrice) >= 0))
-      || !Number.isFinite(itemTotal) || !(itemTotal > 0) || itemTotal > 100000000) {
-      showNotice("Choose a vendor and enter valid stock items, quantities, and prices.", "error");
+      || (item.unitPrice.trim() && (!Number.isFinite(Number(item.unitPrice)) || !(Number(item.unitPrice) >= 0))))
+      || !Number.isFinite(itemTotal) || itemTotal < 0 || itemTotal > 100000000) {
+      showNotice("Choose a vendor and enter valid stock items and quantities.", "error");
       return;
     }
+    const targetVendor = vendorsForRequirement.find((vendor) => vendor.id === requirement.vendorId);
     setSaving(true);
     try {
       await addDoc(collection(db, "vendorRequirements"), {
         vendorId: requirement.vendorId,
         category: requirement.category,
         items: requirement.items.map((item) => ({
-          name: item.name.trim(), quantity: Number(item.quantity), unit: item.unit.trim(), unitPrice: Number(item.unitPrice),
-          total: Number(item.quantity) * Number(item.unitPrice),
+          name: item.name.trim(),
+          quantity: Number(item.quantity),
+          unit: item.unit.trim(),
+          unitPrice: item.unitPrice.trim() ? Number(item.unitPrice) : null,
+          total: item.unitPrice.trim() ? Number(item.quantity) * Number(item.unitPrice) : null,
         })),
         amount: itemTotal,
         note: requirement.note.trim(),
@@ -238,10 +347,70 @@ export default function VendorManagement({ isMobile, waiterName }) {
         createdAt: nowMillis(),
         createdBy: auth.currentUser?.uid || "",
       });
+      const message = [
+        `Namaste ${targetVendor.name},`,
+        "Stock requirement from Eat & Park:",
+        `Category: ${requirement.category}`,
+        "Items:",
+        ...requirement.items.map((item) => `• ${item.name.trim()} — ${item.quantity} ${item.unit.trim()}`),
+        requirement.note.trim() ? `Note: ${requirement.note.trim()}` : "",
+        `Vendor Portal: ${window.location.origin}/vendor`,
+      ].filter(Boolean).join("\n");
+      const shareUrl = whatsappUrl(targetVendor.phone, message);
+      setPendingShare(shareUrl ? { url: shareUrl, vendorName: targetVendor.name } : null);
       setRequirement({ category: "", vendorId: "", note: "", items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }] });
-      showNotice("Stock requirement sent to vendor for approval.");
+      showNotice(shareUrl
+        ? "Stock requirement saved. Send it to the vendor on WhatsApp."
+        : "Stock requirement saved. Add a valid vendor phone number to share it on WhatsApp.");
     } catch (error) { showNotice(`Could not send requirement: ${error.message}`, "error"); }
     finally { setSaving(false); }
+  };
+
+  const openRequirementEditor = (entry) => {
+    setRequirementEditor({
+      ...entry,
+      free: entry.free === true,
+      items: (entry.items || []).map((item) => ({
+        ...item,
+        quantity: String(item.quantity ?? ""),
+        unitPrice: item.unitPrice == null ? "" : String(item.unitPrice),
+      })),
+    });
+  };
+  const saveRequirementRates = async (event) => {
+    event.preventDefault();
+    if (!requirementEditor || requirementEditor.items.length === 0
+      || requirementEditor.items.some((item) => !String(item.name || "").trim()
+        || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0
+        || !String(item.unit || "").trim() || !String(item.unitPrice).trim()
+        || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0)) {
+      showNotice("Enter valid items, quantities, units, and non-negative rates.", "error");
+      return;
+    }
+    const items = requirementEditor.items.map((item) => {
+      const quantity = Number(item.quantity);
+      const unitPrice = Number(item.unitPrice);
+      return { ...item, name: String(item.name).trim(), quantity, unit: String(item.unit).trim(), unitPrice, total: quantity * unitPrice };
+    });
+    const amount = items.reduce((sum, item) => sum + item.total, 0);
+    if (!Number.isFinite(amount) || amount > 100000000 || (amount === 0 && requirementEditor.free !== true)) {
+      showNotice(amount === 0 ? "Mark this requirement free / zero cost before saving." : "The total amount is invalid.", "error");
+      return;
+    }
+    if (!window.confirm(`Save the updated ${money(amount)} total? Vendor due and Reports will recalculate.`)) return;
+    try {
+      await updateDoc(doc(db, "vendorRequirements", requirementEditor.id), {
+        items,
+        amount,
+        free: amount === 0,
+        rateReviewedAt: Date.now(),
+        rateReviewedBy: auth.currentUser?.uid || "",
+      });
+      setRequirementEditor(null);
+      showNotice("Approved requirement updated; vendor due and Reports recalculated.");
+    } catch (error) {
+      showNotice(`Could not update approved requirement: ${error.message}`, "error");
+    }
   };
 
   const decidePaymentRequest = async (request, approve) => {
@@ -377,10 +546,22 @@ export default function VendorManagement({ isMobile, waiterName }) {
         <div className="vendor-eyebrow">Supplier accounts · Shared Reports ledger</div>
         <h1 style={{ margin: "8px 0", fontSize: isMobile ? 28 : 36, letterSpacing: "-0.04em" }}>Vendor management</h1>
         <p style={{ color: "#9ba8ba", fontSize: 13, lineHeight: 1.6, marginBottom: 0 }}>
-          Live due = opening balance + legacy credit bills + approved stock − recorded payments. Vendor access uses the existing phone OTP login.
+          Live due = opening balance + legacy credit bills + approved stock − recorded payments. Vendor access codes are verified securely by Firebase.
         </p>
+        <form onSubmit={saveAdminWhatsApp} style={{ display: "flex", flexWrap: "wrap", alignItems: "end", gap: 8, marginTop: 12 }}>
+          <label style={{ display: "grid", gap: 5, color: "#9ba8ba", fontSize: 10, fontWeight: 800 }}>
+            RESTAURANT WHATSAPP FOR PAYMENT REQUESTS
+            <input className={field} inputMode="tel" value={adminWhatsAppNumber} onChange={(event) => setAdminWhatsAppNumber(event.target.value)} placeholder="10-digit number" />
+          </label>
+          <button type="submit" className={`${button} primary`} disabled={savingWhatsApp}>{savingWhatsApp ? "Saving…" : "Save WhatsApp number"}</button>
+        </form>
       </header>
       {notice && <div role={notice.type === "error" ? "alert" : "status"} style={{ marginBottom: 14, padding: 12, borderRadius: 12, color: notice.type === "error" ? "#ffb4a9" : "#80d6ad", background: notice.type === "error" ? "#451A1A" : "#122c25", border: "1px solid #30394c" }}>{notice.message}</div>}
+      {pendingShare && <div className="vendor-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+        <span>Requirement ready for {pendingShare.vendorName}.</span>
+        <a className={`${button} primary`} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={pendingShare.url} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+        <button type="button" className={button} onClick={() => setPendingShare(null)}>Dismiss</button>
+      </div>}
       {loadError && <div role="alert" className="vendor-card" style={{ color: "#ffb4a9", marginBottom: 14 }}>Could not load vendor ledger: {loadError}</div>}
       {loading && <div role="status" style={{ color: "#9ba8ba", padding: 18 }}>Loading vendor ledger…</div>}
       <nav aria-label="Vendor management sections" style={{ display: "flex", gap: 7, overflowX: "auto", margin: "14px 0", paddingBottom: 4 }}>
@@ -394,7 +575,7 @@ export default function VendorManagement({ isMobile, waiterName }) {
         <h2 style={{ margin: 0, fontSize: 17 }}>Accounts by category</h2>
         <button type="button" className={`${button} primary`} onClick={() => {
           setEditingVendor("");
-          setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
+          setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "", loginCode: "", loginCodeMode: "one-time" });
           setAccountOpen(true);
         }}>+ Add vendor account</button>
       </div>
@@ -416,9 +597,9 @@ export default function VendorManagement({ isMobile, waiterName }) {
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
               <div>
                 <div style={{ fontWeight: 850, fontSize: 16 }}>{vendor.name}</div>
-                <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{vendor.phone ? `+91 ${vendor.phone}` : "No login phone"} · {vendor.active === false ? "Login disabled" : "Login enabled"}</div>
+                <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{vendor.phone ? `+91 ${vendor.phone}` : "No login phone"} · {vendor.loginEnabled === true ? "Login enabled" : "Login not configured"}</div>
               </div>
-              <div style={{ display: "grid", justifyItems: "end", gap: 6 }}><span className="vendor-status">{vendor.category}</span><Status value={vendor.active === false ? "Disabled" : "Active"} /></div>
+              <div style={{ display: "grid", justifyItems: "end", gap: 6 }}><span className="vendor-status">{vendor.category}</span><Status value={vendor.active === false ? "Disabled" : "Active"} />{vendor.loginEnabled === true && <span className="vendor-status">{vendor.loginCodeMode === "reusable" ? "Reusable PIN" : "One-time OTP"}</span>}</div>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 18 }}>
               {[["CURRENT DUE", vendor.due], ["APPROVED STOCK", vendor.purchases], ["PAYMENTS", vendor.paid]].map(([label, amount]) => (
@@ -427,7 +608,17 @@ export default function VendorManagement({ isMobile, waiterName }) {
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 14 }}>
               <button type="button" className={button} onClick={() => editAccount(vendor)}>Edit account</button>
-              <button type="button" className={`${button} danger`} onClick={() => toggleAccount(vendor)}>{vendor.active === false ? "Enable login" : "Disable login"}</button>
+              <button type="button" className={button} onClick={() => generateVendorCode(vendor)} disabled={!vendor.phone}>{vendor.loginEnabled === true ? "Regenerate code" : "Generate login code"}</button>
+              {vendor.loginEnabled === true && <>
+                {vendor.loginCodeMode === "one-time" && vendor.loginCodeUsedAt
+                  ? <span className="vendor-status">One-time code used · regenerate</span>
+                  : loginCodes[vendor.id]
+                  ? <><strong style={{ alignSelf: "center", color: "#ffd09b", fontFamily: "monospace", fontSize: 16, letterSpacing: "0.12em" }}>{loginCodes[vendor.id]}</strong>
+                    <button type="button" className={button} onClick={() => copyVendorCode(vendor)}>Copy code</button>
+                    <a className={button} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={whatsappUrl(vendor.phone, `Vendor login for ${vendor.name}\nPhone: +91${vendor.phone}\nAccess code: ${loginCodes[vendor.id]}\nPortal: ${window.location.origin}/vendor`)} target="_blank" rel="noreferrer">Share login on WhatsApp</a></>
+                  : <button type="button" className={button} onClick={() => revealVendorCode(vendor)}>Show active code</button>}
+                <button type="button" className={`${button} danger`} onClick={() => toggleAccount(vendor)}>Disable login</button>
+              </>}
               <button type="button" className={button} onClick={() => { setLedgerVendorId(vendor.id); setVendorId(vendor.id); }}>View ledger</button>
             </div>
           </article>
@@ -471,7 +662,7 @@ export default function VendorManagement({ isMobile, waiterName }) {
                 <input className={field} maxLength={100} value={item.name} placeholder="Item" aria-label="Item name" onChange={(event) => setRequirement({ ...requirement, items: requirement.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, name: event.target.value } : entry) })} />
                 <input className={field} type="number" min="0.01" step="0.01" value={item.quantity} placeholder="Qty" aria-label="Quantity" onChange={(event) => setRequirement({ ...requirement, items: requirement.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, quantity: event.target.value } : entry) })} />
                 <input className={field} maxLength={20} value={item.unit} placeholder="Unit" aria-label="Unit" onChange={(event) => setRequirement({ ...requirement, items: requirement.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, unit: event.target.value } : entry) })} />
-                <input className={field} type="number" min="0" step="0.01" value={item.unitPrice} placeholder="Unit ₹" aria-label="Unit price" onChange={(event) => setRequirement({ ...requirement, items: requirement.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, unitPrice: event.target.value } : entry) })} />
+                <input className={field} type="number" min="0" step="0.01" value={item.unitPrice} placeholder="Unit ₹ optional" aria-label="Unit price (optional; vendor may quote)" onChange={(event) => setRequirement({ ...requirement, items: requirement.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, unitPrice: event.target.value } : entry) })} />
                 <div aria-label="Item total" style={{ display: "grid", alignContent: "center", padding: "0 8px", color: "#ffd09b", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" }}>{money((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0))}</div>
                 <button type="button" className={`${button} danger`} aria-label="Remove item" onClick={() => setRequirement({ ...requirement, items: requirement.items.filter((_, itemIndex) => itemIndex !== index) })}>×</button>
               </div>
@@ -480,7 +671,7 @@ export default function VendorManagement({ isMobile, waiterName }) {
             <button type="button" className={button} disabled={requirement.items.length >= 50} onClick={() => setRequirement({ ...requirement, items: [...requirement.items, { name: "", quantity: "1", unit: (VENDOR_ITEM_TEMPLATES[requirement.category] || [])[0]?.unit || "unit", unitPrice: "" }] })}>+ Add item</button>
             <textarea className={field} maxLength={500} value={requirement.note} onChange={(event) => setRequirement({ ...requirement, note: event.target.value })} placeholder="Optional note / delivery details" />
           </div>
-          <div style={{ color: "#9ba8ba", fontSize: 12, margin: "10px 0" }}>Requirement total: <strong style={{ color: "#f5f7fb" }}>{money(itemTotal)}</strong> · Pending approval does not change due.</div>
+          <div style={{ color: "#9ba8ba", fontSize: 12, margin: "10px 0" }}>Requirement total: <strong style={{ color: "#f5f7fb" }}>{requirement.items.some((item) => item.unitPrice.trim()) ? money(itemTotal) : "Vendor to quote"}</strong> · Pending approval does not change due.</div>
           <button type="submit" className={`${button} primary`} disabled={saving || !activeVendors.length}>{saving ? "Sending…" : "Send for vendor approval"}</button>
         </form>
         )}
@@ -489,7 +680,10 @@ export default function VendorManagement({ isMobile, waiterName }) {
       {sectionTab === "payments" && <section className="vendor-card" style={{ marginTop: 14 }}>
         <h2 style={{ fontSize: 16, marginBottom: 12 }}>Record vendor payment</h2>
         <form onSubmit={recordPayment} className="vendor-grid">
-          <select className={field} value={paymentForm.vendorId} onChange={(event) => setPaymentForm({ ...paymentForm, vendorId: event.target.value })} required><option value="">Choose vendor</option>{activeVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name} · due {money(vendor.due)}</option>)}</select>
+          <select className={field} value={paymentForm.vendorId} onChange={(event) => setPaymentForm({ ...paymentForm, vendorId: event.target.value })} required disabled={loading}>
+            <option value="">{loading ? "Loading live vendor balances…" : "Choose vendor"}</option>
+            {activeVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name} · due {money(vendor.due)}</option>)}
+          </select>
           <input className={field} type="number" min="0.01" step="0.01" value={paymentForm.amount} onChange={(event) => setPaymentForm({ ...paymentForm, amount: event.target.value })} placeholder="Amount (₹)" required />
           <select className={field} value={paymentForm.mode} onChange={(event) => setPaymentForm({ ...paymentForm, mode: event.target.value })}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select>
           <input className={field} type="date" value={paymentForm.date} max={todayKey()} onChange={(event) => setPaymentForm({ ...paymentForm, date: event.target.value })} required />
@@ -516,8 +710,13 @@ export default function VendorManagement({ isMobile, waiterName }) {
         <h3 style={{ fontSize: 13, color: "#c4ccda", margin: "14px 0 8px" }}>Stock requirements</h3>
         {allRequirements.map((entry) => (
           <article key={entry.id} style={{ padding: "12px 0", borderTop: "1px solid #293448", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <div><strong>{selectedVendor(entry.vendorId)}</strong> <span className="vendor-status">{requirementCategory(entry)}</span><div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${money(item.unitPrice)}`).join(" · ")} · {entry.date || stampDate(entry.createdAt)}</div>{entry.note && <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{entry.note}</div>}{entry.vendorRemark && <div style={{ color: "#ffd09b", fontSize: 11, marginTop: 4 }}>Vendor: {entry.vendorRemark}</div>}</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}><strong>{money(entry.amount)}</strong><Status value={entry.status} /></div>
+            <div><strong>{selectedVendor(entry.vendorId)}</strong> <span className="vendor-status">{requirementCategory(entry)}</span><div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Vendor to quote" : money(item.unitPrice)}`).join(" · ")} · {entry.date || stampDate(entry.createdAt)}</div>{entry.note && <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{entry.note}</div>}{entry.vendorRemark && <div style={{ color: "#ffd09b", fontSize: 11, marginTop: 4 }}>Vendor: {entry.vendorRemark}</div>}{entry.rateByVendor && <span className="vendor-status" style={{ marginTop: 5 }}>Rate by Vendor</span>}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <strong>{entry.status === "Pending Vendor Approval" && Number(entry.amount) === 0
+                && (entry.items || []).every((item) => item.unitPrice == null) ? "Vendor to quote" : money(entry.amount)}</strong>
+              <Status value={entry.status} />
+              {entry.status === "Approved" && <button type="button" className={button} onClick={() => openRequirementEditor(entry)}>Edit rates / quantity</button>}
+            </div>
           </article>
         ))}
         {!allRequirements.length && <div style={{ color: "#8592a7", fontSize: 12 }}>No stock requirements match the filters.</div>}
@@ -553,7 +752,7 @@ export default function VendorManagement({ isMobile, waiterName }) {
           || (statusFilter === "Paid" && entry.kind === "payment")
           || (statusFilter === "Approved" && entry.kind === "purchase")).map((entry) => (
           <div key={`${entry.kind}-${entry.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "11px 0", borderTop: "1px solid #293448" }}>
-            <div><div style={{ fontWeight: 750, fontSize: 12 }}>{entry.description} <Status value={entry.kind === "payment" ? "Paid" : "Approved"} /></div><div style={{ color: "#8592a7", fontSize: 10, marginTop: 4 }}>{entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}{entry.note ? ` · ${entry.note}` : ""}{entry.reference ? ` · Ref ${entry.reference}` : ""}</div></div>
+            <div><div style={{ fontWeight: 750, fontSize: 12 }}>{entry.description} <Status value={entry.kind === "payment" ? "Paid" : "Approved"} />{entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}</div><div style={{ color: "#8592a7", fontSize: 10, marginTop: 4 }}>{entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}{entry.note ? ` · ${entry.note}` : ""}{entry.reference ? ` · Ref ${entry.reference}` : ""}</div></div>
             <div style={{ textAlign: "right", whiteSpace: "nowrap" }}><div style={{ color: entry.delta < 0 ? "#80d6ad" : "#ffd09b", fontFamily: "monospace", fontWeight: 850 }}>{entry.delta < 0 ? "−" : "+"}{money(Math.abs(entry.delta))}</div><div style={{ color: "#9ba8ba", fontSize: 10 }}>Balance {money(entry.balance)}</div></div>
           </div>
         ))}
@@ -601,8 +800,26 @@ export default function VendorManagement({ isMobile, waiterName }) {
                 <input className={field} maxLength={80} value={account.customCategory} onChange={(event) => setAccount({ ...account, customCategory: event.target.value })} placeholder="Enter category name" required />
               </label>}
               <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Registered phone
-                <input className={field} inputMode="tel" value={account.phone} onChange={(event) => setAccount({ ...account, phone: event.target.value })} placeholder="10-digit number; used for OTP login" />
+                <input className={field} inputMode="tel" value={account.phone} onChange={(event) => setAccount({ ...account, phone: event.target.value })} placeholder="10-digit number; used with access code" />
               </label>
+              <div style={{ display: "grid", gap: 7, padding: 12, border: "1px solid #30394c", borderRadius: 12, background: "#101827" }}>
+                <strong style={{ color: "#f5f7fb", fontSize: 12 }}>Login OTP / Access Code</strong>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(120px, 1fr) auto", gap: 7 }}>
+                  <input className={field} inputMode="numeric" autoComplete="new-password" maxLength={6} value={account.loginCode} onChange={(event) => setAccount({ ...account, loginCode: event.target.value.replace(/\D/g, "").slice(0, 6) })} placeholder="Custom 4–6 digit PIN" />
+                  <button type="button" className={button} onClick={() => setAccount({ ...account, loginCode: generatedCode(), loginCodeMode: "one-time" })}>Generate 6-digit OTP</button>
+                </div>
+                <select className={field} value={account.loginCodeMode} onChange={(event) => setAccount({ ...account, loginCodeMode: event.target.value })}>
+                  <option value="one-time">One-time OTP (valid until used)</option>
+                  <option value="reusable">Reusable PIN (until regenerated or disabled)</option>
+                </select>
+                <small style={{ color: "#9ba8ba", lineHeight: 1.5 }}>
+                  {account.loginCode
+                    ? "Saving this account will activate the entered code."
+                    : editingVendor && vendors.find((vendor) => vendor.id === editingVendor)?.loginEnabled === true
+                      ? "Login is enabled. Leave this blank to keep the current code, or enter a new one to regenerate."
+                      : "Generate an OTP or enter a 4–6 digit PIN; a valid phone number is required."}
+                </small>
+              </div>
               <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Opening due carried from Reports
                 <input className={field} type="number" min="0" step="0.01" value={account.openingDue} onChange={(event) => setAccount({ ...account, openingDue: event.target.value })} />
               </label>
@@ -611,6 +828,38 @@ export default function VendorManagement({ isMobile, waiterName }) {
             <div style={{ display: "flex", gap: 8 }}>
               <button type="submit" className={`${button} primary`} disabled={saving}>{saving ? "Saving…" : editingVendor ? "Save changes" : "Create account"}</button>
               <button type="button" className={button} onClick={() => { setAccountOpen(false); setEditingVendor(""); }}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {requirementEditor && (
+        <div role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setRequirementEditor(null); }} style={{ position: "fixed", inset: 0, zIndex: 300, display: "grid", placeItems: "center", padding: 16, background: "rgba(0,0,0,.72)" }}>
+          <form role="dialog" aria-modal="true" aria-labelledby="vendor-requirement-edit-title" className="vendor-card" onSubmit={saveRequirementRates} style={{ width: "min(100%, 700px)", maxHeight: "90vh", overflowY: "auto" }}>
+            <h2 id="vendor-requirement-edit-title" style={{ fontSize: 18 }}>Review approved stock rates</h2>
+            <p style={{ color: "#9ba8ba", fontSize: 12 }}>{selectedVendor(requirementEditor.vendorId)} · {requirementEditor.category}</p>
+            <div style={{ display: "grid", gap: 8 }}>
+              {requirementEditor.items.map((item, index) => (
+                <div key={`${requirementEditor.id}-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(110px, 1.4fr) minmax(70px, .7fr) minmax(70px, .7fr) minmax(85px, .9fr) minmax(90px, .9fr)", gap: 6, alignItems: "center" }}>
+                  <input className={field} aria-label={`Requirement item ${index + 1}`} maxLength={100} value={item.name} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, name: event.target.value } : row) })} />
+                  <input className={field} aria-label={`Quantity ${index + 1}`} type="number" min="0.01" step="0.01" value={item.quantity} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, quantity: event.target.value } : row) })} />
+                  <input className={field} aria-label={`Unit ${index + 1}`} maxLength={20} value={item.unit} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, unit: event.target.value } : row) })} />
+                  <input className={field} aria-label={`Unit rate ${index + 1}`} type="number" min="0" step="0.01" value={item.unitPrice} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, unitPrice: event.target.value } : row) })} />
+                  <strong style={{ color: "#ffd09b", fontSize: 11 }}>{money(Number(item.quantity) * Number(item.unitPrice))}</strong>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", margin: "14px 0", color: "#ffd09b", fontWeight: 850 }}>
+              <span>Corrected total</span>
+              <span>{money(requirementEditor.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0))}</span>
+            </div>
+            <label style={{ display: "flex", gap: 7, alignItems: "center", color: "#c4ccda", fontSize: 11, marginBottom: 14 }}>
+              <input type="checkbox" checked={requirementEditor.free} onChange={(event) => setRequirementEditor({ ...requirementEditor, free: event.target.checked })} />
+              Mark requirement free / zero cost
+            </label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="submit" className={`${button} primary`}>Save rates &amp; recalculate due</button>
+              <button type="button" className={button} onClick={() => setRequirementEditor(null)}>Cancel</button>
             </div>
           </form>
         </div>

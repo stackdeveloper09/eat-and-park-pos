@@ -6,6 +6,7 @@ import { doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, deleteField, collect
 let env;
 const as = (uid) => env.authenticatedContext(uid).firestore();
 const asVendor = (uid, phone) => env.authenticatedContext(uid, { phone_number: `+91${phone}` }).firestore();
+const asVendorSession = (uid, vendorId) => env.authenticatedContext(uid, { vendorId, vendorRole: "vendor" }).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 const todayIndiaKey = () => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
@@ -43,7 +44,7 @@ beforeAll(async () => {
     await setDoc(doc(db, "orders/paid1"), { paid: true, status: "served", finalTotal: 100, createdBy: "c1" });
     await setDoc(doc(db, "orders/open1"), { paid: false, status: "new", finalTotal: 100, createdBy: "c1" });
     await setDoc(doc(db, "expenses/e1"), { amount: 10, date: "2026-10-30" });
-    await setDoc(doc(db, "vendors/vendor1"), { name: "Ramesh", phone: "9876543210", active: true, openingDue: 500 });
+    await setDoc(doc(db, "vendors/vendor1"), { name: "Ramesh", phone: "9876543210", active: true, loginEnabled: true, openingDue: 500 });
     await setDoc(doc(db, "vendors/vendor2"), { name: "Suresh", phone: "9123456789", active: true, openingDue: 250 });
     await setDoc(doc(db, "expenses/vendor1-purchase"), { amount: 100, mode: "credit", vendorId: "vendor1", date: "2026-11-01" });
     await setDoc(doc(db, "expenses/vendor2-purchase"), { amount: 200, mode: "credit", vendorId: "vendor2", date: "2026-11-01" });
@@ -59,6 +60,14 @@ describe("settings", () => {
   test("waiter cannot write privatePins", () => assertFails(setDoc(doc(as("w1"), "settings/privatePins"), { pin: "y" })));
   test("admin can read privatePins", () => assertSucceeds(getDoc(doc(as("a1"), "settings/privatePins"))));
   test("anon can still read menu", () => assertSucceeds(getDoc(doc(anon(), "settings/menu"))));
+  test("staff manage vendor WhatsApp settings and signed-in vendors can read them", async () => {
+    await assertSucceeds(setDoc(doc(as("a1"), "vendorSettings/main"), { adminWhatsAppNumber: "9876543210" }));
+    await assertSucceeds(getDoc(doc(asVendorSession("vendor-auth-1", "vendor1"), "vendorSettings/main")));
+    await assertFails(getDoc(doc(anon(), "vendorSettings/main")));
+    await assertFails(updateDoc(doc(asVendorSession("vendor-auth-1", "vendor1"), "vendorSettings/main"), {
+      adminWhatsAppNumber: "9999999999",
+    }));
+  });
 });
 
 describe("orders", () => {
@@ -145,7 +154,14 @@ describe("other collections", () => {
     const vendorDb = asVendor("vendor-user-1", "9876543210");
     await assertSucceeds(getDoc(doc(vendorDb, "vendorRequirements", requirement.id)));
     await assertSucceeds(updateDoc(doc(vendorDb, "vendorRequirements", requirement.id), {
-      status: "Approved", vendorRemark: "Confirmed", respondedAt: Date.now(),
+      status: "Approved",
+      vendorRemark: "Confirmed",
+      respondedAt: Date.now(),
+      items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: 55, total: 110 }],
+      amount: 110,
+      rateByVendor: true,
+      pricingSource: "vendor",
+      free: false,
     }));
     await assertFails(addDoc(collection(vendorDb, "vendorPaymentRequests"), {
       vendorId: "vendor2", amount: 300, note: "", mode: "cash",
@@ -154,6 +170,43 @@ describe("other collections", () => {
     const paymentRequest = await addDoc(collection(vendorDb, "vendorPaymentRequests"), {
       vendorId: "vendor1", amount: 300, note: "Advance", mode: "upi",
       date: "2026-11-30", status: "Pending", createdAt: Date.now(),
+    });
+    test("custom-auth vendor sessions are scoped to their vendor and can submit quoted stock", async () => {
+      const requirement = await addDoc(collection(as("a1"), "vendorRequirements"), {
+        vendorId: "vendor1", category: "Grocery & Dry Goods",
+        items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: null, total: null }],
+        amount: 0, note: "", status: "Pending Vendor Approval",
+        date: "2026-11-30", createdAt: Date.now(), createdBy: "a1",
+      });
+      const vendorDb = asVendorSession("vendor-auth-1", "vendor1");
+      await assertSucceeds(getDoc(doc(vendorDb, "vendors/vendor1")));
+      await assertFails(getDoc(doc(vendorDb, "vendors/vendor2")));
+      await assertSucceeds(updateDoc(doc(vendorDb, "vendorRequirements", requirement.id), {
+        status: "Approved",
+        vendorRemark: "",
+        respondedAt: Date.now(),
+        items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: 60, total: 120 }],
+        amount: 120,
+        rateByVendor: true,
+        pricingSource: "vendor",
+        free: false,
+      }));
+      const freeRequirement = await addDoc(collection(as("a1"), "vendorRequirements"), {
+        vendorId: "vendor1", category: "Grocery & Dry Goods",
+        items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: null, total: null }],
+        amount: 0, note: "", status: "Pending Vendor Approval",
+        date: "2026-11-30", createdAt: Date.now(), createdBy: "a1",
+      });
+      await assertFails(updateDoc(doc(vendorDb, "vendorRequirements", freeRequirement.id), {
+        status: "Approved",
+        vendorRemark: "",
+        respondedAt: Date.now(),
+        items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: 0, total: 0 }],
+        amount: 0,
+        rateByVendor: true,
+        pricingSource: "vendor",
+        free: false,
+      }));
     });
     const payment = await addDoc(collection(as("a1"), "vendorPayments"), {
       vendorId: "vendor1", amount: 125, mode: "upi", note: "Advance",

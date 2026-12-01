@@ -33,3 +33,22 @@ creates missing accounts with random temporary passwords, and writes password-re
 links to the output file. Existing UID/email conflicts and inactive profiles are
 reported rather than silently changed. Deliver reset links privately and delete the
 local mapping and output files after use. Never commit either file.
+
+## Vendor access codes
+
+Vendor access codes are HMAC-verified and AES-GCM encrypted by callable functions;
+the browser never stores the active code in Firestore as plaintext. Before deploying
+the vendor login functions, set a private signing/encryption secret in the Firebase
+project:
+
+```powershell
+firebase functions:secrets:set VENDOR_LOGIN_SECRET
+firebase deploy --only functions:setVendorLoginCode,functions:getVendorLoginCode,functions:loginVendor
+firebase deploy --only firestore:rules
+```
+
+Use a unique random secret of at least 32 bytes and do not commit it. The callables
+allow active admins/owners to set or retrieve codes; vendor login attempts are
+rate-limited, and one-time codes are consumed on successful sign-in. Deploy the
+updated Firestore rules as well so custom-auth vendor sessions can read only their
+own vendor ledger and the shared WhatsApp setting.

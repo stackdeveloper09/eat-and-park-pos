@@ -3726,7 +3726,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               <div style={{ width: 56, height: 56, background: "#FFF3EA", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28, margin: "0 auto 12px" }}>🍽️</div>
               <div style={{ fontSize: 18, fontWeight: 600, color: "#1F1F1F" }}>Eat & Park Restaurant</div>
               <div style={{ fontSize: 13, color: "#6B6B6B", marginTop: 4 }}>Customer Login</div>
-              <a href="/?view=vendor" style={{ display: "inline-block", marginTop: 10, color: "#C2410C", fontSize: 13, fontWeight: 700, textDecoration: "none" }}>Vendor Login →</a>
+              <a href="/vendor" style={{ display: "inline-block", marginTop: 10, color: "#C2410C", fontSize: 13, fontWeight: 700, textDecoration: "none" }}>Vendor Login →</a>
             </div>
             <div id="otp-recaptcha"></div>
             {otpStep === "phone" ? (

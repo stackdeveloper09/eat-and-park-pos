@@ -19,13 +19,22 @@ service cloud.firestore {
         && phone.matches('^[6-9][0-9]{9}$')
         && request.auth.token.get('phone_number', '') == '+91' + phone;
     }
+    function vendorTokenMatches(vendorId) {
+      return signedIn()
+        && request.auth.token.get('vendorRole', '') == 'vendor'
+        && request.auth.token.get('vendorId', '') == vendorId;
+    }
     function vendorOwns(vendorId) {
       let vendorPath = /databases/$(db)/documents/vendors/$(vendorId);
       return signedIn()
         && vendorId is string
         && exists(vendorPath)
         && get(vendorPath).data.get('active', true) != false
-        && vendorPhoneMatches(get(vendorPath).data.get('phone', ''));
+        && get(vendorPath).data.get('loginEnabled', true) != false
+        && (
+          (vendorTokenMatches(vendorId) && get(vendorPath).data.get('loginEnabled', false) == true)
+          || vendorPhoneMatches(get(vendorPath).data.get('phone', ''))
+        );
     }
     function validStaffProfile() {
       let d = request.resource.data;
@@ -655,7 +664,12 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isStaff() && resource.data.mode == 'credit');
     }
     match /vendors/{id} {
-      allow read: if isStaff() || vendorPhoneMatches(resource.data.get('phone', ''));
+      allow read: if isStaff() || vendorOwns(id);
+      allow create, update, delete: if isStaff();
+    }
+    match /vendorSettings/{id} {
+      allow read: if isStaff()
+        || (request.auth.token.get('vendorId', '') is string && vendorOwns(request.auth.token.vendorId));
       allow create, update, delete: if isStaff();
     }
     match /vendorPayments/{id} {
@@ -681,7 +695,7 @@ service cloud.firestore {
         && request.resource.data.items.size() > 0
         && request.resource.data.items.size() <= 50
         && request.resource.data.amount is number
-        && request.resource.data.amount > 0 && request.resource.data.amount <= 100000000
+        && request.resource.data.amount >= 0 && request.resource.data.amount <= 100000000
         && request.resource.data.note is string
         && request.resource.data.note.size() <= 500
         && request.resource.data.status == 'Pending Vendor Approval'
@@ -692,11 +706,28 @@ service cloud.firestore {
         || (resource.data.status == 'Pending Vendor Approval'
           && vendorOwns(resource.data.vendorId)
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['status', 'vendorRemark', 'respondedAt'])
+            .hasOnly([
+              'status', 'vendorRemark', 'respondedAt', 'items', 'amount',
+              'rateByVendor', 'pricingSource', 'free'
+            ])
           && request.resource.data.status in ['Approved', 'Rejected']
           && request.resource.data.vendorRemark is string
           && request.resource.data.vendorRemark.size() <= 500
-          && request.resource.data.respondedAt is int);
+          && request.resource.data.respondedAt is int
+          && (
+            request.resource.data.status == 'Rejected'
+            || (
+              request.resource.data.items is list
+              && request.resource.data.items.size() > 0
+              && request.resource.data.items.size() <= 50
+              && request.resource.data.amount is number
+              && request.resource.data.amount >= 0
+              && request.resource.data.amount <= 100000000
+              && request.resource.data.rateByVendor == true
+              && request.resource.data.pricingSource == 'vendor'
+              && (request.resource.data.amount > 0 || request.resource.data.get('free', false) == true)
+            )
+          ));
       allow delete: if isStaff();
     }
     match /vendorPaymentRequests/{id} {
