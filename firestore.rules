@@ -140,6 +140,8 @@ service cloud.firestore {
       let before = resource.data;
       let after = request.resource.data;
       return !(before.get('paid', false) == true && after.get('paid', false) != true)
+        && (before.get('paid', false) != true
+          || !after.diff(before).affectedKeys().hasAny(['finalTotal']))
         && !(before.get('status', '') == 'cancelled' && after.get('status', '') != 'cancelled')
         && after.get('billDiscountPct', 0) <= before.get('billDiscountPct', 0);
     }
