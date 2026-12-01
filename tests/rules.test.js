@@ -5,6 +5,7 @@ import { doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, deleteField, collect
 
 let env;
 const as = (uid) => env.authenticatedContext(uid).firestore();
+const asVendor = (uid, phone) => env.authenticatedContext(uid, { phone_number: `+91${phone}` }).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 const todayIndiaKey = () => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
@@ -42,6 +43,12 @@ beforeAll(async () => {
     await setDoc(doc(db, "orders/paid1"), { paid: true, status: "served", finalTotal: 100, createdBy: "c1" });
     await setDoc(doc(db, "orders/open1"), { paid: false, status: "new", finalTotal: 100, createdBy: "c1" });
     await setDoc(doc(db, "expenses/e1"), { amount: 10, date: "2026-10-30" });
+    await setDoc(doc(db, "vendors/vendor1"), { name: "Ramesh", phone: "9876543210", active: true, openingDue: 500 });
+    await setDoc(doc(db, "vendors/vendor2"), { name: "Suresh", phone: "9123456789", active: true, openingDue: 250 });
+    await setDoc(doc(db, "expenses/vendor1-purchase"), { amount: 100, mode: "credit", vendorId: "vendor1", date: "2026-11-01" });
+    await setDoc(doc(db, "expenses/vendor2-purchase"), { amount: 200, mode: "credit", vendorId: "vendor2", date: "2026-11-01" });
+    await setDoc(doc(db, "vendorPayments/vendor1-payment"), { amount: 50, vendorId: "vendor1", date: "2026-11-02" });
+    await setDoc(doc(db, "vendorPayments/vendor2-payment"), { amount: 75, vendorId: "vendor2", date: "2026-11-02" });
     await setDoc(doc(db, "inventory/items"), { list: [] });
   });
 });
@@ -75,6 +82,24 @@ describe("other collections", () => {
   test("waiter cannot delete expense", () => assertFails(deleteDoc(doc(as("w1"), "expenses/e1"))));
   test("waiter can read inventory", () => assertSucceeds(getDoc(doc(as("w1"), "inventory/items"))));
   test("waiter cannot write inventory", () => assertFails(setDoc(doc(as("w1"), "inventory/items"), { list: [] })));
+  test("vendor can only query its own vendor profile", async () => {
+    const vendorDb = asVendor("vendor-user-1", "9876543210");
+    const ownProfile = await getDoc(doc(vendorDb, "vendors/vendor1"));
+    if (!ownProfile.exists()) throw new Error("Vendor profile should be visible to its verified phone.");
+    await assertFails(getDoc(doc(vendorDb, "vendors/vendor2")));
+    await assertSucceeds(getDocs(query(collection(vendorDb, "vendors"), where("phone", "==", "9876543210"))));
+    await assertFails(getDocs(collection(vendorDb, "vendors")));
+    await assertFails(updateDoc(doc(vendorDb, "vendors/vendor1"), { name: "Changed" }));
+  });
+  test("vendor can read only its own ledger and cannot write payments", async () => {
+    const vendorDb = asVendor("vendor-user-1", "9876543210");
+    await assertSucceeds(getDoc(doc(vendorDb, "expenses/vendor1-purchase")));
+    await assertFails(getDoc(doc(vendorDb, "expenses/vendor2-purchase")));
+    await assertSucceeds(getDocs(query(collection(vendorDb, "expenses"), where("vendorId", "==", "vendor1"))));
+    await assertSucceeds(getDoc(doc(vendorDb, "vendorPayments/vendor1-payment")));
+    await assertFails(getDoc(doc(vendorDb, "vendorPayments/vendor2-payment")));
+    await assertFails(addDoc(collection(vendorDb, "vendorPayments"), { amount: 1, vendorId: "vendor1" }));
+  });
   test("waiter cannot read dayClose", () => assertFails(getDoc(doc(as("w1"), "dayClose/2026-10-30"))));
   test("owner can write dayClose", () => assertSucceeds(setDoc(doc(as("o1"), "dayClose/2026-10-30"), { revenue: 1 })));
   test("admin can list staff profiles for payroll", () => assertSucceeds(getDocs(collection(as("a1"), "staff"))));

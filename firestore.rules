@@ -13,6 +13,19 @@ service cloud.firestore {
     function isStaff() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager', 'chef', 'cashier', 'waiter', 'delivery', 'staff']; }
     function isAdmin() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager']; }
     function isAdminOrOwner() { return hasStaffDoc() && staffRole() in ['admin', 'owner']; }
+    function vendorPhoneMatches(phone) {
+      return signedIn()
+        && phone is string
+        && phone.matches('^[6-9][0-9]{9}$')
+        && request.auth.token.get('phone_number', '') == '+91' + phone;
+    }
+    function vendorOwns(vendorId) {
+      let vendorPath = /databases/$(db)/documents/vendors/$(vendorId);
+      return signedIn()
+        && vendorId is string
+        && exists(vendorPath)
+        && vendorPhoneMatches(get(vendorPath).data.get('phone', ''));
+    }
     function validStaffProfile() {
       let d = request.resource.data;
       return d.name is string && d.name.size() > 0 && d.name.size() <= 80
@@ -634,15 +647,18 @@ service cloud.firestore {
     }
 
     match /expenses/{id} {
-      allow read: if isStaff();
+      allow read: if isStaff() || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
       allow create: if isStaff();
       allow update, delete: if isAdmin();
     }
     match /vendors/{id} {
-      allow read: if isStaff();
+      allow read: if isStaff() || vendorPhoneMatches(resource.data.get('phone', ''));
       allow write: if isAdmin();
     }
-    match /vendorPayments/{id} { allow read, write: if isAdmin(); }
+    match /vendorPayments/{id} {
+      allow read: if isAdmin() || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
+      allow write: if isAdmin();
+    }
     match /dayClose/{id}       { allow read, write: if isAdmin(); }
     match /feedback/{id} {
       allow create: if isStaff() || signedIn();
