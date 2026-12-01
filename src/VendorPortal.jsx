@@ -5,7 +5,7 @@ import {
   signInWithPhoneNumber,
   signOut,
 } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import { vendorCategory } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
@@ -57,6 +57,7 @@ export default function VendorPortal() {
   const ledgerRequestRef = useRef(0);
   const initialLedgerSnapshotsRef = useRef(0);
   const recaptchaRef = useRef(null);
+  const pendingMessageReadsRef = useRef(new Set());
   const [authUser, setAuthUser] = useState(null);
   const [vendor, setVendor] = useState(null);
   const [phone, setPhone] = useState("");
@@ -77,6 +78,12 @@ export default function VendorPortal() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState("overview");
+  const [messages, setMessages] = useState([]);
+  const [messageDraft, setMessageDraft] = useState("");
+  const [messageSending, setMessageSending] = useState(false);
+  const [messageError, setMessageError] = useState("");
+  const [messageFilter, setMessageFilter] = useState("all");
   const [error, setError] = useState("");
   const [ledgerError, setLedgerError] = useState("");
   const [requirementQuotes, setRequirementQuotes] = useState({});
@@ -93,6 +100,11 @@ export default function VendorPortal() {
     setPayments([]);
     setRequirements([]);
     setPaymentRequests([]);
+    setMessages([]);
+    setMessageError("");
+    setActiveSection("overview");
+    setDrawerOpen(false);
+    pendingMessageReadsRef.current.clear();
     setLedgerError("");
     setLedgerLoading(false);
     setVendorLoading(true);
@@ -154,6 +166,11 @@ export default function VendorPortal() {
         setPayments([]);
         setRequirements([]);
         setPaymentRequests([]);
+        setMessages([]);
+        setMessageError("");
+        setActiveSection("overview");
+        setDrawerOpen(false);
+        pendingMessageReadsRef.current.clear();
         setConfirmationResult(null);
         setSmsCode("");
       }
@@ -192,6 +209,45 @@ export default function VendorPortal() {
       setError("Could not refresh vendor account: " + errorText(loadError));
     });
   }, [vendor?.id]);
+
+  useEffect(() => {
+    if (!vendor?.id) return undefined;
+    return onSnapshot(query(collection(db, "vendorMessages"), where("vendorId", "==", vendor.id)), (snapshot) => {
+      setMessages(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+        .sort((left, right) => Number(left.createdAt || 0) - Number(right.createdAt || 0)));
+    }, (loadError) => {
+      console.error("Could not load vendor messages:", loadError);
+      setMessageError("Could not load messages: " + errorText(loadError));
+    });
+  }, [vendor?.id]);
+
+  useEffect(() => {
+    if (!vendor?.id || activeSection !== "messages") return undefined;
+    const unread = messages.filter((message) =>
+      message.senderRole === "admin" && message.readByVendor !== true
+      && !pendingMessageReadsRef.current.has(message.id));
+    if (!unread.length) return undefined;
+    unread.forEach((message) => pendingMessageReadsRef.current.add(message.id));
+    const markAsRead = async () => {
+      try {
+        for (let index = 0; index < unread.length; index += 10) {
+          const batch = writeBatch(db);
+          unread.slice(index, index + 10).forEach((message) => {
+            batch.update(doc(db, "vendorMessages", message.id), {
+              readByVendor: true,
+              readByVendorAt: nowMillis(),
+            });
+          });
+          await batch.commit();
+        }
+      } catch (readError) {
+        setMessageError("Could not mark messages as read: " + errorText(readError));
+        unread.forEach((message) => pendingMessageReadsRef.current.delete(message.id));
+      }
+    };
+    markAsRead();
+    return undefined;
+  }, [activeSection, messages, vendor?.id]);
 
   useEffect(() => {
     if (!vendor?.id) {
@@ -480,23 +536,63 @@ export default function VendorPortal() {
   const filteredPaymentRequests = paymentRequests.filter((item) =>
     matchesStatus(item.status || "Pending")
     && inDateRange(item));
-  const filteredLedger = ledger.filter(inDateRange);
-  const scrollToPortalSection = (sectionId) => {
+  const filteredLedger = ledger.filter((item) => inDateRange(item)
+    && (statusFilter === "all" || statusFilter === "approved"));
+  const unreadMessageCount = messages.filter((message) =>
+    message.senderRole === "admin" && message.readByVendor !== true).length;
+  const filteredMessages = messages.filter(inDateRange).filter((message) =>
+    messageFilter === "all"
+    || (messageFilter === "unread" && message.senderRole === "admin" && message.readByVendor !== true)
+    || (messageFilter === "read" && (message.senderRole === "vendor" || message.readByVendor === true)));
+  const selectPortalSection = (section) => {
+    setActiveSection(section);
     setDrawerOpen(false);
-    document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-  const adminWhatsAppUrl = normalizeIndianPhone(adminWhatsAppNumber)
-    ? `https://wa.me/91${normalizeIndianPhone(adminWhatsAppNumber)}?text=${encodeURIComponent(`Hello, ${vendor?.name || "vendor"} needs assistance with their vendor account.`)}`
-    : "";
+  const submitVendorMessage = async (event) => {
+    event.preventDefault();
+    const body = messageDraft.trim();
+    if (!vendor || !authUser || !body || body.length > 2000) {
+      setMessageError("Enter a message of 1–2,000 characters.");
+      return;
+    }
+    setMessageSending(true);
+    setMessageError("");
+    try {
+      await addDoc(collection(db, "vendorMessages"), {
+        vendorId: vendor.id,
+        senderRole: "vendor",
+        senderId: authUser.uid,
+        senderName: vendor.name || "Vendor",
+        body,
+        type: "message",
+        date: dateKey(),
+        createdAt: nowMillis(),
+        readByVendor: true,
+        readByAdmin: false,
+        broadcast: false,
+      });
+      setMessageDraft("");
+    } catch (sendError) {
+      setMessageError("Could not send message: " + errorText(sendError));
+    } finally {
+      setMessageSending(false);
+    }
+  };
 
   return (
     <main className="attendance-app vendor-portal-shell">
       <section className="attendance-login vendor-portal-card">
         <header className="vendor-portal-header">
           <button type="button" className="vendor-portal-icon-button" aria-label="Open vendor navigation"
-            aria-expanded={drawerOpen} aria-controls="vendor-portal-drawer" onClick={() => setDrawerOpen(true)}>≡</button>
+            aria-expanded={drawerOpen} aria-controls="vendor-portal-drawer" onClick={() => setDrawerOpen(true)}>☰</button>
           <div className="vendor-portal-header-title"><strong>Eat &amp; Park</strong><small>VENDOR PORTAL</small></div>
-          <button type="button" className="vendor-portal-logout" onClick={logout} disabled={!authUser}>Logout</button>
+          <div className="vendor-portal-header-actions">
+            <button type="button" className="vendor-portal-notifications-button" aria-label={`Messages and notifications, ${unreadMessageCount} unread`}
+              onClick={() => selectPortalSection("messages")} disabled={!vendor}>
+              <span aria-hidden="true">🔔</span>{unreadMessageCount > 0 && <b className="vendor-portal-count">{unreadMessageCount}</b>}
+            </button>
+            <button type="button" className="vendor-portal-logout" onClick={logout} disabled={!authUser}>Logout</button>
+          </div>
         </header>
 
         {drawerOpen && <>
@@ -506,22 +602,21 @@ export default function VendorPortal() {
               <div><strong>Vendor Portal</strong><small>{vendor?.name || "Account navigation"}</small></div>
               <button type="button" className="attendance-menu-button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>×</button>
             </div>
-            <button type="button" className="vendor-portal-drawer-item" disabled={!vendor} onClick={() => scrollToPortalSection("vendor-overview")}>
-              <span>Overview / Due Summary</span>{vendor && <span>{currency(totalDue)}</span>}
+            <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "overview" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("overview")}>
+              <span>Overview &amp; Payment Request</span>{vendor && <span>{currency(totalDue)}</span>}
             </button>
-            <button type="button" className="vendor-portal-drawer-item" disabled={!vendor} onClick={() => scrollToPortalSection("vendor-stock-requests")}>
+            <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "stock" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("stock")}>
               <span>Stock Requests</span>{pendingStockCount > 0 && <b className="vendor-portal-count">{pendingStockCount}</b>}
             </button>
-            <button type="button" className="vendor-portal-drawer-item" disabled={!vendor} onClick={() => scrollToPortalSection("vendor-payment-request")}>
-              <span>Request Payment</span>{pendingPaymentCount > 0 && <b className="vendor-portal-count">{pendingPaymentCount}</b>}
+            <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "payments" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("payments")}>
+              <span>Payment Requests</span>{pendingPaymentCount > 0 && <b className="vendor-portal-count">{pendingPaymentCount}</b>}
             </button>
-            <button type="button" className="vendor-portal-drawer-item" disabled={!vendor} onClick={() => scrollToPortalSection("vendor-passbook")}>
-              <span>Passbook / Ledger</span>
+            <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "ledger" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("ledger")}>
+              <span>Passbook · running balance</span>
             </button>
-            {adminWhatsAppUrl
-              ? <a className="vendor-portal-drawer-item" href={adminWhatsAppUrl} target="_blank" rel="noreferrer" onClick={() => setDrawerOpen(false)}>Contact Admin on WhatsApp</a>
-              : <button type="button" className="vendor-portal-drawer-item" disabled>Contact Admin on WhatsApp</button>}
-            <button type="button" className="vendor-portal-drawer-item vendor-portal-drawer-logout" disabled={!authUser} onClick={logout}>Logout</button>
+            <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "messages" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("messages")}>
+              <span>Messages &amp; Notifications</span>{unreadMessageCount > 0 && <b className="vendor-portal-count">{unreadMessageCount}</b>}
+            </button>
           </nav>
         </>}
 
@@ -531,6 +626,7 @@ export default function VendorPortal() {
             <div role="status" className="vendor-portal-loading">Checking vendor account…</div>
           ) : vendor ? (
             <>
+              {activeSection === "overview" && <>
               <section id="vendor-overview" aria-label="Vendor due summary">
                 <div className="vendor-portal-account">
                   <div>
@@ -561,17 +657,6 @@ export default function VendorPortal() {
                 </div>
               </section>
 
-              <div className="vendor-portal-status-filters" aria-label="Filter requests by status">
-                {[["all", "All"], ["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"]].map(([value, label]) => (
-                  <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={statusFilter === value}
-                    onClick={() => setStatusFilter(value)}>{label}</button>
-                ))}
-              </div>
-              <div className="vendor-portal-date-filters">
-                <label>From date<input className="vendor-portal-field" aria-label="Filter from date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
-                <label>To date<input className="vendor-portal-field" aria-label="Filter to date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
-              </div>
-
               <form id="vendor-payment-request" className="vendor-portal-section vendor-portal-form" onSubmit={submitPaymentRequest}>
                 <h2 className="vendor-portal-section-title">Request a small / advance payment</h2>
                 <input className="vendor-portal-field" aria-label="Payment request amount" type="number" min="0.01" step="0.01" value={paymentRequestForm.amount}
@@ -594,8 +679,22 @@ export default function VendorPortal() {
                   </div>
                 </div>}
               </form>
+              </>}
 
-              <section id="vendor-stock-requests" className="vendor-portal-section" aria-label="Stock requests">
+              {["stock", "payments", "ledger"].includes(activeSection) && <div className="vendor-portal-filters">
+                <div className="vendor-portal-status-filters" aria-label="Filter active section by status">
+                  {[["all", "All"], ["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"]].map(([value, label]) => (
+                    <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={statusFilter === value}
+                      onClick={() => setStatusFilter(value)}>{label}</button>
+                  ))}
+                </div>
+                <div className="vendor-portal-date-filters">
+                  <label>From date<input className="vendor-portal-field" aria-label="Filter from date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
+                  <label>To date<input className="vendor-portal-field" aria-label="Filter to date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
+                </div>
+              </div>}
+
+              {activeSection === "stock" && <section id="vendor-stock-requests" className="vendor-portal-section" aria-label="Stock requests">
                 <h2 className="vendor-portal-section-title">Stock Requests</h2>
                 <div className="vendor-portal-list">
                   {filteredRequirements.map((item) => (
@@ -655,9 +754,9 @@ export default function VendorPortal() {
                   ))}
                   {!ledgerLoading && filteredRequirements.length === 0 && <div className="vendor-portal-empty">No stock requests match these filters.</div>}
                 </div>
-              </section>
+              </section>}
 
-              <section className="vendor-portal-section" aria-label="Payment requests">
+              {activeSection === "payments" && <section className="vendor-portal-section" aria-label="Payment requests">
                 <h2 className="vendor-portal-section-title">Payment Requests</h2>
                 <div className="vendor-portal-list">
                   {filteredPaymentRequests.map((item) => (
@@ -672,9 +771,9 @@ export default function VendorPortal() {
                   ))}
                   {!ledgerLoading && filteredPaymentRequests.length === 0 && <div className="vendor-portal-empty">No payment requests match these filters.</div>}
                 </div>
-              </section>
+              </section>}
 
-              <section id="vendor-passbook" className="vendor-portal-section" aria-label="Passbook and ledger">
+              {activeSection === "ledger" && <section id="vendor-passbook" className="vendor-portal-section" aria-label="Passbook and ledger">
                 <h2 className="vendor-portal-section-title">Passbook · running balance</h2>
                 <div className="vendor-portal-list">
                   {filteredLedger.map((item) => (
@@ -696,7 +795,45 @@ export default function VendorPortal() {
                   ))}
                   {!ledgerLoading && filteredLedger.length === 0 && <div className="vendor-portal-empty">No transactions in this date range.</div>}
                 </div>
-              </section>
+              </section>}
+
+              {activeSection === "messages" && <section className="vendor-portal-section vendor-portal-messages" aria-label="Messages and notifications">
+                <h2 className="vendor-portal-section-title">Messages &amp; Notifications</h2>
+                <p className="vendor-portal-muted">Send a question to the restaurant or read its announcements and replies.</p>
+                {messageError && <div role="alert" className="vendor-portal-alert">{messageError}</div>}
+                <div className="vendor-portal-message-filters" aria-label="Filter messages">
+                  {[["all", "All"], ["unread", "Unread"], ["read", "Read"]].map(([value, label]) => (
+                    <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={messageFilter === value}
+                      onClick={() => setMessageFilter(value)}>{label}</button>
+                  ))}
+                </div>
+                <div className="vendor-portal-date-filters">
+                  <label>From date<input className="vendor-portal-field" aria-label="Filter messages from date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
+                  <label>To date<input className="vendor-portal-field" aria-label="Filter messages to date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
+                </div>
+                <div className="vendor-portal-message-thread" role="log" aria-live="polite">
+                  {filteredMessages.map((message) => (
+                    <article key={message.id} className={`vendor-portal-message ${message.senderRole === "vendor" ? "is-own" : "is-incoming"}`}>
+                      <div className="vendor-portal-message-meta">
+                        <strong>{message.senderRole === "vendor" ? "You" : message.senderName || "Restaurant Admin"}</strong>
+                        <span>{message.type === "notification" ? (message.broadcast ? "Announcement" : "Notification") : "Message"}</span>
+                      </div>
+                      <p>{message.body}</p>
+                      <small>{message.date || new Date(message.createdAt || 0).toLocaleDateString("en-IN")}</small>
+                    </article>
+                  ))}
+                  {!filteredMessages.length && <div className="vendor-portal-empty">No messages match these filters.</div>}
+                </div>
+                <form className="vendor-portal-message-compose" onSubmit={submitVendorMessage}>
+                  <label htmlFor="vendor-message-draft">Message the restaurant</label>
+                  <textarea id="vendor-message-draft" className="vendor-portal-field" maxLength={2000} rows={3}
+                    value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)}
+                    placeholder="Ask about a stock rate, approval, or payment…" required />
+                  <button type="submit" className="attendance-primary-button" disabled={messageSending || !messageDraft.trim()}>
+                    <span>{messageSending ? "Sending…" : "Send message"}</span><span>→</span>
+                  </button>
+                </form>
+              </section>}
             </>
           ) : (
             <div className="vendor-portal-unlinked">

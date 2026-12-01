@@ -120,6 +120,49 @@ describe("other collections", () => {
     await assertFails(getDoc(doc(vendorDb, "vendorPayments/vendor2-payment")));
     await assertFails(addDoc(collection(vendorDb, "vendorPayments"), { amount: 1, vendorId: "vendor1" }));
   });
+  test("vendor messages are private, role-scoped, and only allow read receipts", async () => {
+    const adminDb = as("a1");
+    const vendorDb = asVendor("vendor-user-1", "9876543210");
+    const adminMessage = await addDoc(collection(adminDb, "vendorMessages"), {
+      vendorId: "vendor1", senderRole: "admin", senderId: "a1", senderName: "Admin",
+      body: "Please confirm the new stock rate.", type: "notification", date: "2026-11-30",
+      createdAt: Date.now(), readByVendor: false, readByAdmin: true, broadcast: false,
+    });
+    const otherVendorMessage = await addDoc(collection(adminDb, "vendorMessages"), {
+      vendorId: "vendor2", senderRole: "admin", senderId: "a1", senderName: "Admin",
+      body: "Suresh announcement.", type: "notification", date: "2026-11-30",
+      createdAt: Date.now(), readByVendor: false, readByAdmin: true, broadcast: true,
+    });
+    await assertSucceeds(getDoc(doc(vendorDb, "vendorMessages", adminMessage.id)));
+    await assertFails(getDoc(doc(vendorDb, "vendorMessages", otherVendorMessage.id)));
+    await assertSucceeds(getDocs(query(collection(vendorDb, "vendorMessages"), where("vendorId", "==", "vendor1"))));
+    await assertFails(getDocs(query(collection(vendorDb, "vendorMessages"), where("vendorId", "==", "vendor2"))));
+    await assertFails(getDocs(collection(vendorDb, "vendorMessages")));
+    await assertFails(getDoc(doc(as("w1"), "vendorMessages", adminMessage.id)));
+    await assertSucceeds(updateDoc(doc(vendorDb, "vendorMessages", adminMessage.id), {
+      readByVendor: true, readByVendorAt: Date.now(),
+    }));
+    await assertFails(updateDoc(doc(vendorDb, "vendorMessages", adminMessage.id), { body: "Edited" }));
+    const vendorMessage = await addDoc(collection(vendorDb, "vendorMessages"), {
+      vendorId: "vendor1", senderRole: "vendor", senderId: "vendor-user-1", senderName: "Ramesh",
+      body: "Can you confirm the payment?", type: "message", date: "2026-11-30",
+      createdAt: Date.now(), readByVendor: true, readByAdmin: false, broadcast: false,
+    });
+    await assertSucceeds(getDoc(doc(adminDb, "vendorMessages", vendorMessage.id)));
+    await assertSucceeds(updateDoc(doc(adminDb, "vendorMessages", vendorMessage.id), {
+      readByAdmin: true, readByAdminAt: Date.now(),
+    }));
+    await assertFails(addDoc(collection(vendorDb, "vendorMessages"), {
+      vendorId: "vendor1", senderRole: "vendor", senderId: "vendor-user-1", senderName: "Ramesh",
+      body: "Unauthorized alert", type: "notification", date: "2026-11-30",
+      createdAt: Date.now(), readByVendor: true, readByAdmin: false, broadcast: false,
+    }));
+    await assertFails(addDoc(collection(vendorDb, "vendorMessages"), {
+      vendorId: "vendor2", senderRole: "vendor", senderId: "vendor-user-1", senderName: "Ramesh",
+      body: "Message to another vendor", type: "message", date: "2026-11-30",
+      createdAt: Date.now(), readByVendor: true, readByAdmin: false, broadcast: false,
+    }));
+  });
   test("authenticated staff can manage vendor accounts, ledger entries, requirements and payment requests", async () => {
     const waiterDb = as("w1");
     const vendor = await addDoc(collection(waiterDb, "vendors"), {

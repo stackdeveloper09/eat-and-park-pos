@@ -118,6 +118,152 @@
   color: #ffd09b;
 }
 
+.vendor-message-unread-badge,
+.vendor-message-nav-badge {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #d94f30;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.vendor-message-unread-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  border: 1px solid #111a29;
+}
+
+.vendor-message-nav-badge {
+  margin-left: 6px;
+}
+
+.vendor-message-admin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.vendor-message-thread-heading,
+.vendor-message-composer {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vendor-message-thread-heading > label {
+  display: grid;
+  gap: 6px;
+  color: #c4ccda;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.vendor-message-thread {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 180px;
+  max-height: min(52vh, 500px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #30394c;
+  border-radius: 14px;
+  background: #0c1421;
+}
+
+.vendor-message-bubble {
+  width: min(88%, 600px);
+  padding: 11px 12px;
+  border: 1px solid #30394c;
+  border-radius: 13px;
+  background: #151d2d;
+}
+
+.vendor-message-bubble.is-admin {
+  justify-self: end;
+  border-color: rgba(232, 135, 98, 0.42);
+  background: #30211f;
+}
+
+.vendor-message-bubble.is-vendor {
+  justify-self: start;
+}
+
+.vendor-message-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: #ffd09b;
+  font-size: 10px;
+}
+
+.vendor-message-bubble p {
+  margin: 7px 0;
+  color: #f5f7fb;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vendor-message-bubble small,
+.vendor-message-empty {
+  color: #9ba8ba;
+  font-size: 10px;
+}
+
+.vendor-message-bubble small {
+  display: block;
+  text-align: right;
+}
+
+.vendor-message-broadcast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #c4ccda;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.vendor-message-recipient {
+  color: #9ba8ba;
+  font-size: 11px;
+}
+
+.vendor-message-recipient strong {
+  color: #f5f7fb;
+}
+
+.vendor-message-broadcast input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+
+.vendor-message-composer textarea {
+  min-height: 86px;
+  padding: 12px;
+  resize: vertical;
+}
+
+.vendor-message-error {
+  padding: 10px 12px;
+  border: 1px solid #8e3b36;
+  border-radius: 11px;
+  background: #451a1a;
+  color: #ffb4a9;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 600px) {
   .attendance-vendor .vendor-card {
     padding: 14px;

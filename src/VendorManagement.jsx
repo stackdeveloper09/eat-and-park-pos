@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, query, runTransaction, setDoc,
-  updateDoc, where,
+  updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "./firebase";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
@@ -33,6 +33,7 @@ function Status({ value }) {
 
 export default function VendorManagement({ isMobile, waiterName, canManageVendorAccess = false }) {
   const noticeTimerRef = useRef(null);
+  const pendingMessageReadsRef = useRef(new Set());
   const [vendors, setVendors] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [requirements, setRequirements] = useState([]);
@@ -45,6 +46,12 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [vendorId, setVendorId] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sectionTab, setSectionTab] = useState("overview");
+  const [messages, setMessages] = useState([]);
+  const [messageVendorId, setMessageVendorId] = useState("");
+  const [messageDraft, setMessageDraft] = useState("");
+  const [messageType, setMessageType] = useState("message");
+  const [broadcastMessage, setBroadcastMessage] = useState(false);
+  const [messageSaving, setMessageSaving] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [requirementCategoryFilter, setRequirementCategoryFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
@@ -65,9 +72,10 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
 
   useEffect(() => {
     const initialSnapshots = new Set();
+    const expectedSnapshots = canManageVendorAccess ? 7 : 6;
     const markLoaded = (key) => {
       initialSnapshots.add(key);
-      if (initialSnapshots.size === 6) setLoading(false);
+      if (initialSnapshots.size === expectedSnapshots) setLoading(false);
     };
     const handleError = (error) => {
       console.error("Vendor management data load failed:", error);
@@ -101,8 +109,15 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         markLoaded("settings");
       }, handleError),
     ];
+    if (canManageVendorAccess) {
+      unsubscribers.push(onSnapshot(collection(db, "vendorMessages"), (snapshot) => {
+        setMessages(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))
+          .sort((left, right) => Number(left.createdAt || 0) - Number(right.createdAt || 0)));
+        markLoaded("messages");
+      }, handleError));
+    }
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
-  }, []);
+  }, [canManageVendorAccess]);
 
   const showNotice = (message, type = "success") => {
     window.clearTimeout(noticeTimerRef.current);
@@ -134,6 +149,8 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   };
   const categories = collectVendorCategories(vendors);
   const activeVendors = vendors.filter((vendor) => vendor.active !== false);
+  const unreadAdminMessageCount = messages.filter((message) =>
+    message.senderRole === "vendor" && message.readByAdmin !== true).length;
   const vendorRows = useMemo(() => vendors.map((vendor) => {
     const vendorExpenses = expenses.filter((entry) => entry.vendorId === vendor.id);
     const vendorRequirements = requirements.filter((entry) => entry.vendorId === vendor.id);
@@ -200,6 +217,82 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       && (!dateTo || stampDate(payment.date || payment.createdAt) <= dateTo))
     .sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))
       || Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  const activeMessageVendorId = activeVendors.some((vendor) => vendor.id === messageVendorId)
+    ? messageVendorId
+    : activeVendors[0]?.id || "";
+  const selectedMessageVendor = activeVendors.find((vendor) => vendor.id === activeMessageVendorId);
+  const messageThread = messages.filter((message) => message.vendorId === activeMessageVendorId);
+
+  useEffect(() => {
+    if (sectionTab !== "messages" || !activeMessageVendorId) return undefined;
+    const unread = messages.filter((message) => message.vendorId === activeMessageVendorId
+      && message.senderRole === "vendor" && message.readByAdmin !== true
+      && !pendingMessageReadsRef.current.has(message.id));
+    if (!unread.length) return undefined;
+    unread.forEach((message) => pendingMessageReadsRef.current.add(message.id));
+    const markAsRead = async () => {
+      try {
+        for (let index = 0; index < unread.length; index += 10) {
+          const batch = writeBatch(db);
+          unread.slice(index, index + 10).forEach((message) => {
+            batch.update(doc(db, "vendorMessages", message.id), {
+              readByAdmin: true,
+              readByAdminAt: nowMillis(),
+            });
+          });
+          await batch.commit();
+        }
+      } catch (error) {
+        showNotice(`Could not mark vendor messages as read: ${error.message}`, "error");
+        unread.forEach((message) => pendingMessageReadsRef.current.delete(message.id));
+      }
+    };
+    markAsRead();
+    return undefined;
+  }, [messages, activeMessageVendorId, sectionTab]);
+
+  const sendAdminMessage = async (event) => {
+    event.preventDefault();
+    const body = messageDraft.trim();
+    const targets = broadcastMessage ? activeVendors : [selectedMessageVendor].filter(Boolean);
+    if (!body || body.length > 2000 || !targets.length) {
+      showNotice(!body ? "Enter a message before sending." : "Select an active vendor to receive this message.", "error");
+      return;
+    }
+    setMessageSaving(true);
+    try {
+      for (let index = 0; index < targets.length; index += 10) {
+        const batch = writeBatch(db);
+        targets.slice(index, index + 10).forEach((target) => {
+          const messageRef = doc(collection(db, "vendorMessages"));
+          batch.set(messageRef, {
+            vendorId: target.id,
+            senderRole: "admin",
+            senderId: auth.currentUser?.uid || "",
+            senderName: waiterName || "Restaurant Admin",
+            body,
+            type: broadcastMessage ? "notification" : messageType,
+            date: todayKey(),
+            createdAt: nowMillis(),
+            readByVendor: false,
+            readByAdmin: true,
+            broadcast: broadcastMessage,
+          });
+        });
+        await batch.commit();
+      }
+      setMessageDraft("");
+      setBroadcastMessage(false);
+      setMessageType("message");
+      showNotice(broadcastMessage
+        ? `Announcement sent to ${targets.length} active vendor${targets.length === 1 ? "" : "s"}.`
+        : `${messageType === "notification" ? "Notification" : "Message"} sent to ${targets[0].name}.`);
+    } catch (error) {
+      showNotice(`Could not send vendor message: ${error.message}`, "error");
+    } finally {
+      setMessageSaving(false);
+    }
+  };
 
   const saveAccount = async (event) => {
     event.preventDefault();
@@ -517,7 +610,13 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     <div className="attendance-vendor">
       <header style={{ marginBottom: 18 }}>
         <div className="vendor-eyebrow">Supplier accounts · Shared Reports ledger</div>
-        <h1 style={{ margin: "8px 0", fontSize: isMobile ? 28 : 36, letterSpacing: "-0.04em" }}>Vendor management</h1>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <h1 style={{ margin: "8px 0", fontSize: isMobile ? 28 : 36, letterSpacing: "-0.04em" }}>Vendor management</h1>
+          {canManageVendorAccess && <button type="button" className={button} aria-label={`Vendor messages and notifications, ${unreadAdminMessageCount} unread`}
+            onClick={() => setSectionTab("messages")} style={{ position: "relative", flex: "0 0 auto" }}>
+            🔔{unreadAdminMessageCount > 0 && <span className="vendor-message-unread-badge">{unreadAdminMessageCount}</span>}
+          </button>}
+        </div>
         <p style={{ color: "#9ba8ba", fontSize: 13, lineHeight: 1.6, marginBottom: 0 }}>
           Live due = opening balance + legacy credit bills + approved stock − recorded payments. Vendor sign-in uses Firebase SMS verification.
         </p>
@@ -541,10 +640,63 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       {loadError && <div role="alert" className="vendor-card" style={{ color: "#ffb4a9", marginBottom: 14 }}>Could not load vendor ledger: {loadError}</div>}
       {loading && <div role="status" style={{ color: "#9ba8ba", padding: 18 }}>Loading vendor ledger…</div>}
       <nav aria-label="Vendor management sections" style={{ display: "flex", gap: 7, overflowX: "auto", margin: "14px 0", paddingBottom: 4 }}>
-        {[["overview", "Accounts"], ["requirements", "Stock requirements"], ["payments", "Payments"], ["ledger", "Passbook"]].map(([id, label]) => (
-          <button key={id} type="button" className={`${button} ${sectionTab === id ? "primary" : ""}`} aria-current={sectionTab === id ? "page" : undefined} onClick={() => setSectionTab(id)}>{label}</button>
+        {[["overview", "Accounts"], ["requirements", "Stock requirements"], ["payments", "Payments"], ["ledger", "Passbook"],
+          ...(canManageVendorAccess ? [["messages", "Messages & Notifications"]] : [])].map(([id, label]) => (
+          <button key={id} type="button" className={`${button} ${sectionTab === id ? "primary" : ""}`} aria-current={sectionTab === id ? "page" : undefined} onClick={() => setSectionTab(id)}>
+            {label}{id === "messages" && unreadAdminMessageCount > 0 && <span className="vendor-message-nav-badge">{unreadAdminMessageCount}</span>}
+          </button>
         ))}
       </nav>
+
+      {sectionTab === "messages" && canManageVendorAccess && <section className="vendor-card vendor-message-admin" aria-label="Vendor messages and notifications">
+        <h2 style={{ fontSize: 17, marginBottom: 6 }}>Vendor Messages / Notifications</h2>
+        <p style={{ color: "#9ba8ba", fontSize: 12, marginBottom: 14 }}>Reply to vendor queries, send one-to-one alerts, or broadcast an announcement to all active vendors.</p>
+        <div className="vendor-message-thread-heading">
+          <label>
+            Vendor conversation
+            <select className={field} value={activeMessageVendorId} onChange={(event) => setMessageVendorId(event.target.value)} disabled={!activeVendors.length}>
+              {activeVendors.map((vendor) => {
+                const unread = messages.filter((message) => message.vendorId === vendor.id
+                  && message.senderRole === "vendor" && message.readByAdmin !== true).length;
+                return <option key={vendor.id} value={vendor.id}>{vendor.name}{unread ? ` · ${unread} unread` : ""}</option>;
+              })}
+            </select>
+          </label>
+          <div className="vendor-message-thread" role="log" aria-live="polite">
+            {messageThread.map((message) => (
+              <article key={message.id} className={`vendor-message-bubble ${message.senderRole === "admin" ? "is-admin" : "is-vendor"}`}>
+                <div className="vendor-message-meta">
+                  <strong>{message.senderRole === "admin" ? "You" : message.senderName || "Vendor"}</strong>
+                  <span>{message.type === "notification" ? (message.broadcast ? "Broadcast" : "Notification") : "Message"}</span>
+                </div>
+                <p>{message.body}</p>
+                <small>{message.date || stampDate(message.createdAt)}</small>
+              </article>
+            ))}
+            {!messageThread.length && <div className="vendor-message-empty">No messages with this vendor yet.</div>}
+          </div>
+        </div>
+        <form className="vendor-message-composer" onSubmit={sendAdminMessage}>
+          <label className="vendor-message-broadcast">
+            <input type="checkbox" checked={broadcastMessage} onChange={(event) => setBroadcastMessage(event.target.checked)} />
+            Broadcast notification to all active vendors
+          </label>
+          {!broadcastMessage && <div className="vendor-message-recipient">
+            Replying to <strong>{selectedMessageVendor?.name || "Select a vendor above"}</strong>
+          </div>}
+          <div className="vendor-grid">
+            <select className={field} aria-label="Message type" value={broadcastMessage ? "notification" : messageType}
+              onChange={(event) => setMessageType(event.target.value)} disabled={broadcastMessage}>
+              <option value="message">Direct message / reply</option><option value="notification">One-to-one notification</option>
+            </select>
+          </div>
+          <textarea className={field} aria-label="Message or notification" maxLength={2000} rows={3} value={messageDraft}
+            onChange={(event) => setMessageDraft(event.target.value)} placeholder="Write a reply, alert, or announcement…" required />
+          <button type="submit" className={`${button} primary`} disabled={messageSaving || !messageDraft.trim() || !activeVendors.length}>
+            {messageSaving ? "Sending…" : broadcastMessage ? "Broadcast notification" : messageType === "notification" ? "Send notification" : "Send message"}
+          </button>
+        </form>
+      </section>}
 
       {sectionTab === "overview" && <>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
