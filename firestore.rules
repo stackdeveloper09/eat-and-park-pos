@@ -667,8 +667,16 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
     match /vendors/{id} {
-      allow read: if isStaff();
-      allow write: if isAdmin();
+      allow read: if signedIn();
+      allow create, update, delete: if isAdminOrOwner();
+    }
+    match /vendor_transactions/{id} {
+      allow read: if signedIn();
+      allow create: if isAdminOrOwner()
+        || (signedIn()
+          && request.resource.data.status == 'pending'
+          && request.resource.data.type == 'payment');
+      allow update, delete: if isAdminOrOwner();
     }
     match /vendorPayments/{id} { allow read, write: if isAdmin(); }
     match /dayClose/{id}       { allow read, write: if isAdmin(); }

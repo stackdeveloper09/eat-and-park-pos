@@ -5,6 +5,7 @@ import { db, auth, functions } from "./firebase";
 import { httpsCallable } from "firebase/functions";
 import StaffPayroll from "./Staff";
 import StaffPasswordChange from "./StaffPasswordChange";
+import { subscribeAllTransactions, subscribeVendors } from "./vendorService";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
@@ -6243,7 +6244,15 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
         <button onClick={() => setRTab("vendors")} style={{ padding: "8px 16px", borderRadius: 10, border: "1px solid " + (rTab === "vendors" ? G : C.line), background: rTab === "vendors" ? G : C.card, color: rTab === "vendors" ? "#fff" : C.gray, fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>🏪 Vendor Due{vendorDue > 0 ? " (" + inr(vendorDue) + ")" : ""}</button>
       </div>
 
-      {rTab === "vendors" && <VendorView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDuesChange={setVendorDue} />}
+      {rTab === "vendors" && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
+          <span style={{ fontSize: 11, fontWeight: 800, color: C.gray }}>FROM</span>
+          <input type="date" value={from} max={todayKey} onChange={(e) => { if (e.target.value) { setPreset("custom"); setFrom(e.target.value); } }} style={dateInput} />
+          <span style={{ fontSize: 11, fontWeight: 800, color: C.gray }}>TO</span>
+          <input type="date" value={to} max={todayKey} onChange={(e) => { if (e.target.value) { setPreset("custom"); setTo(e.target.value); } }} style={dateInput} />
+        </div>
+      )}
+      {rTab === "vendors" && <VendorView C={C} isMobile={isMobile} isOwner={isOwner} from={from} to={to} onDuesChange={setVendorDue} />}
 
       {rTab === "pnl" && (<>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
@@ -6384,39 +6393,6 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
 
 
 
-// ===========================================================================
-// VENDOR DUE TRACKING (patch 5)
-// collections: vendors/{id}, vendorPayments/{id}
-// Expense mode="credit" => due create, cash out NAHI, P&L expense HAAN
-// vendorPayments       => due kam, P&L expense NAHI, cash out HAAN
-// ===========================================================================
-
-const modeLabel = (m) => ({ cash: "Cash", upi: "UPI", bank: "Bank", credit: "Udhaar" }[m] || m);
-
-async function loadVendorDues() {
-  const [vSnap, eSnap, pSnap] = await Promise.all([
-    getDocs(collection(db, "vendors")),
-    getDocs(query(collection(db, "expenses"), where("mode", "==", "credit"))),
-    getDocs(collection(db, "vendorPayments")),
-  ]);
-  const map = {};
-  vSnap.docs.forEach((d) => {
-    const v = { id: d.id, ...d.data() };
-    map[v.id] = { ...v, purchases: 0, paid: 0, due: Number(v.openingDue) || 0 };
-  });
-  eSnap.docs.forEach((d) => {
-    const e = d.data();
-    if (e.vendorId && map[e.vendorId]) map[e.vendorId].purchases += Number(e.amount) || 0;
-  });
-  pSnap.docs.forEach((d) => {
-    const p = d.data();
-    if (p.vendorId && map[p.vendorId]) map[p.vendorId].paid += Number(p.amount) || 0;
-  });
-  return Object.values(map)
-    .map((v) => ({ ...v, due: (Number(v.openingDue) || 0) + v.purchases - v.paid }))
-    .sort((a, b) => b.due - a.due);
-}
-
 async function loadCustomCats() {
   try {
     const s = await getDoc(doc(db, "settings", "expenseCats"));
@@ -6431,88 +6407,95 @@ async function saveCustomCats(list) {
 // ---------------------------------------------------------------------------
 // VENDOR LEDGER / PAYMENT VIEW
 // ---------------------------------------------------------------------------
-function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
-  const toast = useToast(); const haptic = useHaptic();
+function VendorView({ C, isMobile, isOwner, from, to, onDuesChange }) {
   const G = goldOf(C); const GT = goldTextOf(C);
   const [vendors, setVendors] = useState([]);
-  const [payments, setPayments] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [newName, setNewName] = useState("");
-  const [newPhone, setNewPhone] = useState("");
-  const [newOpen, setNewOpen] = useState("");
-  const [payVendor, setPayVendor] = useState("");
-  const [payAmount, setPayAmount] = useState("");
-  const [payMode, setPayMode] = useState("cash");
-  const [payNote, setPayNote] = useState("");
-  const [payDate, setPayDate] = useState(invDateKey());
-  const [saving, setSaving] = useState(false);
+  const [transactions, setTransactions] = useState([]);
+  const [vendorsLoaded, setVendorsLoaded] = useState(false);
+  const [transactionsLoaded, setTransactionsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const dues = await loadVendorDues();
-      setVendors(dues.filter((x) => x.active !== false));
-      const ps = await getDocs(query(collection(db, "vendorPayments"), orderBy("createdAt", "desc"), limit(50)));
-      setPayments(ps.docs.map((d) => ({ id: d.id, ...d.data() })));
-      if (onDuesChange) onDuesChange(dues.reduce((s, v) => s + Math.max(0, v.due), 0));
-    } catch (e) { toast("Vendor load nahi hua: " + e.message, "error"); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    const unsubscribeVendors = subscribeVendors((data) => {
+      setVendors(data);
+      setVendorsLoaded(true);
+    }, (error) => {
+      console.error("Vendor report load failed:", error);
+      setLoadError("Vendor load nahi hua: " + getErrorMessage(error));
+      setVendorsLoaded(true);
+    });
+    const unsubscribeTransactions = subscribeAllTransactions((data) => {
+      setTransactions(data);
+      setTransactionsLoaded(true);
+    }, (error) => {
+      console.error("Vendor transaction report load failed:", error);
+      setLoadError("Vendor transactions load nahi hue: " + getErrorMessage(error));
+      setTransactionsLoaded(true);
+    });
+    return () => {
+      unsubscribeVendors();
+      unsubscribeTransactions();
+    };
+  }, [isOwner]);
 
-  const addVendor = async () => {
-    const n = newName.trim();
-    if (!n) { toast("Vendor ka naam likho", "warning"); return; }
-    if (saving) return;
-    setSaving(true);
-    try {
-      await addDoc(collection(db, "vendors"), {
-        name: n, phone: newPhone.trim(),
-        openingDue: Number(newOpen) || 0,
-        active: true, createdAt: Date.now(),
-      });
-      logAudit("vendor_added", { reason: n });
-      toast("Vendor add ho gaya", "success"); haptic(20);
-      setNewName(""); setNewPhone(""); setNewOpen("");
-      refresh();
-    } catch (e) { toast(e.message, "error"); } finally { setSaving(false); }
-  };
+  useEffect(() => {
+    if (onDuesChange) {
+      onDuesChange(vendors.reduce((sum, vendor) => sum + Math.max(0, Number(vendor.totalDue) || 0), 0));
+    }
+  }, [vendors, onDuesChange]);
 
-  const payNow = async () => {
-    const amt = Number(payAmount);
-    if (!payVendor) { toast("Vendor chuno", "warning"); return; }
-    if (!(amt > 0)) { toast("Sahi amount likho", "warning"); return; }
-    if (saving) return;
-    setSaving(true);
-    try {
-      await addDoc(collection(db, "vendorPayments"), {
-        vendorId: payVendor, amount: amt, mode: payMode,
-        note: payNote.trim(), date: payDate,
-        by: waiterName || "Staff", createdAt: Date.now(),
-      });
-      logAudit("vendor_paid", { total: amt, reason: "Vendor " + payVendor + " - " + payMode });
-      toast("Payment save ho gayi: " + inr(amt), "success"); haptic(25);
-      setPayAmount(""); setPayNote("");
-      refresh();
-    } catch (e) { toast(e.message, "error"); } finally { setSaving(false); }
-  };
-
-  const deleteVendor = async (v) => {
-    if (!isOwner) return;
-    if (!window.confirm(v.name + " ko delete karein? (payments/purchases history rahegi)")) return;
-    try {
-      if (Math.abs(Number(v.due) || 0) > 0) { toast("Pehle due clear karo (baaki " + inr(v.due) + ")", "warning"); return; }
-      await updateDoc(doc(db, "vendors", v.id), { active: false, deletedAt: Date.now() });
-      toast("Vendor delete ho gaya", "success");
-      refresh();
-    } catch (e) { toast(e.message, "error"); }
-  };
-
-  const field = { width: "100%", boxSizing: "border-box", padding: "11px 12px", border: "1.5px solid " + C.line, borderRadius: 10, fontSize: 15, background: C.card, color: C.ink, outline: "none", fontFamily: "inherit" };
-  const lbl = { fontSize: 11, fontWeight: 800, color: C.gray, marginBottom: 5, textTransform: "uppercase" };
+  const loading = !vendorsLoaded || !transactionsLoaded;
+  const rangeStart = from <= to ? from : to;
+  const rangeEnd = from <= to ? to : from;
+  const rows = useMemo(() => {
+    const startTime = new Date(`${rangeStart}T00:00:00`).getTime();
+    const endTime = new Date(`${rangeEnd}T23:59:59.999`).getTime();
+    const totalsByVendor = new Map();
+    transactions.forEach((transaction) => {
+      const time = transaction.date?.toMillis?.();
+      if (!Number.isFinite(time) || time < startTime || time > endTime) return;
+      const isApprovedVendorActivity = transaction.status === "approved"
+        && ["bill", "payment"].includes(transaction.type);
+      const isPendingPaymentRequest = transaction.status === "pending"
+        && transaction.type === "payment";
+      if (!isApprovedVendorActivity && !isPendingPaymentRequest) return;
+      const totals = totalsByVendor.get(transaction.vendorId) || {
+        bills: 0,
+        paid: 0,
+        pendingRequests: 0,
+        activity: false,
+      };
+      totals.activity = true;
+      if (isPendingPaymentRequest) totals.pendingRequests += 1;
+      else if (transaction.type === "bill") totals.bills += Number(transaction.amount) || 0;
+      else totals.paid += Number(transaction.amount) || 0;
+      totalsByVendor.set(transaction.vendorId, totals);
+    });
+    return vendors.map((vendor) => {
+      const totals = totalsByVendor.get(vendor.id);
+      return {
+        ...vendor,
+        bills: totals?.bills || 0,
+        paid: totals?.paid || 0,
+        pendingRequests: totals?.pendingRequests || 0,
+        activity: Boolean(totals?.activity),
+        currentDue: Number(vendor.totalDue) || 0,
+      };
+    }).filter((vendor) => vendor.activity || vendor.currentDue !== 0);
+  }, [vendors, transactions, rangeStart, rangeEnd]);
+  const totals = rows.reduce((result, vendor) => ({
+    bills: result.bills + vendor.bills,
+    paid: result.paid + vendor.paid,
+    currentDue: result.currentDue + vendor.currentDue,
+    pendingRequests: result.pendingRequests + vendor.pendingRequests,
+  }), { bills: 0, paid: 0, currentDue: 0, pendingRequests: 0 });
+  const totalDue = vendors.reduce((sum, vendor) => sum + Math.max(0, Number(vendor.totalDue) || 0), 0);
+  const dueVendorCount = vendors.filter((vendor) => Number(vendor.totalDue) > 0).length;
   const box = { background: C.card, border: "1px solid " + C.line, borderRadius: 14, padding: isMobile ? 14 : 18, marginBottom: 16 };
-
-  const totalDue = vendors.reduce((s, v) => s + Math.max(0, v.due), 0);
+  const headerCell = { padding: "10px 8px", color: C.gray, fontSize: 10, fontWeight: 800, textAlign: "left", textTransform: "uppercase", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" };
+  const cell = { padding: "10px 8px", color: C.ink, fontSize: 12, borderBottom: `1px solid ${C.line}` };
+  const amountCell = { ...cell, textAlign: "right", whiteSpace: "nowrap" };
 
   if (!isOwner) {
     return (
@@ -6535,85 +6518,52 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
           <div style={{ fontSize: 11, fontWeight: 800, color: C.gray, textTransform: "uppercase" }}>Kul Vendor Due</div>
           <div style={{ fontSize: 22, fontWeight: 900, color: C.amber || GT, fontFamily: "monospace", marginTop: 4 }}>{inr(totalDue)}</div>
         </div>
-        <div style={{ fontSize: 11, color: C.gray, fontWeight: 700, textAlign: "right" }}>{vendors.filter((v) => v.due > 0).length} vendor<br/>due wale</div>
+        <div style={{ fontSize: 11, color: C.gray, fontWeight: 700, textAlign: "right" }}>{dueVendorCount} vendor<br/>due wale</div>
       </div>
-
-      <div style={box}>
-        <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 12 }}>➕ Naya Vendor</div>
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "2fr 1fr 1fr", gap: 8, marginBottom: 10 }}>
-          <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Vendor name" style={field} />
-          <input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="Phone" style={field} />
-          <input value={newOpen} onChange={(e) => setNewOpen(e.target.value)} type="number" placeholder="Purana due" style={field} />
-        </div>
-        <button onClick={addVendor} disabled={saving} style={{ width: "100%", padding: 12, border: "none", borderRadius: 10, background: G, color: "#fff", fontWeight: 800, fontSize: 13, cursor: saving ? "not-allowed" : "pointer", fontFamily: "inherit" }}>{saving ? "Saving..." : "Vendor Add Karo"}</button>
-      </div>
-
-      {vendors.length > 0 && (
-        <div style={box}>
-          <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 12 }}>💵 Vendor ko Paisa Do (Payment)</div>
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 8, marginBottom: 10 }}>
-            <select value={payVendor} onChange={(e) => setPayVendor(e.target.value)} style={field}>
-              <option value="">-- Vendor chuno --</option>
-              {vendors.map((v) => <option key={v.id} value={v.id}>{v.name} (due {inr(Math.max(0, v.due))})</option>)}
-            </select>
-            <input type="number" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="Amount Rs" style={field} />
-          </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-            {[["cash", "Cash"], ["upi", "UPI"], ["bank", "Bank"]].map(([id, l]) => (
-              <button key={id} onClick={() => setPayMode(id)} style={{ padding: "7px 13px", borderRadius: 20, border: "1px solid " + (payMode === id ? G : C.line), background: payMode === id ? G : C.card, color: payMode === id ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>
-            ))}
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "2fr 1fr", gap: 8, marginBottom: 10 }}>
-            <input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Note (optional)" style={field} />
-            <input type="date" value={payDate} max={invDateKey()} onChange={(e) => e.target.value && setPayDate(e.target.value)} style={field} />
-          </div>
-          <button onClick={payNow} disabled={saving} style={{ width: "100%", padding: 14, border: "none", borderRadius: 10, background: "linear-gradient(135deg, " + G + " 0%, " + (C.goldDark || G) + " 100%)", color: "#fff", fontWeight: 900, fontSize: 15, cursor: saving ? "not-allowed" : "pointer", fontFamily: "inherit" }}>{saving ? "Saving..." : "Payment Save Karo"}</button>
-          <div style={{ fontSize: 11, color: C.gray, marginTop: 8, textAlign: "center", fontWeight: 700 }}>⚠️ Ye P&L expense nahi hai - sirf due kam karega</div>
-        </div>
-      )}
 
       {loading && <div style={{ textAlign: "center", padding: 20 }}><Spinner color={G} /></div>}
 
-      {!loading && vendors.length === 0 && (
-        <div style={{ textAlign: "center", padding: 40, color: C.gray, fontSize: 13, fontWeight: 700 }}>Abhi koi vendor nahi - upar se add karo</div>
+      {loadError && <div role="alert" style={{ ...box, color: C.red }}>{loadError}</div>}
+
+      {!loading && !loadError && rows.length === 0 && (
+        <div style={{ ...box, textAlign: "center", color: C.gray, fontSize: 13, fontWeight: 700 }}>Is date range mein vendor activity nahi hai.</div>
       )}
 
-      {!loading && vendors.map((v) => (
-        <div key={v.id} style={{ background: C.card, border: "1px solid " + C.line, borderRadius: 12, padding: 14, marginBottom: 8 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 800, fontSize: 14, color: C.ink }}>
-                {v.name}
-                {v.phone && <span style={{ color: C.gray, fontWeight: 600, fontSize: 12 }}> · {v.phone}</span>}
-              </div>
-              <div style={{ fontSize: 11, color: C.gray, marginTop: 2 }}>
-                Opening {inr(v.openingDue || 0)} · Purchase {inr(v.purchases)} · Paid {inr(v.paid)}
-              </div>
-            </div>
-            <div style={{ textAlign: "right", flexShrink: 0 }}>
-              <div style={{ fontSize: 10, color: C.gray, fontWeight: 700 }}>DUE</div>
-              <div style={{ fontSize: 17, fontWeight: 900, color: v.due > 0 ? C.red : C.green, fontFamily: "monospace" }}>{inr(Math.max(0, v.due))}</div>
-            </div>
-            {isOwner && <button onClick={() => deleteVendor(v)} style={{ border: "none", background: "transparent", color: C.gray, fontSize: 16, cursor: "pointer", padding: 4 }} title="Delete">x</button>}
-          </div>
-        </div>
-      ))}
-
-      {payments.length > 0 && (
-        <div style={box}>
-          <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 10 }}>🕐 Recent Payments</div>
-          {payments.slice(0, 20).map((p) => {
-            const v = vendors.find((x) => x.id === p.vendorId);
-            return (
-              <div key={p.id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "1px dashed " + C.line, fontSize: 12 }}>
-                <div>
-                  <div style={{ fontWeight: 700, color: C.ink }}>{v ? v.name : p.vendorId}</div>
-                  <div style={{ color: C.gray, fontSize: 11 }}>{p.date} · {modeLabel(p.mode)}{p.note ? " · " + p.note : ""}</div>
-                </div>
-                <div style={{ fontWeight: 900, color: C.green, fontFamily: "monospace" }}>{inr(p.amount)}</div>
-              </div>
-            );
-          })}
+      {!loading && !loadError && rows.length > 0 && (
+        <div style={{ ...box, overflowX: "auto" }}>
+          <table style={{ width: "100%", minWidth: 720, borderCollapse: "collapse" }}>
+            <thead>
+              <tr>
+                <th style={headerCell}>Vendor</th>
+                <th style={headerCell}>Phone</th>
+                <th style={{ ...headerCell, textAlign: "right" }}>Bills in range</th>
+                <th style={{ ...headerCell, textAlign: "right" }}>Paid in range</th>
+                <th style={{ ...headerCell, textAlign: "right" }}>Total Due (current)</th>
+                <th style={{ ...headerCell, textAlign: "right" }}>Pending requests</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((vendor) => (
+                <tr key={vendor.id}>
+                  <td style={cell}>{vendor.name || "—"}</td>
+                  <td style={{ ...cell, color: C.gray }}>{vendor.phone || "—"}</td>
+                  <td style={amountCell}>{inr(vendor.bills)}</td>
+                  <td style={amountCell}>{inr(vendor.paid)}</td>
+                  <td style={{ ...amountCell, color: vendor.currentDue > 0 ? C.red : C.green, fontWeight: 800 }}>{inr(vendor.currentDue)}</td>
+                  <td style={amountCell}>{vendor.pendingRequests}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th colSpan={2} style={{ ...cell, textAlign: "left", fontWeight: 900 }}>Totals</th>
+                <th style={{ ...amountCell, fontWeight: 900 }}>{inr(totals.bills)}</th>
+                <th style={{ ...amountCell, fontWeight: 900 }}>{inr(totals.paid)}</th>
+                <th style={{ ...amountCell, fontWeight: 900 }}>{inr(totals.currentDue)}</th>
+                <th style={{ ...amountCell, fontWeight: 900 }}>{totals.pendingRequests}</th>
+              </tr>
+            </tfoot>
+          </table>
         </div>
       )}
     </div>

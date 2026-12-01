@@ -41,6 +41,7 @@ import {
 } from "./lib/staffShifts";
 import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServerTime";
 import { ROLES } from "./lib/roles";
+import VendorManagement from "./VendorManagement";
 
 const ATTENDANCE_STATUSES = ["Present", "Half Day", "Late", "Absent", "Paid Leave"];
 const NOTIFICATION_RECIPIENT_ROLES = ["chef", "cashier", "waiter", "delivery", "staff"];
@@ -52,6 +53,7 @@ const TABS = [
   { id: "leaves", label: "Leave Requests" },
   { id: "notifications", label: "Notifications" },
   { id: "payroll", label: "Payroll & Attendance" },
+  { id: "vendors", label: "Vendors" },
 ];
 
 const currentMonthKey = () => indiaMonthKey();
@@ -2634,6 +2636,10 @@ export default function Staff({ C, isMobile }) {
                 </div>}
           </section>
         </section>
+      )}
+
+      {activeTab === "vendors" && (
+        <VendorManagement isAdmin={canEditShifts} userName={currentAdminMember?.name || "Admin"} />
       )}
 
       {activeTab === "payroll" && (
