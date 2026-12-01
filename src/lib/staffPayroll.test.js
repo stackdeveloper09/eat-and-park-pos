@@ -6,6 +6,7 @@ import {
   calculateStaffSalary,
   dateRangeInclusive,
   daysInMonth,
+  getAdvancePayrollMonth,
   haversineDistanceMeters,
   normalizeAttendanceRadiusMeters,
   isValidDateKey,
@@ -36,6 +37,16 @@ describe("staff geofence", () => {
 });
 
 describe("staff salary", () => {
+  test.each([
+    ["2026-11-30", "2026-11"],
+    ["2026-12-01", "2026-11"],
+    ["2026-12-12", "2026-11"],
+    ["2026-12-13", "2026-12"],
+    ["2027-01-01", "2026-12"],
+  ])("assigns advance date %s to payroll month %s", (date, payrollMonth) => {
+    expect(getAdvancePayrollMonth({ date, month: date.slice(0, 7) })).toBe(payrollMonth);
+  });
+
   test.each([
     [6, 0], [7, 1], [13, 1], [14, 2],
     [20, 2], [21, 3], [27, 3], [28, 4],

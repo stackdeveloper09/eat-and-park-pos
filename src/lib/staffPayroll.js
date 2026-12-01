@@ -49,6 +49,31 @@ export function isValidDateKey(dateKey) {
     && `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}` === dateKey;
 }
 
+export function getAdvancePayrollMonth(advance) {
+  const dateKey = advance?.date;
+  if (isValidDateKey(dateKey)) {
+    const [year, month, day] = dateKey.split("-").map(Number);
+    const payrollMonth = new Date(Date.UTC(year, month - (day <= 12 ? 2 : 1), 1));
+    return `${payrollMonth.getUTCFullYear()}-${String(payrollMonth.getUTCMonth() + 1).padStart(2, "0")}`;
+  }
+
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(advance?.month || "")) return advance.month;
+
+  const createdAt = advance?.createdAt;
+  const createdDate = createdAt && typeof createdAt.toDate === "function"
+    ? createdAt.toDate()
+    : createdAt
+      ? new Date(createdAt)
+      : null;
+  if (!createdDate || Number.isNaN(createdDate.getTime())) return "";
+  const payrollMonth = new Date(Date.UTC(
+    createdDate.getUTCFullYear(),
+    createdDate.getUTCMonth() - (createdDate.getUTCDate() <= 12 ? 1 : 0),
+    1,
+  ));
+  return `${payrollMonth.getUTCFullYear()}-${String(payrollMonth.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
 export function dateRangeInclusive(fromDate, toDate) {
   if (!isValidDateKey(fromDate) || !isValidDateKey(toDate) || fromDate > toDate) {
     throw new RangeError("A valid date range is required.");

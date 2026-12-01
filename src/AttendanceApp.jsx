@@ -19,6 +19,7 @@ import {
   calculateStaffSalary,
   dateRangeInclusive,
   daysInMonth,
+  getAdvancePayrollMonth,
   haversineDistanceMeters,
   isValidDateKey,
   normalizeAttendanceRadiusMeters,
@@ -366,7 +367,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     paidLeaveDays: selectedPaidLeaveDays,
     totalApprovedAdvance: advanceHistory
       .filter((advance) => String(advance.status || "").toLowerCase() === "approved"
-        && (advance.month === selectedMonth || String(advance.date || "").startsWith(`${selectedMonth}-`)))
+        && getAdvancePayrollMonth(advance) === selectedMonth)
       .reduce((total, advance) => total + Math.max(0, Number(advance.amount || 0)), 0),
     daysInPayPeriod: daysInMonth(selectedMonth),
   });
@@ -379,7 +380,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const salaryHistoryMonths = [...new Set([
     ...salaryPayments.map((payment) => payment.month),
     ...attendanceHistory.map((record) => record.date?.slice(0, 7)),
-    ...advanceHistory.map((advance) => advance.month || String(advance.date || "").slice(0, 7)),
+    ...advanceHistory.map(getAdvancePayrollMonth),
     ...salaryCarryForwards.map((entry) => entry.month),
     ...leaveRequests.flatMap((leave) => [leave.fromDate?.slice(0, 7), leave.toDate?.slice(0, 7)]),
   ].filter((month) => month && month <= today.slice(0, 7)))]

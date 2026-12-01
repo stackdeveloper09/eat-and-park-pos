@@ -24,6 +24,7 @@ import {
   calculateStaffSalary,
   dateRangeInclusive,
   daysInMonth,
+  getAdvancePayrollMonth,
   isValidDateKey,
   normalizeAttendanceRadiusMeters,
   RESTAURANT_LOCATION,
@@ -722,7 +723,7 @@ export default function Staff({ C, isMobile }) {
       const amount = Number(advance.amount);
       if (!staffId
         || String(advance.status || "").toLowerCase() !== "approved"
-        || getRecordMonth(advance) !== month
+        || getAdvancePayrollMonth(advance) !== month
         || !Number.isFinite(amount)
         || amount < 0) return;
       totals.set(staffId, (totals.get(staffId) || 0) + amount);
@@ -736,7 +737,7 @@ export default function Staff({ C, isMobile }) {
       const staffId = getStaffId(advance);
       if (!staffId
         || String(advance.status || "").toLowerCase() !== "approved"
-        || getRecordMonth(advance) !== month) return;
+        || getAdvancePayrollMonth(advance) !== month) return;
       const list = advancesByStaff.get(staffId) || [];
       list.push(advance);
       advancesByStaff.set(staffId, list);
@@ -1154,7 +1155,7 @@ export default function Staff({ C, isMobile }) {
   const handleCancelAdvance = async (advance) => {
     if (!window.confirm("Is advance ko cancel karein? Record history mein rahega.")) return;
     const staffId = getStaffId(advance);
-    const advanceMonth = getRecordMonth(advance);
+    const advanceMonth = getAdvancePayrollMonth(advance);
     const salaryAlreadyPaid = salaryPayments.some((payment) => (
       payment.staffId === staffId
       && payment.month === advanceMonth
