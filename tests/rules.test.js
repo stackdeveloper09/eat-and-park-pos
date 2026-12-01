@@ -435,6 +435,7 @@ describe("other collections", () => {
   });
   test("staff can create only today's canonical self attendance", async () => {
     const today = todayIndiaKey();
+    await setServerClock("w1");
     const attendanceRef = doc(as("w1"), `attendance/w1_${today}`);
     await assertSucceeds(setDoc(attendanceRef, {
       staffId: "w1", date: today, status: "present", source: "gps", markedBy: "staff",
