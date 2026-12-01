@@ -529,7 +529,7 @@ exports.recordStaffAttendance = functions.https.onCall(async (data, context) => 
     await admin.firestore().runTransaction(async (transaction) => {
       const attendanceSnapshot = await transaction.get(attendanceRef);
       if (action === "login") {
-        if (attendanceSnapshot.exists()) {
+        if (attendanceSnapshot.exists) {
           transaction.update(attendanceRef, { lastSeen: now });
           return;
         }
@@ -546,7 +546,7 @@ exports.recordStaffAttendance = functions.https.onCall(async (data, context) => 
         return;
       }
 
-      if (attendanceSnapshot.exists()) {
+      if (attendanceSnapshot.exists) {
         transaction.update(attendanceRef, { lastLogoutAt: now });
       } else {
         transaction.set(attendanceRef, {
