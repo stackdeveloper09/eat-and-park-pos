@@ -6,6 +6,10 @@ import { doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, deleteField, collect
 let env;
 const as = (uid) => env.authenticatedContext(uid).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
+const setServerClock = (uid) => assertSucceeds(setDoc(
+  doc(as(uid), `attendanceServerTime/${uid}`),
+  { serverTime: serverTimestamp() },
+));
 const todayIndiaKey = () => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
@@ -41,6 +45,7 @@ beforeAll(async () => {
     await setDoc(doc(db, "settings/menu"), { items: [] });
     await setDoc(doc(db, "orders/paid1"), { paid: true, status: "served", finalTotal: 100, createdBy: "c1" });
     await setDoc(doc(db, "orders/open1"), { paid: false, status: "new", finalTotal: 100, createdBy: "c1" });
+    await setDoc(doc(db, "orders/customerOwn"), { paid: false, status: "new", finalTotal: 100, createdBy: "customer1" });
     await setDoc(doc(db, "expenses/e1"), { amount: 10, date: "2026-10-30" });
     await setDoc(doc(db, "inventory/items"), { list: [] });
   });
@@ -55,6 +60,22 @@ describe("settings", () => {
 });
 
 describe("orders", () => {
+  test("customer direct order create is denied", () => assertFails(setDoc(doc(as("customer1"), "orders/oabc123"), {
+    createdBy: "customer1", status: "new", paid: false, orderType: "dine_in",
+    table: 1, items: [{ itemId: "m1", qty: 1 }], finalTotal: 1,
+  })));
+  test("staff can create an order", () => assertSucceeds(setDoc(doc(as("a1"), "orders/oabc124"), {
+    createdBy: "a1", status: "new", paid: false, orderType: "dine_in",
+    table: 1, items: [], finalTotal: 0,
+  })));
+  test("waiter can create an order in Waiter Mode", () => assertSucceeds(setDoc(doc(as("w1"), "orders/oabc125"), {
+    createdBy: "w1", status: "new", paid: false, orderType: "dine_in",
+    table: 1, items: [{ itemId: "m1", qty: 1 }], finalTotal: 10,
+  })));
+  test("customer can read their own order but not another customer's", async () => {
+    await assertSucceeds(getDoc(doc(as("customer1"), "orders/customerOwn")));
+    await assertFails(getDoc(doc(as("customer1"), "orders/open1")));
+  });
   test("waiter cannot change total on paid order", () => assertFails(updateDoc(doc(as("w1"), "orders/paid1"), { finalTotal: 1 })));
   test("waiter can change status on paid order", () => assertSucceeds(updateDoc(doc(as("w1"), "orders/paid1"), { status: "served" })));
   test("owner can undo paid", () => assertSucceeds(updateDoc(doc(as("o1"), "orders/paid1"), { paid: false })));
@@ -429,6 +450,8 @@ describe("other collections", () => {
   });
   test("GPS outside is rejected while unverifiable attendance is pending approval", async () => {
     const today = todayIndiaKey();
+    await setServerClock("w2");
+    await setServerClock("w3");
     await assertFails(setDoc(doc(as("c1"), `attendance/c1_${today}`), {
       staffId: "c1", date: today, status: "present", source: "gps", markedBy: "staff",
       distanceMeters: 201, accuracyMeters: 100, checkInAt: Date.now(), verified: true,
@@ -449,6 +472,7 @@ describe("other collections", () => {
     await assertSucceeds(setDoc(clockRef, { serverTime: serverTimestamp() }));
     await assertFails(updateDoc(clockRef, { serverTime: Date.now() }));
     await assertSucceeds(updateDoc(doc(as("a1"), "staff/wskip"), { skipGeofence: true }));
+    await setServerClock("wskip");
     await assertSucceeds(setDoc(doc(as("wskip"), `attendance/wskip_${today}`), {
       staffId: "wskip", date: today, status: "present", source: "manual", markedBy: "staff",
       checkInAt: Date.now(), verified: true,
@@ -457,6 +481,8 @@ describe("other collections", () => {
   });
   test("staff can replace admin-set absent but not present or leave", async () => {
     const today = todayIndiaKey();
+    await setServerClock("w2");
+    await setServerClock("w3");
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
       await setDoc(doc(db, `attendance/w2_${today}`), {
