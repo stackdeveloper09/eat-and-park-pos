@@ -100,6 +100,41 @@ describe("other collections", () => {
     await assertFails(getDoc(doc(vendorDb, "vendorPayments/vendor2-payment")));
     await assertFails(addDoc(collection(vendorDb, "vendorPayments"), { amount: 1, vendorId: "vendor1" }));
   });
+  test("vendors can answer their own stock requirements and request advances; admins can approve partial payments", async () => {
+    const requirement = await addDoc(collection(as("a1"), "vendorRequirements"), {
+      vendorId: "vendor1",
+      items: [{ name: "Rice", quantity: 2, unitPrice: 50, total: 100 }],
+      amount: 100, note: "", status: "Pending Vendor Approval",
+      date: "2026-11-30", createdAt: Date.now(), createdBy: "a1",
+    });
+    const vendorDb = asVendor("vendor-user-1", "9876543210");
+    await assertSucceeds(getDoc(doc(vendorDb, "vendorRequirements", requirement.id)));
+    await assertSucceeds(updateDoc(doc(vendorDb, "vendorRequirements", requirement.id), {
+      status: "Approved", vendorRemark: "Confirmed", respondedAt: Date.now(),
+    }));
+    await assertFails(addDoc(collection(vendorDb, "vendorPaymentRequests"), {
+      vendorId: "vendor2", amount: 300, note: "", mode: "cash",
+      date: "2026-11-30", status: "Pending", createdAt: Date.now(),
+    }));
+    const paymentRequest = await addDoc(collection(vendorDb, "vendorPaymentRequests"), {
+      vendorId: "vendor1", amount: 300, note: "Advance", mode: "upi",
+      date: "2026-11-30", status: "Pending", createdAt: Date.now(),
+    });
+    const payment = await addDoc(collection(as("a1"), "vendorPayments"), {
+      vendorId: "vendor1", amount: 125, mode: "upi", note: "Advance",
+      date: "2026-11-30", paymentRequestId: paymentRequest.id, by: "Admin", createdAt: Date.now(),
+    });
+    await assertSucceeds(updateDoc(doc(as("a1"), "vendorPaymentRequests", paymentRequest.id), {
+      status: "Approved", approvedAmount: 125, decidedAt: Date.now(), decidedBy: "a1", paymentId: payment.id,
+    }));
+    await assertSucceeds(getDoc(doc(vendorDb, "vendorPayments", payment.id)));
+    await assertFails(updateDoc(doc(vendorDb, "vendorPaymentRequests", paymentRequest.id), { status: "Rejected" }));
+    await assertSucceeds(updateDoc(doc(as("a1"), "vendorPaymentRequests", paymentRequest.id), { approvedAmount: 100 }));
+    await assertSucceeds(updateDoc(doc(as("a1"), "vendorPaymentRequests", paymentRequest.id), {
+      status: "Pending", approvedAmount: deleteField(), decidedAt: deleteField(),
+      decidedBy: deleteField(), paymentId: deleteField(),
+    }));
+  });
   test("waiter cannot read dayClose", () => assertFails(getDoc(doc(as("w1"), "dayClose/2026-10-30"))));
   test("owner can write dayClose", () => assertSucceeds(setDoc(doc(as("o1"), "dayClose/2026-10-30"), { revenue: 1 })));
   test("admin can list staff profiles for payroll", () => assertSucceeds(getDocs(collection(as("a1"), "staff"))));

@@ -1,0 +1,125 @@
+.attendance-vendor {
+  width: min(100%, 1080px);
+  margin: 0 auto;
+  color: #f5f7fb;
+}
+
+.attendance-vendor h1,
+.attendance-vendor h2,
+.attendance-vendor h3,
+.attendance-vendor p {
+  margin-top: 0;
+}
+
+.attendance-vendor .vendor-eyebrow {
+  color: #e88762;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.attendance-vendor .vendor-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  background: rgba(21, 27, 43, 0.94);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.2);
+}
+
+.attendance-vendor .vendor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.attendance-vendor .vendor-field {
+  width: 100%;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid #30394c;
+  border-radius: 11px;
+  outline: 0;
+  background: #101827;
+  color: #f5f7fb;
+  font: inherit;
+  font-size: 13px;
+}
+
+.attendance-vendor textarea.vendor-field {
+  min-height: 84px;
+  padding: 12px;
+  resize: vertical;
+}
+
+.attendance-vendor .vendor-field:focus {
+  border-color: #e88762;
+  box-shadow: 0 0 0 3px rgba(226, 89, 56, 0.16);
+}
+
+.attendance-vendor .vendor-button {
+  min-height: 42px;
+  padding: 0 13px;
+  border: 1px solid #30394c;
+  border-radius: 11px;
+  background: #182235;
+  color: #c4ccda;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.attendance-vendor .vendor-button.primary {
+  border: 0;
+  background: linear-gradient(145deg, #f47b48, #d94f30);
+  color: white;
+}
+
+.attendance-vendor .vendor-button.danger {
+  color: #ffb4a9;
+  border-color: #8e3b36;
+}
+
+.attendance-vendor .vendor-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.attendance-vendor .vendor-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid #354057;
+  border-radius: 999px;
+  color: #c4ccda;
+  font-size: 10px;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+.attendance-vendor .vendor-status[data-status="approved"],
+.attendance-vendor .vendor-status[data-status="paid"] {
+  border-color: rgba(128, 214, 173, 0.35);
+  color: #80d6ad;
+}
+
+.attendance-vendor .vendor-status[data-status="rejected"] {
+  border-color: rgba(255, 180, 169, 0.35);
+  color: #ffb4a9;
+}
+
+.attendance-vendor .vendor-status[data-status="pending"],
+.attendance-vendor .vendor-status[data-status="pending vendor approval"] {
+  border-color: rgba(255, 208, 155, 0.35);
+  color: #ffd09b;
+}
+
+@media (max-width: 600px) {
+  .attendance-vendor .vendor-card {
+    padding: 14px;
+  }
+}
