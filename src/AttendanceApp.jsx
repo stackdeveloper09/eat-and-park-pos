@@ -19,6 +19,8 @@ import {
   calculateStaffSalary,
   dateRangeInclusive,
   daysInMonth,
+  getAdvancePayrollMonth,
+  getSalaryAdvanceBreakdown,
   haversineDistanceMeters,
   isValidDateKey,
   normalizeAttendanceRadiusMeters,
@@ -360,14 +362,20 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   ), 0);
   const selectedPaidLeaveDays = selectedMonthRecords.filter((record) => record.status === "Paid Leave").length;
   const salaryMonthlyAmount = Number(staff?.monthlySalary ?? payroll?.monthlySalary ?? 0);
+  const salaryAdvanceBreakdown = getSalaryAdvanceBreakdown(advanceHistory, selectedMonth);
+  const [salaryYear, salaryMonthNumber] = selectedMonth.split("-").map(Number);
+  const salaryPayoutDate = new Date(Date.UTC(salaryYear, salaryMonthNumber, 12));
+  const salaryPayoutDateLabel = salaryPayoutDate.toLocaleDateString(language === "hi" ? "hi-IN" : "en-IN", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
   const salaryCalculation = calculateStaffSalary({
     monthlySalary: salaryMonthlyAmount,
     presentDays: selectedPresentDays,
     paidLeaveDays: selectedPaidLeaveDays,
-    totalApprovedAdvance: advanceHistory
-      .filter((advance) => String(advance.status || "").toLowerCase() === "approved"
-        && (advance.month === selectedMonth || String(advance.date || "").startsWith(`${selectedMonth}-`)))
-      .reduce((total, advance) => total + Math.max(0, Number(advance.amount || 0)), 0),
+    totalApprovedAdvance: salaryAdvanceBreakdown.currentMonth + salaryAdvanceBreakdown.nextMonthFirstTwelveDays,
     daysInPayPeriod: daysInMonth(selectedMonth),
   });
   const salaryCarryIn = salaryCarryForwards
@@ -379,7 +387,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const salaryHistoryMonths = [...new Set([
     ...salaryPayments.map((payment) => payment.month),
     ...attendanceHistory.map((record) => record.date?.slice(0, 7)),
-    ...advanceHistory.map((advance) => advance.month || String(advance.date || "").slice(0, 7)),
+    ...advanceHistory.map(getAdvancePayrollMonth),
     ...salaryCarryForwards.map((entry) => entry.month),
     ...leaveRequests.flatMap((leave) => [leave.fromDate?.slice(0, 7), leave.toDate?.slice(0, 7)]),
   ].filter((month) => month && month <= today.slice(0, 7)))]
@@ -863,6 +871,9 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     addRow("Paid leave days", selectedPaidLeaveDays);
     addRow("Gross salary", money(salaryCalculation.grossSalary));
     addRow("Advance (approved)", `- ${money(salaryCalculation.totalApprovedAdvance)}`);
+    addRow("Current-month advances", money(salaryAdvanceBreakdown.currentMonth));
+    addRow("Next-month advances (1st–12th)", money(salaryAdvanceBreakdown.nextMonthFirstTwelveDays));
+    addRow("Payout date", salaryPayoutDateLabel);
     addRow("Carry forward", money(salaryCarryIn));
     addRow("Net payable", money(salaryPayable), true);
     addRow("Paid", money(salaryPaid));
@@ -2049,6 +2060,19 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12 }}>
               <span className={`attendance-salary-badge status-${salaryStatus.toLowerCase()}`}>{t(`salaryStatus${salaryStatus}`)}</span>
               <span style={{ color: "#9ba8ba", fontSize: 12 }}>{selectedMonth}</span>
+            </div>
+          )}
+          {restaurantSettings.showStaffSalary !== false && (
+            <div style={{ display: "grid", gap: 5, marginTop: 10, color: "#9ba8ba", fontSize: 12 }}>
+              <span>{language === "hi" ? "भुगतान की तारीख" : "Payout date"}: <strong style={{ color: "#eef2f8" }}>{salaryPayoutDateLabel}</strong></span>
+              <span>
+                {language === "hi" ? "इस महीने के advance (13 तारीख से महीने के अंत तक)" : "Current-month advances (13th–month end)"}:{" "}
+                <strong style={{ color: "#eef2f8" }}>{formatCurrency(salaryAdvanceBreakdown.currentMonth)}</strong>
+              </span>
+              <span>
+                {language === "hi" ? "अगले महीने के 1–12 तारीख के advance" : "Next-month advances (1st–12th)"}:{" "}
+                <strong style={{ color: "#eef2f8" }}>{formatCurrency(salaryAdvanceBreakdown.nextMonthFirstTwelveDays)}</strong>
+              </span>
             </div>
           )}
           {restaurantSettings.showStaffSalary !== false && (

@@ -49,6 +49,54 @@ export function isValidDateKey(dateKey) {
     && `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}` === dateKey;
 }
 
+export function getAdvancePayrollMonth(advance) {
+  const dateKey = advance?.date;
+  if (isValidDateKey(dateKey)) {
+    const [year, month, day] = dateKey.split("-").map(Number);
+    const payrollMonth = new Date(Date.UTC(year, month - (day <= 12 ? 1 : 0), 1));
+    return `${payrollMonth.getUTCFullYear()}-${String(payrollMonth.getUTCMonth() + 1).padStart(2, "0")}`;
+  }
+
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(advance?.month || "")) return advance.month;
+
+  const createdAt = advance?.createdAt;
+  const createdDate = createdAt && typeof createdAt.toDate === "function"
+    ? createdAt.toDate()
+    : createdAt
+      ? new Date(createdAt)
+      : null;
+  if (!createdDate || Number.isNaN(createdDate.getTime())) return "";
+  const payrollMonth = new Date(Date.UTC(
+    createdDate.getUTCFullYear(),
+    createdDate.getUTCMonth() - (createdDate.getUTCDate() <= 12 ? 1 : 0),
+    1,
+  ));
+  return `${payrollMonth.getUTCFullYear()}-${String(payrollMonth.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function getSalaryAdvanceBreakdown(advances, salaryMonth) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(salaryMonth || "")) {
+    return { currentMonth: 0, nextMonthFirstTwelveDays: 0 };
+  }
+
+  const [year, month] = salaryMonth.split("-").map(Number);
+  const nextMonthDate = new Date(Date.UTC(year, month, 1));
+  const nextMonth = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
+  return advances.reduce((totals, advance) => {
+    if (String(advance.status || "").toLowerCase() !== "approved"
+      || getAdvancePayrollMonth(advance) !== salaryMonth) return totals;
+    const amount = Number(advance.amount || 0);
+    if (!Number.isFinite(amount) || amount < 0) return totals;
+
+    if (isValidDateKey(advance.date) && advance.date.startsWith(nextMonth)) {
+      totals.nextMonthFirstTwelveDays += amount;
+    } else {
+      totals.currentMonth += amount;
+    }
+    return totals;
+  }, { currentMonth: 0, nextMonthFirstTwelveDays: 0 });
+}
+
 export function dateRangeInclusive(fromDate, toDate) {
   if (!isValidDateKey(fromDate) || !isValidDateKey(toDate) || fromDate > toDate) {
     throw new RangeError("A valid date range is required.");
