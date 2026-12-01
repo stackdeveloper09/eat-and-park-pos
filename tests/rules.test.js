@@ -6,6 +6,10 @@ import { doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, deleteField, collect
 let env;
 const as = (uid) => env.authenticatedContext(uid).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
+const setServerClock = (uid) => assertSucceeds(setDoc(
+  doc(as(uid), `attendanceServerTime/${uid}`),
+  { serverTime: serverTimestamp() },
+));
 const todayIndiaKey = () => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
@@ -69,8 +73,8 @@ describe("orders", () => {
 });
 
 describe("other collections", () => {
-  test("waiter can write auditLog", () => assertSucceeds(addDoc(collection(as("w1"), "auditLog"), { action: "x" })));
-  test("waiter cannot read auditLog", () => assertFails(getDocs(collection(as("w1"), "auditLog"))));
+  test("waiter can write auditLogs", () => assertSucceeds(addDoc(collection(as("w1"), "auditLogs"), { action: "x" })));
+  test("waiter cannot read auditLogs", () => assertFails(getDocs(collection(as("w1"), "auditLogs"))));
   test("waiter can add expense", () => assertSucceeds(addDoc(collection(as("w1"), "expenses"), { amount: 5 })));
   test("waiter cannot delete expense", () => assertFails(deleteDoc(doc(as("w1"), "expenses/e1"))));
   test("waiter can read inventory", () => assertSucceeds(getDoc(doc(as("w1"), "inventory/items"))));
@@ -197,13 +201,13 @@ describe("other collections", () => {
     await assertSucceeds(updateDoc(doc(as("w1"), "leaveRequests", pending.id), {
       status: "cancelled", cancelledAt: Date.now(),
     }));
-    const other = await env.withSecurityRulesDisabled(async (ctx) => {
+    const other = "for-w1";
+    await env.withSecurityRulesDisabled(async (ctx) => {
       const ref = doc(ctx.firestore(), "leaveRequests/for-w1");
       await setDoc(ref, {
         staffId: "a1", staffName: "Admin", fromDate: "2026-11-20", toDate: "2026-11-21",
         type: "Paid Leave", reason: "Family", status: "pending", createdAt: Date.now(),
       });
-      return ref.id;
     });
     await assertFails(getDoc(doc(as("w1"), "leaveRequests", other)));
     await assertFails(addDoc(collection(as("w1"), "leaveRequests"), {
@@ -451,6 +455,7 @@ describe("other collections", () => {
   });
   test("staff can create only today's canonical self attendance", async () => {
     const today = todayIndiaKey();
+    await setServerClock("w1");
     const attendanceRef = doc(as("w1"), `attendance/w1_${today}`);
     await assertSucceeds(setDoc(attendanceRef, {
       staffId: "w1", date: today, status: "present", source: "gps", markedBy: "staff",
@@ -466,6 +471,7 @@ describe("other collections", () => {
   });
   test("GPS outside is rejected while unverifiable attendance is pending approval", async () => {
     const today = todayIndiaKey();
+    await Promise.all(["c1", "w2", "w3"].map(setServerClock));
     await assertFails(setDoc(doc(as("c1"), `attendance/c1_${today}`), {
       staffId: "c1", date: today, status: "present", source: "gps", markedBy: "staff",
       distanceMeters: 201, accuracyMeters: 100, checkInAt: Date.now(), verified: true,
@@ -485,6 +491,7 @@ describe("other collections", () => {
     const clockRef = doc(as("w1"), "attendanceServerTime/w1");
     await assertSucceeds(setDoc(clockRef, { serverTime: serverTimestamp() }));
     await assertFails(updateDoc(clockRef, { serverTime: Date.now() }));
+    await setServerClock("wskip");
     await assertSucceeds(updateDoc(doc(as("a1"), "staff/wskip"), { skipGeofence: true }));
     await assertSucceeds(setDoc(doc(as("wskip"), `attendance/wskip_${today}`), {
       staffId: "wskip", date: today, status: "present", source: "manual", markedBy: "staff",
@@ -494,6 +501,7 @@ describe("other collections", () => {
   });
   test("staff can replace admin-set absent but not present or leave", async () => {
     const today = todayIndiaKey();
+    await Promise.all(["w2", "w3"].map(setServerClock));
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
       await setDoc(doc(db, `attendance/w2_${today}`), {

@@ -80,7 +80,6 @@ service cloud.firestore {
           'lateMinutes', 'earlyLeave', 'workedMinutes',
           'verified', 'verifyReason', 'lastKnownCoords'
         ])
-        && d.keys().hasAll(['staffId', 'date', 'status', 'source', 'markedBy', 'checkInAt', 'verified'])
         && d.staffId == request.auth.uid
         && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && attendanceInCurrentWindow(d.date)
@@ -132,8 +131,9 @@ service cloud.firestore {
         && exists(/databases/$(db)/documents/orders/$(orderId))
         && get(/databases/$(db)/documents/orders/$(orderId)).data.createdBy == request.auth.uid;
     }
-    // Waiter/staff (admin/owner/manager nahi) ke liye: console se bhi ye 3 cheezein nahi ho sakti
+    // Waiter/staff (admin/owner/manager nahi) ke liye: console se bhi ye 4 cheezein nahi ho sakti
     //  - paid order ko unpaid karna (Undo Paid sirf owner)
+    //  - paid order ka total badalna
     //  - cancelled order ko wapas chalu karna (Restore sirf owner)
     //  - discount % badhana (discount sirf owner)
     function staffEditOk() {
@@ -141,7 +141,9 @@ service cloud.firestore {
       let after = request.resource.data;
       return !(before.get('paid', false) == true && after.get('paid', false) != true)
         && !(before.get('status', '') == 'cancelled' && after.get('status', '') != 'cancelled')
-        && after.get('billDiscountPct', 0) <= before.get('billDiscountPct', 0);
+        && after.get('billDiscountPct', 0) <= before.get('billDiscountPct', 0)
+        && !(before.get('paid', false) == true
+          && after.get('finalTotal', null) != before.get('finalTotal', null));
     }
     function staffCreateOk() {
       return request.resource.data.get('billDiscountPct', 0) == 0;
@@ -506,7 +508,7 @@ service cloud.firestore {
             && request.resource.data.keys().hasAll(['leaveRequestId'])
             && request.resource.data.leaveRequestId is string
             && exists(/databases/$(db)/documents/leaveRequests/$(request.resource.data.leaveRequestId)))))
-        || ((isStaff() || isDelivery()) && validStaffAttendance(id));
+        || (isStaff() && validStaffAttendance(id));
       allow update: if (isAdmin()
         && request.resource.data.keys().hasOnly([
           'staffId', 'date', 'status', 'markedBy', 'source', 'leaveRequestId',
@@ -529,7 +531,7 @@ service cloud.firestore {
             && request.resource.data.keys().hasAll(['leaveRequestId'])
             && request.resource.data.leaveRequestId is string
             && exists(/databases/$(db)/documents/leaveRequests/$(request.resource.data.leaveRequestId)))))
-        || ((isStaff() || isDelivery())
+        || (isStaff()
           && id == resource.data.staffId + '_' + resource.data.date
           && resource.data.staffId == request.auth.uid
           && resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
@@ -548,7 +550,7 @@ service cloud.firestore {
           && (request.resource.data.status == resource.data.status
             || (resource.data.get('status', '') == 'checkout_missed'
               && request.resource.data.status == 'Present')))
-        || ((isStaff() || isDelivery())
+        || (isStaff()
           && id == resource.data.staffId + '_' + resource.data.date
           && resource.data.staffId == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys()
@@ -558,7 +560,7 @@ service cloud.firestore {
           && (request.resource.data.status == resource.data.status
             || (resource.data.get('status', '') == 'checkout_missed'
               && request.resource.data.status == 'Present')))
-        || ((isStaff() || isDelivery())
+        || (isStaff()
           && id == resource.data.staffId + '_' + resource.data.date
           && resource.data.staffId == request.auth.uid
           && resource.data.get('checkInAt', null) == null
@@ -569,7 +571,7 @@ service cloud.firestore {
           && request.resource.data.date == resource.data.date
           && validStaffAttendance(id));
       allow delete: if isAdminOrOwner()
-        || ((isStaff() || isDelivery())
+        || (isStaff()
           && resource.data.staffId == request.auth.uid
           && resource.data.source == 'leave'
           && exists(/databases/$(db)/documents/leaveRequests/$(resource.data.leaveRequestId))
@@ -590,7 +592,7 @@ service cloud.firestore {
         || (isDelivery() && resource.data.orderType == 'parcel')
         || (signedIn() && resource.data.createdBy == request.auth.uid);
 
-      allow update: if (isStaff() && (isAdmin() || staffEditOk()))
+      allow update: if (isStaff() && !isDelivery() && (isAdmin() || staffEditOk()))
         || (isDelivery() && resource.data.orderType == 'parcel'
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['status', 'paid', 'paymentStatus', 'deliveredAt', 'deliveredBy'])
