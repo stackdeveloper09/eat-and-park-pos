@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { httpsCallable } from "firebase/functions";
+import { functions } from "./firebase";
 import * as svc from "./vendorService";
 
 const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -25,9 +27,16 @@ export default function VendorManagement({ isAdmin = true, userName = "Admin", v
   const [mode, setMode] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginMessage, setLoginMessage] = useState("");
   const [q, setQ] = useState("");
 
-  useEffect(() => svc.subscribeVendors(setVendors, (e) => setErr(e.message)), []);
+  useEffect(() => {
+    if (vendorId) {
+      return svc.subscribeVendor(vendorId, (vendor) => setVendors(vendor ? [vendor] : []), (e) => setErr(e.message));
+    }
+    return svc.subscribeVendors(setVendors, (e) => setErr(e.message));
+  }, [vendorId]);
   useEffect(() => {
     if (!selectedId) return setTxs([]);
     return svc.subscribeTransactions(selectedId, setTxs, (e) => setErr(e.message));
@@ -54,6 +63,20 @@ export default function VendorManagement({ isAdmin = true, userName = "Admin", v
       return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  const createVendorLogin = async () => {
+    setLoginBusy(true);
+    setErr("");
+    setLoginMessage("");
+    try {
+      const { data } = await httpsCallable(functions, "createVendorAccount")({ vendorId: selectedId });
+      setLoginMessage(`Phone OTP login enabled for ${data.phoneNumber}.`);
+    } catch (e) {
+      setErr(e.message || "Could not create vendor login");
+    } finally {
+      setLoginBusy(false);
     }
   };
 
@@ -124,6 +147,27 @@ export default function VendorManagement({ isAdmin = true, userName = "Admin", v
               </div>
             </div>
 
+            {canAdmin && (
+              <div className="bg-white rounded-2xl shadow p-4">
+                <p className="font-semibold">Vendor Login</p>
+                {vendor.authUid ? (
+                  <p className="text-sm text-green-700">
+                    Phone OTP login enabled: {vendor.authPhone || vendor.phone}
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-sm text-gray-500">
+                      Enable sign-in using the vendor phone number above.
+                    </p>
+                    <Btn onClick={createVendorLogin} disabled={loginBusy || !vendor.phone}>
+                      {loginBusy ? "Creating login..." : "Create Phone OTP Login"}
+                    </Btn>
+                  </>
+                )}
+                {loginMessage && <p className="mt-2 text-sm text-green-700">{loginMessage}</p>}
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2">
               {canAdmin && (
                 <>
@@ -140,7 +184,12 @@ export default function VendorManagement({ isAdmin = true, userName = "Admin", v
                 <button
                   onClick={async () => {
                     if (!window.confirm("Delete vendor and all its transactions?")) return;
-                    if (await run(() => svc.deleteVendor(selectedId))) setSelectedId(null);
+                    if (await run(async () => {
+                      if (vendor.authUid) {
+                        await httpsCallable(functions, "deleteVendorAccount")({ vendorId: selectedId });
+                      }
+                      await svc.deleteVendor(selectedId, vendor.authUid);
+                    })) setSelectedId(null);
                   }}
                   className="px-3 py-2 text-sm text-red-600 rounded-xl border border-red-200"
                 >

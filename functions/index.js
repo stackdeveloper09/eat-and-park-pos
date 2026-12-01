@@ -238,6 +238,126 @@ exports.createStaffAccount = functions.runWith({
   }
 });
 
+exports.createVendorAccount = functions.https.onCall(async (data, context) => {
+  let createdUser = null;
+  try {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "Login required.");
+    }
+    await requireAdminOrOwner(context.auth.uid);
+
+    const vendorId = typeof data?.vendorId === "string" ? data.vendorId.trim() : "";
+    if (!vendorId || vendorId.length > 128 || vendorId.includes("/")) {
+      throw new functions.https.HttpsError("invalid-argument", "A valid vendor ID is required.");
+    }
+
+    const vendorRef = admin.firestore().collection("vendors").doc(vendorId);
+    const vendorSnapshot = await vendorRef.get();
+    if (!vendorSnapshot.exists) {
+      throw new functions.https.HttpsError("not-found", "Vendor not found.");
+    }
+
+    const vendor = vendorSnapshot.data();
+    if (vendor.authUid || vendor.loginEnabled) {
+      throw new functions.https.HttpsError("already-exists", "This vendor already has login access.");
+    }
+
+    const rawPhone = String(vendor.phone || "").trim();
+    const digits = rawPhone.replace(/\D/g, "");
+    const phoneNumber = /^\+[1-9]\d{9,14}$/.test(rawPhone)
+      ? rawPhone
+      : digits.length === 10
+        ? `+91${digits}`
+        : digits.length === 12 && digits.startsWith("91")
+          ? `+${digits}`
+          : "";
+    if (!phoneNumber) {
+      throw new functions.https.HttpsError("invalid-argument", "Vendor phone must be a valid 10-digit Indian number or E.164 number.");
+    }
+
+    try {
+      await admin.auth().getUserByPhoneNumber(phoneNumber);
+      throw new functions.https.HttpsError("already-exists", "This phone number already belongs to an account.");
+    } catch (error) {
+      if (error instanceof functions.https.HttpsError) throw error;
+      if (error?.code !== "auth/user-not-found") throw error;
+    }
+
+    createdUser = await admin.auth().createUser({
+      phoneNumber,
+      displayName: String(vendor.name || "Vendor").slice(0, 100),
+    });
+    try {
+      const batch = admin.firestore().batch();
+      batch.update(vendorRef, {
+        authUid: createdUser.uid,
+        authPhone: phoneNumber,
+        loginEnabled: true,
+        loginCreatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        loginCreatedBy: context.auth.uid,
+      });
+      batch.create(admin.firestore().collection("vendor_accounts").doc(createdUser.uid), {
+        vendorId,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      await batch.commit();
+    } catch (error) {
+      try {
+        await admin.auth().deleteUser(createdUser.uid);
+      } catch (cleanupError) {
+        console.error("Failed to clean up vendor Auth account:", cleanupError);
+      }
+      throw error;
+    }
+
+    return { uid: createdUser.uid, phoneNumber, name: String(vendor.name || "Vendor") };
+  } catch (error) {
+    throw toHttpsError(error);
+  }
+});
+
+exports.deleteVendorAccount = functions.https.onCall(async (data, context) => {
+  try {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "Login required.");
+    }
+    await requireAdminOrOwner(context.auth.uid);
+
+    const vendorId = typeof data?.vendorId === "string" ? data.vendorId.trim() : "";
+    if (!vendorId || vendorId.length > 128 || vendorId.includes("/")) {
+      throw new functions.https.HttpsError("invalid-argument", "A valid vendor ID is required.");
+    }
+
+    const vendorRef = admin.firestore().collection("vendors").doc(vendorId);
+    const vendorSnapshot = await vendorRef.get();
+    if (!vendorSnapshot.exists) {
+      throw new functions.https.HttpsError("not-found", "Vendor not found.");
+    }
+    const authUid = vendorSnapshot.data().authUid;
+    if (!authUid) return { ok: true, loginRemoved: false };
+
+    try {
+      await admin.auth().deleteUser(authUid);
+    } catch (error) {
+      if (error?.code !== "auth/user-not-found") throw error;
+    }
+
+    const batch = admin.firestore().batch();
+    batch.delete(admin.firestore().collection("vendor_accounts").doc(authUid));
+    batch.update(vendorRef, {
+      authUid: admin.firestore.FieldValue.delete(),
+      authPhone: admin.firestore.FieldValue.delete(),
+      loginEnabled: false,
+      loginDeletedAt: admin.firestore.FieldValue.serverTimestamp(),
+      loginDeletedBy: context.auth.uid,
+    });
+    await batch.commit();
+    return { ok: true, loginRemoved: true };
+  } catch (error) {
+    throw toHttpsError(error);
+  }
+});
+
 exports.completeStaffPasswordChange = functions.https.onCall(async (data, context) => {
   try {
     if (!context.auth) {

@@ -21,6 +21,13 @@ export const subscribeVendors = (cb, onErr) =>
     onErr
   );
 
+export const subscribeVendor = (vendorId, cb, onErr) =>
+  onSnapshot(
+    doc(db, V, vendorId),
+    (s) => cb(s.exists() ? { id: s.id, ...s.data() } : null),
+    onErr
+  );
+
 export async function addVendor({ name, phone, upi }) {
   if (!name?.trim()) throw new Error("Vendor name is required");
   const ref = doc(collection(db, V));
@@ -40,10 +47,11 @@ export async function addVendor({ name, phone, upi }) {
 export const updateVendor = (id, { name, phone, upi }) =>
   updateDoc(doc(db, V, id), { name, phone, upi });
 
-export async function deleteVendor(id) {
+export async function deleteVendor(id, authUid) {
   const snap = await getDocs(query(collection(db, T), where("vendorId", "==", id)));
   const batch = writeBatch(db);
   snap.forEach((d) => batch.delete(d.ref));
+  if (authUid) batch.delete(doc(db, "vendor_accounts", authUid));
   batch.delete(doc(db, V, id));
   await batch.commit();
 }

@@ -38,7 +38,7 @@ if (typeof window !== "undefined") {
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
 import { db, auth, authReady } from "./firebase";
 import { isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
-import { signInWithEmailAndPassword, signOut, onAuthStateChanged, signInAnonymously, RecaptchaVerifier, linkWithPhoneNumber, PhoneAuthProvider, signInWithCredential, setPersistence, browserLocalPersistence } from "firebase/auth";
+import { signInWithEmailAndPassword, signOut, onAuthStateChanged, signInAnonymously, RecaptchaVerifier, linkWithPhoneNumber, PhoneAuthProvider, signInWithCredential, signInWithPhoneNumber, setPersistence, browserLocalPersistence } from "firebase/auth";
 import {
   collection, doc, setDoc, onSnapshot, updateDoc, deleteDoc,
   getDocs, getDoc, addDoc, query, orderBy, serverTimestamp, where, limit, arrayUnion, arrayRemove,
@@ -47,6 +47,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import * as HX from "./hardening";
 import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
+import VendorManagement from "./VendorManagement";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -4090,6 +4091,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 14 }}>
           <button onClick={() => requestPinPrompt("staff")} style={{ minHeight: 44, background: "#fff", border: "1.5px solid #C2410C", color: "#C2410C", borderRadius: 14, padding: "0 14px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>🔒 Staff Login</button>
           <button onClick={() => requestPinPrompt("admin")} style={{ minHeight: 44, background: "#fff", border: "1.5px solid #C2410C", color: "#C2410C", borderRadius: 14, padding: "0 14px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>⚙️ Admin Login</button>
+          <button onClick={() => setShowVendorLogin(true)} style={{ minHeight: 44, background: "#fff", border: "1.5px solid #C2410C", color: "#C2410C", borderRadius: 14, padding: "0 14px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>Vendor Login</button>
         </div>
       </div>
 
@@ -7797,6 +7799,8 @@ async function ensureUser() {
 function RestaurantApp() {
   const [role, setRole] = useState("customer");
   const [authUser, setAuthUser] = useState(null);
+  const [vendorId, setVendorId] = useState(null);
+  const [vendorName, setVendorName] = useState("");
   const [staffRole, setStaffRole] = useState(null); // admin | staff | waiter
   const [emailInput, setEmailInput] = useState("");
   const hadUserRef = useRef(false);
@@ -7811,14 +7815,44 @@ function RestaurantApp() {
         const s = await getDoc(doc(db, "staff", u.uid));
         const _r = s.exists() ? (s.data().role || "staff") : null;
         setStaffRole(_r);
-        try {
-          const saved = sessionStorage.getItem("eatpark_role");
-          const normalizedRole = normalizeRole(_r);
-          if ((STAFF_ROLES.includes(normalizedRole) && saved === "staff") || (isAdminRole(normalizedRole) && saved === "admin")) setRole(saved);
-        } catch (e) {}
+        if (s.exists()) {
+          setVendorId(null);
+          setVendorName("");
+          try {
+            const saved = sessionStorage.getItem("eatpark_role");
+            const normalizedRole = normalizeRole(_r);
+            if ((STAFF_ROLES.includes(normalizedRole) && saved === "staff") || (isAdminRole(normalizedRole) && saved === "admin")) setRole(saved);
+          } catch (e) {}
+        } else {
+          const account = await getDoc(doc(db, "vendor_accounts", u.uid));
+          const accountVendorId = account.exists() ? account.data().vendorId : null;
+          if (typeof accountVendorId === "string" && accountVendorId) {
+            const vendor = await getDoc(doc(db, "vendors", accountVendorId));
+            if (vendor.exists() && vendor.data().authUid === u.uid) {
+              setVendorId(vendor.id);
+              setVendorName(vendor.data().name || u.displayName || "Vendor");
+              setRole("vendor");
+            } else {
+              setVendorId(null);
+              setVendorName("");
+            }
+          } else {
+            setVendorId(null);
+            setVendorName("");
+          }
+        }
 
-      } catch (e) { setStaffRole(null); }
-    } else setStaffRole(null);
+      } catch (e) {
+        console.error("Account role lookup:", e);
+        setStaffRole(null);
+        setVendorId(null);
+        setVendorName("");
+      }
+    } else {
+      setStaffRole(null);
+      setVendorId(null);
+      setVendorName("");
+    }
   }), []);
   const [calls, setCalls] = useState([]);
   const [inventory, setInventory] = useState([]);
@@ -7864,6 +7898,12 @@ function RestaurantApp() {
   const [showPinModal, setShowPinModal] = useState(false);
   const [targetRole, setTargetRole] = useState("staff");
   const [pinInput, setPinInput] = useState("");
+  const [showVendorLogin, setShowVendorLogin] = useState(false);
+  const [vendorLoginPhone, setVendorLoginPhone] = useState("");
+  const [vendorLoginCode, setVendorLoginCode] = useState("");
+  const [vendorOtpConfirmation, setVendorOtpConfirmation] = useState(null);
+  const [vendorOtpSending, setVendorOtpSending] = useState(false);
+  const vendorRecaptchaRef = useRef(null);
   const [categories, setCategories] = useState(CATEGORIES);
   const [dussehraMenu, setDussehraMenu] = useState(DUSSEHRA_MENU);
   const isDussehraMode = DUSSEHRA_ENABLED && settings?.menuMode === "dussehra";
@@ -7935,6 +7975,107 @@ function RestaurantApp() {
     if (isAdminRole(normalizedStaffRole) || (target === "staff" && STAFF_ROLES.includes(normalizedStaffRole))) { setRole(target); try { sessionStorage.setItem("eatpark_role", target); } catch (e) {} return; }
 
     setTargetRole(target); setShowPinModal(true); setPinInput("");
+  };
+
+  const closeVendorLogin = () => {
+    setShowVendorLogin(false);
+    setVendorOtpConfirmation(null);
+    setVendorLoginCode("");
+    if (vendorRecaptchaRef.current) {
+      try { vendorRecaptchaRef.current.clear(); } catch (e) {}
+      vendorRecaptchaRef.current = null;
+    }
+  };
+
+  const sendVendorLoginOtp = async () => {
+    const rawPhone = String(vendorLoginPhone || "").trim();
+    const digits = rawPhone.replace(/\D/g, "");
+    const phoneNumber = /^\+[1-9]\d{9,14}$/.test(rawPhone)
+      ? rawPhone
+      : digits.length === 10
+        ? `+91${digits}`
+        : digits.length === 12 && digits.startsWith("91")
+          ? `+${digits}`
+          : "";
+    if (!phoneNumber) {
+      alert("❌ Vendor ka valid phone number daalo");
+      return;
+    }
+    setVendorOtpSending(true);
+    try {
+      if (!vendorRecaptchaRef.current) {
+        vendorRecaptchaRef.current = new RecaptchaVerifier(auth, "vendor-login-recaptcha", { size: "invisible" });
+      }
+      const confirmation = await signInWithPhoneNumber(auth, phoneNumber, vendorRecaptchaRef.current);
+      setVendorLoginPhone(phoneNumber);
+      setVendorLoginCode("");
+      setVendorOtpConfirmation(confirmation);
+      alert("📩 Vendor phone par OTP bheja gaya");
+    } catch (e) {
+      console.error("Vendor OTP send:", e.code, e.message);
+      if (vendorRecaptchaRef.current) {
+        try { vendorRecaptchaRef.current.clear(); } catch (clearError) {}
+        vendorRecaptchaRef.current = null;
+      }
+      alert(`❌ OTP nahi bheja gaya: ${e.code || e.message}`);
+    } finally {
+      setVendorOtpSending(false);
+    }
+  };
+
+  const verifyVendorLoginOtp = async () => {
+    if (!vendorOtpConfirmation || !String(vendorLoginCode).trim()) {
+      alert("❌ OTP code daalo");
+      return;
+    }
+    let userCredential;
+    try {
+      userCredential = await vendorOtpConfirmation.confirm(String(vendorLoginCode).trim());
+    } catch (e) {
+      alert(e.code === "auth/invalid-verification-code" ? "❌ OTP galat hai" : `❌ OTP verify fail: ${e.code || e.message}`);
+      return;
+    }
+
+    try {
+      const account = await getDoc(doc(db, "vendor_accounts", userCredential.user.uid));
+      const accountVendorId = account.exists() ? account.data().vendorId : null;
+      if (typeof accountVendorId !== "string" || !accountVendorId) {
+        await signOut(auth);
+        alert("❌ Is phone number ke liye vendor login enable nahi hai.");
+        closeVendorLogin();
+        return;
+      }
+      const vendorSnapshot = await getDoc(doc(db, "vendors", accountVendorId));
+      if (!vendorSnapshot.exists() || vendorSnapshot.data().authUid !== userCredential.user.uid) {
+        await signOut(auth);
+        alert("❌ Is phone number ke liye vendor login enable nahi hai.");
+        closeVendorLogin();
+        return;
+      }
+      const vendor = vendorSnapshot;
+      setVendorId(vendor.id);
+      setVendorName(vendor.data().name || "Vendor");
+      setRole("vendor");
+      closeVendorLogin();
+    } catch (e) {
+      console.error("Vendor account lookup:", e);
+      await signOut(auth);
+      alert(`❌ Vendor account verify nahi hua: ${e.message}`);
+      closeVendorLogin();
+    }
+  };
+
+  const logoutVendor = async () => {
+    setRole("customer");
+    setVendorId(null);
+    setVendorName("");
+    try { sessionStorage.removeItem("eatpark_role"); } catch (e) {}
+    try {
+      await signOut(auth);
+    } catch (e) {
+      console.error("Vendor logout:", e);
+      alert(`❌ Logout fail: ${e.message}`);
+    }
   };
 
   const handlePinSubmit = async () => {
@@ -8378,8 +8519,23 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   {role === "staff" && <ErrorBoundary key="staff"><StaffView menu={currentMenu} orders={orders} placeOrder={placeOrder} categories={currentCategories} setMenuState={setMenuState} advanceStatus={advanceStatus} requestPinPrompt={requestPinPrompt} calls={calls} resolveCall={resolveCall} cancelOrderByStaff={cancelOrderByStaff} /></ErrorBoundary>}
   
   {role === "admin" && <ErrorBoundary key="admin"><AdminView dussehraMenu={dussehraMenu} saveDussehraMenu={saveDussehraMenu} menu={menu} unavail={unavail} toggleAvail={toggleAvail} setMenuState={setMenuState} bookings={bookings} orders={orders} markPaid={markPaid} requestPinPrompt={requestPinPrompt} inventory={inventory} addInventory={addInventory} updateStock={updateStock} deleteBooking={deleteBooking} offersList={offersList} addOffer={addOffer} removeOffer={removeOffer} loyaltyRules={loyaltyRules} setLoyaltyRules={saveLoyaltyRules} loyaltyUsers={loyaltyUsers} settings={settings} setSettings={setSettings} gallery={gallery} setGallery={setGallery} categories={categories} updateCategories={updateCategories} flashSaleItems={flashSaleItems} setFlashSaleItems={setFlashSaleItems} comboOffers={comboOffers} setComboOffers={setComboOffers} savePromotions={savePromotions} coupons={coupons} saveCoupons={saveCoupons} /></ErrorBoundary>}
+
+  {role === "vendor" && vendorId && (
+    <ErrorBoundary key="vendor">
+      <div style={{ maxWidth: 1100, margin: "0 auto", padding: "20px 16px 48px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 20 }}>
+          <div>
+            <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800 }}>Vendor Portal</h1>
+            <p style={{ margin: "4px 0 0", color: COLORS.textLight }}>{vendorName}</p>
+          </div>
+          <button onClick={logoutVendor} style={{ minHeight: 44, padding: "0 16px", borderRadius: 12, border: `1px solid ${COLORS.line}`, background: "#fff", fontWeight: 700, cursor: "pointer" }}>Logout</button>
+        </div>
+        <VendorManagement vendorId={vendorId} isAdmin={false} userName={vendorName || "Vendor"} />
+      </div>
+    </ErrorBoundary>
+  )}
   
-  {/* (Removed unreachable fallback — role is always one of customer/staff/admin) */}
+  {/* (Removed unreachable fallback — role is assigned by the active account) */}
 </div>
         {showPinModal && (
           <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setShowPinModal(false)}>
@@ -8393,6 +8549,46 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
                 <button onClick={handlePinSubmit} style={{ flex: 1, padding: "14px", borderRadius: 12, background: COLORS.ink, color: "#fff", border: "none", fontWeight: 800, cursor: "pointer" }}>Login</button>
               </div>
               <div style={{ fontSize: 11, color: COLORS.textLight, marginTop: 16 }}></div>
+            </div>
+          </div>
+        )}
+        {showVendorLogin && (
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={closeVendorLogin}>
+            <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", padding: 28, borderRadius: 20, width: "90%", maxWidth: 360, textAlign: "center" }} className="slide-up">
+              <div style={{ fontSize: 36, marginBottom: 12 }}>🏪</div>
+              <h3 style={{ margin: "0 0 8px", fontSize: 22, fontWeight: 700 }}>Vendor Login</h3>
+              <p style={{ margin: "0 0 18px", color: COLORS.textLight, fontSize: 13 }}>Sign in using the phone number registered for your vendor account.</p>
+              <input
+                type="tel"
+                placeholder="Phone number"
+                value={vendorLoginPhone}
+                onChange={(e) => setVendorLoginPhone(e.target.value)}
+                disabled={!!vendorOtpConfirmation}
+                style={{ padding: 14, border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 16, width: "100%", boxSizing: "border-box", marginBottom: 12 }}
+              />
+              {vendorOtpConfirmation && (
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="OTP code"
+                  value={vendorLoginCode}
+                  onChange={(e) => setVendorLoginCode(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") verifyVendorLoginOtp(); }}
+                  style={{ padding: 14, border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 20, width: "100%", boxSizing: "border-box", marginBottom: 12, textAlign: "center", letterSpacing: 6 }}
+                />
+              )}
+              <div id="vendor-login-recaptcha" />
+              <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
+                <button onClick={closeVendorLogin} style={{ flex: 1, padding: 14, borderRadius: 12, border: `2px solid ${COLORS.line}`, background: "transparent", fontWeight: 700, cursor: "pointer" }}>Cancel</button>
+                <button
+                  onClick={vendorOtpConfirmation ? verifyVendorLoginOtp : sendVendorLoginOtp}
+                  disabled={vendorOtpSending}
+                  style={{ flex: 1, padding: 14, borderRadius: 12, background: COLORS.ink, color: "#fff", border: "none", fontWeight: 800, cursor: vendorOtpSending ? "wait" : "pointer" }}
+                >
+                  {vendorOtpSending ? "Sending..." : vendorOtpConfirmation ? "Verify OTP" : "Send OTP"}
+                </button>
+              </div>
             </div>
           </div>
         )}

@@ -47,6 +47,16 @@ beforeAll(async () => {
     await setDoc(doc(db, "orders/open1"), { paid: false, status: "new", finalTotal: 100, createdBy: "c1" });
     await setDoc(doc(db, "expenses/e1"), { amount: 10, date: "2026-10-30" });
     await setDoc(doc(db, "inventory/items"), { list: [] });
+    await setDoc(doc(db, "vendors/v1"), { name: "Vendor One", phone: "9876543210", authUid: "v1", totalDue: 10 });
+    await setDoc(doc(db, "vendors/v2"), { name: "Vendor Two", phone: "9876543211", authUid: "v2", totalDue: 20 });
+    await setDoc(doc(db, "vendor_accounts/v1"), { vendorId: "v1" });
+    await setDoc(doc(db, "vendor_accounts/v2"), { vendorId: "v2" });
+    await setDoc(doc(db, "vendor_transactions/tx1"), {
+      vendorId: "v1", type: "bill", amount: 10, status: "approved",
+    });
+    await setDoc(doc(db, "vendor_transactions/tx2"), {
+      vendorId: "v2", type: "bill", amount: 20, status: "approved",
+    });
   });
 });
 afterAll(async () => { await env.cleanup(); });
@@ -70,6 +80,39 @@ describe("orders", () => {
     assertSucceeds(getDoc(doc(as("c1"), "orders/open1"))),
     assertSucceeds(getDoc(doc(as("w1"), "orders/open1"))),
   ]));
+});
+
+describe("vendor access", () => {
+  test("vendor can read only their own profile and account mapping", async () => {
+    await assertSucceeds(getDoc(doc(as("v1"), "vendors/v1")));
+    await assertFails(getDoc(doc(as("v1"), "vendors/v2")));
+    await assertSucceeds(getDoc(doc(as("v1"), "vendor_accounts/v1")));
+    await assertFails(getDoc(doc(as("v1"), "vendor_accounts/v2")));
+    await assertFails(getDocs(collection(as("w1"), "vendors")));
+  });
+
+  test("vendor can read own ledger and create only own pending payment requests", async () => {
+    await assertSucceeds(getDocs(query(
+      collection(as("v1"), "vendor_transactions"),
+      where("vendorId", "==", "v1")
+    )));
+    await assertFails(getDoc(doc(as("v1"), "vendor_transactions/tx2")));
+    await assertSucceeds(addDoc(collection(as("v1"), "vendor_transactions"), {
+      vendorId: "v1", type: "payment", amount: 5, status: "pending",
+    }));
+    await assertFails(addDoc(collection(as("v1"), "vendor_transactions"), {
+      vendorId: "v2", type: "payment", amount: 5, status: "pending",
+    }));
+    await assertFails(addDoc(collection(as("v1"), "vendor_transactions"), {
+      vendorId: "v1", type: "payment", amount: 5, status: "approved",
+    }));
+  });
+
+  test("admin can manage all vendor records", async () => {
+    await assertSucceeds(getDoc(doc(as("a1"), "vendors/v2")));
+    await assertSucceeds(getDocs(collection(as("a1"), "vendor_transactions")));
+    await assertSucceeds(setDoc(doc(as("a1"), "vendor_accounts/new1"), { vendorId: "v2" }));
+  });
 });
 
 describe("other collections", () => {

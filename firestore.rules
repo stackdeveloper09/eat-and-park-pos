@@ -13,6 +13,11 @@ service cloud.firestore {
     function isStaff() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager', 'chef', 'cashier', 'waiter', 'delivery', 'staff']; }
     function isAdmin() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager']; }
     function isAdminOrOwner() { return hasStaffDoc() && staffRole() in ['admin', 'owner']; }
+    function ownsVendor(id) {
+      return signedIn() && id is string
+        && exists(/databases/$(db)/documents/vendors/$(id))
+        && get(/databases/$(db)/documents/vendors/$(id)).data.get('authUid', '') == request.auth.uid;
+    }
     function validStaffProfile() {
       let d = request.resource.data;
       return d.name is string && d.name.size() > 0 && d.name.size() <= 80
@@ -667,13 +672,17 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
     match /vendors/{id} {
-      allow read: if signedIn();
+      allow read: if isAdmin() || (signedIn() && resource.data.get('authUid', '') == request.auth.uid);
+      allow create, update, delete: if isAdminOrOwner();
+    }
+    match /vendor_accounts/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow create, update, delete: if isAdminOrOwner();
     }
     match /vendor_transactions/{id} {
-      allow read: if signedIn();
+      allow read: if isAdmin() || ownsVendor(resource.data.vendorId);
       allow create: if isAdminOrOwner()
-        || (signedIn()
+        || (ownsVendor(request.resource.data.vendorId)
           && request.resource.data.status == 'pending'
           && request.resource.data.type == 'payment');
       allow update, delete: if isAdminOrOwner();
