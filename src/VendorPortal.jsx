@@ -7,6 +7,7 @@ import {
 } from "firebase/auth";
 import { addDoc, collection, doc, getDocs, limit, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import { collectVendorCategories, vendorCategory } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
 import "./AttendanceApp.css";
@@ -68,6 +69,7 @@ export default function VendorPortal() {
   const [requirementRemarks, setRequirementRemarks] = useState({});
   const [requestSending, setRequestSending] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [requirementCategoryFilter, setRequirementCategoryFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [error, setError] = useState("");
@@ -320,7 +322,10 @@ export default function VendorPortal() {
     const date = String(item.date || (item.createdAt ? new Date(item.createdAt).toISOString().slice(0, 10) : ""));
     return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
   };
+  const requirementCategory = (item) => item.category ? vendorCategory(item) : vendorCategory(vendor);
   const filteredRequirements = requirements.filter((item) =>
+    (requirementCategoryFilter === "all" || requirementCategory(item) === requirementCategoryFilter)
+    &&
     (statusFilter === "all" || String(item.status || "Pending Vendor Approval").toLowerCase() === statusFilter.toLowerCase())
     && inDateRange(item));
   const filteredPaymentRequests = paymentRequests.filter((item) =>
@@ -330,6 +335,7 @@ export default function VendorPortal() {
     statusFilter === "all"
     || (statusFilter === "Paid" && item.kind === "payment")
     || (statusFilter === "Approved" && item.kind === "purchase"));
+  const categories = collectVendorCategories(vendor ? [vendor] : []);
 
   return (
     <main className="attendance-app">
@@ -361,6 +367,7 @@ export default function VendorPortal() {
                   <div className="attendance-eyebrow">Account</div>
                   <h2 style={{ margin: "8px 0 4px", color: "#f5f7fb", fontSize: 22 }}>{vendor.name}</h2>
                   <div style={{ color: "#9ba8ba", fontSize: 12 }}>Verified phone · +91 {normalizeIndianPhone(authUser.phoneNumber)}</div>
+                  <span className="vendor-status" style={{ marginTop: 8 }}>{vendorCategory(vendor)}</span>
                 </div>
                 <button type="button" onClick={logout} className="attendance-menu-button" aria-label="Log out">↪</button>
               </div>
@@ -400,13 +407,20 @@ export default function VendorPortal() {
                 <input aria-label="Filter from date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
                 <input aria-label="Filter to date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
               </div>
+              <div aria-label="Filter stock requirements by category" style={{ display: "flex", gap: 7, overflowX: "auto", paddingBottom: 10 }}>
+                {["all", ...categories].map((category) => <button key={category} type="button" aria-pressed={requirementCategoryFilter === category}
+                  onClick={() => setRequirementCategoryFilter(category)}
+                  style={{ minHeight: 36, padding: "0 12px", border: "1px solid", borderColor: requirementCategoryFilter === category ? "#e88762" : "#30394c", borderRadius: 999, background: requirementCategoryFilter === category ? "#d94f30" : "#101827", color: "#f5f7fb", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>
+                  {category === "all" ? "All categories" : category}
+                </button>)}
+              </div>
 
               <h2 style={{ color: "#f5f7fb", fontSize: 16, margin: "18px 0 8px" }}>Stock requirements</h2>
               {filteredRequirements.map((item) => (
                 <article key={item.id} style={{ borderTop: "1px solid #293448", padding: "12px 0" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                     <div>
-                      <strong style={{ color: "#f5f7fb", fontSize: 13 }}>{(item.items || []).map((stock) => `${stock.name} × ${stock.quantity}`).join(" · ") || item.description || "Stock requirement"}</strong>
+                      <strong style={{ color: "#f5f7fb", fontSize: 13 }}>{(item.items || []).map((stock) => `${stock.name} × ${stock.quantity} ${stock.unit || ""}`).join(" · ") || item.description || "Stock requirement"} <span className="vendor-status">{requirementCategory(item)}</span></strong>
                       <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{item.date || "Date unavailable"}{item.note ? " · " + item.note : ""}</div>
                     </div>
                     <div style={{ color: "#ffd09b", fontFamily: "monospace", fontWeight: 850 }}>{currency(item.amount)} · {item.status}</div>

@@ -100,9 +100,44 @@ describe("other collections", () => {
     await assertFails(getDoc(doc(vendorDb, "vendorPayments/vendor2-payment")));
     await assertFails(addDoc(collection(vendorDb, "vendorPayments"), { amount: 1, vendorId: "vendor1" }));
   });
+  test("authenticated staff can manage vendor accounts, ledger entries, requirements and payment requests", async () => {
+    const waiterDb = as("w1");
+    const vendor = await addDoc(collection(waiterDb, "vendors"), {
+      name: "Vegetables", phone: "", category: "Vegetables & Fruits",
+      openingDue: 0, active: true,
+    });
+    await assertSucceeds(updateDoc(doc(waiterDb, "vendors", vendor.id), { category: "Grocery & Dry Goods" }));
+    const expense = await addDoc(collection(waiterDb, "expenses"), {
+      vendorId: vendor.id, amount: 40, mode: "credit", category: "Grocery",
+      date: "2026-11-30", createdAt: Date.now(),
+    });
+    await assertSucceeds(updateDoc(doc(waiterDb, "expenses", expense.id), { amount: 45 }));
+    await assertSucceeds(deleteDoc(doc(waiterDb, "expenses", expense.id)));
+    const requirement = await addDoc(collection(waiterDb, "vendorRequirements"), {
+      vendorId: vendor.id, category: "Grocery & Dry Goods",
+      items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: 50, total: 100 }],
+      amount: 100, note: "", status: "Pending Vendor Approval",
+      date: "2026-11-30", createdAt: Date.now(), createdBy: "w1",
+    });
+    await assertSucceeds(updateDoc(doc(waiterDb, "vendorRequirements", requirement.id), { status: "Rejected" }));
+    const payment = await addDoc(collection(waiterDb, "vendorPayments"), {
+      vendorId: vendor.id, amount: 10, mode: "cash", date: "2026-11-30", createdAt: Date.now(),
+    });
+    await assertSucceeds(updateDoc(doc(waiterDb, "vendorPayments", payment.id), { amount: 12 }));
+    await assertSucceeds(deleteDoc(doc(waiterDb, "vendorPayments", payment.id)));
+    const request = await addDoc(collection(waiterDb, "vendorPaymentRequests"), {
+      vendorId: vendor.id, amount: 20, note: "", mode: "cash",
+      date: "2026-11-30", status: "Pending", createdAt: Date.now(),
+    });
+    await assertSucceeds(updateDoc(doc(waiterDb, "vendorPaymentRequests", request.id), { status: "Rejected" }));
+    await assertSucceeds(deleteDoc(doc(waiterDb, "vendorPaymentRequests", request.id)));
+    await assertSucceeds(deleteDoc(doc(waiterDb, "vendorRequirements", requirement.id)));
+    await assertSucceeds(deleteDoc(doc(waiterDb, "vendors", vendor.id)));
+  });
   test("vendors can answer their own stock requirements and request advances; admins can approve partial payments", async () => {
     const requirement = await addDoc(collection(as("a1"), "vendorRequirements"), {
       vendorId: "vendor1",
+      category: "Grocery & Dry Goods",
       items: [{ name: "Rice", quantity: 2, unitPrice: 50, total: 100 }],
       amount: 100, note: "", status: "Pending Vendor Approval",
       date: "2026-11-30", createdAt: Date.now(), createdBy: "a1",

@@ -10,6 +10,7 @@ import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
 import { calculateVendorDue } from "./lib/vendorLedger";
+import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
 import { paymentBreakdown, partialPayment, splitPayment, outstandingDue, collectedAmount } from "./lib/billing";
@@ -1261,7 +1262,7 @@ function StaffAppInner() {
   useEffect(() => {
     if (!staffData) return;
     setActiveTab((current) => {
-      if (roleAllowedTabs && !roleAllowedTabs.has(current)) return preferredRoleTab;
+      if (roleAllowedTabs && current !== "vendors" && !roleAllowedTabs.has(current)) return preferredRoleTab;
       return current;
     });
   }, [staffData, roleKey]);
@@ -1511,8 +1512,7 @@ function StaffAppInner() {
               { id: "vendors", label: "Vendors", icon: "🏪" },
               { id: "customers", label: "Customers", icon: "🎂" },
               { id: "inventory", label: "Stock", icon: "📦" }
-            ].filter(tab => (tab.id !== "vendors" || isOwner)
-              && (!roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
+            ].filter(tab => tab.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(tab.id)).map(tab => (
               <button key={tab.id} onClick={() => { haptic(); setActiveTab(tab.id); }} 
                 style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", border: "none", borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left", background: activeTab === tab.id ? C.gold : "transparent", color: activeTab === tab.id ? "#fff" : C.gray, fontWeight: 700, fontSize: 14, transition: "all 0.2s" }}>
                 <span style={{ fontSize: 18 }}>{tab.icon}</span>{tab.label}
@@ -1566,8 +1566,7 @@ function StaffAppInner() {
           { id: "expenses", label: "💸 Kharcha" }, { id: "bookings", label: "📅 Bookings" },
           { id: "reports", label: "📈 Reports" }, { id: "vendors", label: "🏪 Vendors" }, { id: "attendance", label: "👥 Staff & Payroll" }, { id: "import", label: "📥 Import" }, { id: "customers", label: "🎂 Customers" },
         ].filter(tab => (tab.id !== "attendance" || isOwner)
-          && (tab.id !== "vendors" || isOwner)
-          && (!roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
+          && (tab.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
           <button key={tab.id} onClick={() => { haptic(); setActiveTab(tab.id); setSelectedTable(null); setOrdersRange(null); }} style={{ padding: isMobile ? "12px 12px" : "15px 20px", border: "none", background: "transparent", color: activeTab === tab.id ? C.gold : C.gray, fontWeight: 700, fontSize: isMobile ? 12 : 13, cursor: "pointer", borderBottom: activeTab === tab.id ? `3px solid ${C.gold}` : "3px solid transparent", whiteSpace: "nowrap", flexShrink: 0 }}>{tab.label}</button>
         ))}
       </div>
@@ -1664,7 +1663,7 @@ function StaffAppInner() {
         {activeTab === "audit" && <AuditLogView C={C} isMobile={isMobile} />}
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} />}
-        {activeTab === "vendors" && <VendorManagement isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
+        {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} />}
         {activeTab === "attendance" && <AttendanceView C={C} isMobile={isMobile} isOwner={isOwner} />}
         {activeTab === "import" && <ImportView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDone={() => {}} />}
         {activeTab === "customers" && <CustomersView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} orders={orders} loyaltyUsers={loyaltyUsers} />}
@@ -1696,8 +1695,7 @@ function StaffAppInner() {
               <div style={{ fontSize: 12, color: C.gray, marginTop: 2 }}>{staffData?.role || "waiter"}</div>
             </div>
             {[{ id: "parcel", label: "Parcel", icon: "🛍️" }, { id: "tables", label: "Tables", icon: "🍽️" }, { id: "orders", label: "Orders", icon: "📋" }, { id: "kot", label: "Kitchen", icon: "🍳" }, { id: "dashboard", label: "Dashboard", icon: "📊" }, { id: "history", label: "History", icon: "🕘" }, { id: "stock", label: "Stock", icon: "📦" }, { id: "bookings", label: "Bookings", icon: "📅" }, { id: "inventory", label: "Saman", icon: "🧾" }, { id: "audit", label: "Audit Log", icon: "📝" }, { id: "expenses", label: "Kharcha", icon: "💸" }, { id: "reports", label: "Reports / P&L", icon: "📈" }, { id: "vendors", label: "Vendors", icon: "🏪" }, { id: "attendance", label: "Staff & Payroll", icon: "👥" }, { id: "import", label: "Bulk Import", icon: "📥" }, { id: "customers", label: "Customers", icon: "🎂" }].filter(tab => (tab.id !== "attendance" || isOwner)
-              && (tab.id !== "vendors" || isOwner)
-              && (!roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
+              && (tab.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
               <button key={tab.id} onClick={() => { haptic(); setActiveTab(tab.id); setSidebarOpen(false); setSelectedTable(null); setOrdersRange(null); }} style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", border: "none", background: activeTab === tab.id ? C.goldLight : "transparent", color: activeTab === tab.id ? C.gold : C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
                 <span style={{ fontSize: 18 }}>{tab.icon}</span><span>{tab.label}</span>
               </button>
@@ -6498,7 +6496,10 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
 
   const addVendor = async () => {
     const n = newName.trim();
+    const rawPhone = newPhone.trim();
+    const phone = rawPhone ? normalizeIndianPhone(rawPhone) : "";
     if (!n) { toast("Vendor ka naam likho", "warning"); return; }
+    if (rawPhone && !phone) { toast("Vendor ka sahi 10-digit phone number likho", "warning"); return; }
     if (vendors.some((v) => String(v.name || "").trim().toLowerCase() === n.toLowerCase())) {
       toast("Is naam ka vendor pehle se hai", "warning");
       return;
@@ -6512,7 +6513,8 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
     setSaving(true);
     try {
       await addDoc(collection(db, "vendors"), {
-        name: n, phone: newPhone.trim(),
+        name: n, phone,
+        category: "Other",
         openingDue,
         active: true, createdAt: Date.now(),
       });
@@ -6809,7 +6811,7 @@ function ImportView({ C, isMobile, isOwner, waiterName, onDone }) {
       for (const vName of newVendorNames) {
         try {
           const ref = await addDoc(collection(db, "vendors"), {
-            name: vName, phone: "", openingDue: 0, active: true, createdAt: Date.now(),
+            name: vName, phone: "", category: "Other", openingDue: 0, active: true, createdAt: Date.now(),
           });
           nameToId[vName.toLowerCase()] = ref.id;
           imported.vendors++;
