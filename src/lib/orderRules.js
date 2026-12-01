@@ -29,13 +29,14 @@ export const nextKitchenStatus = (order) => {
   return null;
 };
 
-// Due = udhaar, abhi paisa nahi aaya
-export const isDue = (o) => o.paymentStatus === "due" && !o.paid && !isCancelled(o);
+// Due = an unpaid order with an outstanding balance.
+export const isDueOrder = (o) => ["due", "partial"].includes(o.paymentStatus) && !o.paid && !isCancelled(o);
+export const isDue = isDueOrder;
 
 // Chalu order (table/parcel): unpaid, due nahi, cancelled nahi, aur 18 ghante ke andar
 const isOpenBase = (o) =>
   !isCancelled(o) && !o.paid &&
-  o.paymentStatus !== "due" && !PAID_STATUSES.includes(o.paymentStatus) &&
+  !["due", "partial"].includes(o.paymentStatus) && !PAID_STATUSES.includes(o.paymentStatus) &&
   Date.now() - (o.createdAt || 0) < OPEN_WINDOW_MS;
 
 export const isOpenParcel = (o) => o.orderType === "parcel" && isOpenBase(o);
@@ -43,7 +44,7 @@ export const isOpenDineIn = (o) => o.orderType === "dine_in" && isOpenBase(o);
 
 // "Active" = unpaid, due nahi, cancelled nahi (Tables, Dashboard, Orders tab teeno yahi)
 const isActiveOrderAt = (order, now) =>
-  !isCancelled(order) && !order.paid && order.paymentStatus !== "due" &&
+  !isCancelled(order) && !order.paid && !["due", "partial"].includes(order.paymentStatus) &&
   now - (order.createdAt || 0) < OPEN_WINDOW_MS;
 export const isActiveOrder = (order) => isActiveOrderAt(order, Date.now());
 
@@ -71,12 +72,35 @@ export const getOrderMetrics = (orders, now = Date.now()) => {
 
 // "Paid" karte waqt Firestore me jo fields likhni hain.
 export const buildPaidPatch = (order, mode, by) => {
+  const paidAt = Date.now();
+  const total = Math.max(0, Math.round((Number(order.finalTotal) || 0) * 100) / 100);
+  const advanceReceived = Math.min(total, Math.max(0, Number(order.advanceReceived) || 0));
+  const settledAmount = total - advanceReceived;
+  const paymentEvents = Array.isArray(order.paymentEvents) ? [...order.paymentEvents] : [];
+  if (paymentEvents.length === 0 && advanceReceived > 0) {
+    paymentEvents.push({
+      kind: "advance",
+      amount: advanceReceived,
+      mode: order.payment || mode,
+      at: order.advanceAt || order.dueAt || order.createdAt || paidAt,
+    });
+  }
+  if (settledAmount > 0) {
+    paymentEvents.push({ kind: "settlement", amount: settledAmount, mode, at: paidAt });
+  }
   const patch = {
     paid: true,
     paymentStatus: "paid",
-    paidAt: Date.now(),
+    paidAt,
     paidBy: by || "Staff",
-    payment: mode,
+    payment: advanceReceived > 0 ? order.payment || mode : mode,
+    advanceReceived,
+    amountPaid: total,
+    amountDue: 0,
+    settledAmount,
+    settledPaymentMode: mode,
+    settledAt: paidAt,
+    paymentEvents,
   };
   
   // Paid dine-in and pickup orders are served; delivery status stays with the rider.

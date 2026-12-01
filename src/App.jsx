@@ -36,8 +36,10 @@ if (typeof window !== "undefined") {
 /* eslint-disable react-hooks/exhaustive-deps, no-unused-vars */
 
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
-import { db, auth, authReady } from "./firebase";
-import { isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
+import { db, auth, authReady, functions } from "./firebase";
+import { httpsCallable } from "firebase/functions";
+import { isDeliveryOrder, nextKitchenStatus, isDue, isDueOrder } from "./lib/orderRules";
+import { advancePaymentFields, calculateAdvancePayment, collectedAmount, outstandingDue } from "./lib/billing";
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged, signInAnonymously, RecaptchaVerifier, linkWithPhoneNumber, PhoneAuthProvider, signInWithCredential, setPersistence, browserLocalPersistence } from "firebase/auth";
 import {
   collection, doc, setDoc, onSnapshot, updateDoc, deleteDoc,
@@ -2200,8 +2202,12 @@ ${gstRate > 0 ? `<tr><td>CGST @ ${gstRate / 2}%</td><td style="text-align:right"
 ${calc.delivery > 0 ? `<tr><td>Delivery</td><td style="text-align:right">+₹${calc.delivery}</td></tr>` : ""}
 <tr class="grand"><td>GRAND TOTAL</td><td style="text-align:right">₹${total}</td></tr>
 </table>
+<table>
+<tr><td>Advance Received</td><td style="text-align:right">₹${Number(order.advanceReceived) || 0}</td></tr>
+<tr><td>${order.paid ? "Balance Paid" : "Balance Due"}</td><td style="text-align:right">₹${order.paid ? Number(order.settledAmount ?? Math.max(0, total - (Number(order.advanceReceived) || 0))) : Number(order.amountDue ?? Math.max(0, total - (Number(order.advanceReceived) || 0)))}</td></tr>
+</table>
 <div class="line"></div>
-<div class="center"><span class="badge">${payLabel}</span><span class="badge">${order.paymentStatus === "paid" ? "PAID" : "PENDING"}</span></div>
+<div class="center"><span class="badge">${payLabel}</span><span class="badge">${escapeHtml(order.paymentStatus || "pending").toUpperCase()}</span></div>
 ${notes ? `<div style="font-size:10px;margin-top:8px;border-top:1px dashed #000;padding-top:6px"><b>Notes:</b> ${escapeHtml(notes)}</div>` : ""}
 <div class="center" style="font-size:10px;margin-top:10px">** Thank you! Visit again **<br/>${escapeHtml(RESTAURANT.tagline)}</div>
 </body></html>`);
@@ -2223,7 +2229,8 @@ const deriveBill = (o) => ({
   table: Number(o.table) || 1,
   orderType: o.orderType || "dine_in",
   waiter: o.waiter || "",
-  sendKot: !!o.isDraft
+  sendKot: !!o.isDraft,
+  advanceReceived: o.advanceReceived == null ? "" : String(o.advanceReceived)
 });
 
 // Staff wale POS ka hi logic — waiter ke liye
@@ -2238,6 +2245,7 @@ function POSController({ initialOrder, orders, menu, categories, viewMode, place
   const [discPct, setDiscPct] = useState(init.discPct);
   const [payMode, setPayMode] = useState(init.payMode);
   const [payStatus, setPayStatus] = useState(init.payStatus);
+  const [advanceReceived, setAdvanceReceived] = useState(init.advanceReceived);
   const [custName, setCustName] = useState(init.custName);
   const [custPhone, setCustPhone] = useState(init.custPhone);
   const [gstin, setGstin] = useState(init.gstin);
@@ -2261,6 +2269,7 @@ function POSController({ initialOrder, orders, menu, categories, viewMode, place
     setBillOrder(o); setItems(d.items); setGstRate(d.gstRate); setGstCustom("");
     setDisc(d.disc); setDiscPct(d.discPct); setPayMode(d.payMode); setPayStatus(d.payStatus);
     setCustName(d.custName); setCustPhone(d.custPhone); setGstin(d.gstin); setNotes(d.notes);
+    setAdvanceReceived(d.advanceReceived);
     setTable(d.table); setOrderType(d.orderType); setWaiter(d.waiter); setSendKot(d.sendKot);
   };
 
@@ -2278,13 +2287,21 @@ function POSController({ initialOrder, orders, menu, categories, viewMode, place
   const saveBill = async (override = {}) => {
     try {
       const { sub, gstRate: gr, gst, discPctAmt, discAmt, total } = calc;
+      const accounting = advancePaymentFields(calc.total, override.advanceReceived ?? advanceReceived, {
+        paid: (override.payStatus ?? payStatus) === "paid",
+        paymentMode: payMode,
+        existingOrder: billOrder,
+        paidBy: (auth.currentUser && auth.currentUser.email) || "waiter",
+        dueName: custName,
+        duePhone: custPhone,
+      });
+      if (!accounting.valid) throw new Error("Advance amount must be between 0 and the bill total.");
       const updated = {
         items: items.map(({ _rowId, _new, _origQty, ...rest }) => (!billOrder.isDraft && _new ? { ...rest, kotNumber: getNextKotNo(billOrder) } : rest)),
         subtotal: sub, gstRate: gr, gstAmount: gst,
         billDiscount: discAmt, billDiscountPct: discPct, billDiscountAmt: discPctAmt,
         finalTotal: total, payment: payMode,
-        paid: (override.payStatus ?? payStatus) === "paid",
-        paymentStatus: override.payStatus ?? payStatus,
+        ...accounting.fields,
         customer: { ...(billOrder.customer || {}), name: custName || "Walk-in", phone: custPhone || "WALK-IN" },
         customerGstin: gstin || "", notes,
         billEditedAt: Date.now(),
@@ -2330,14 +2347,17 @@ await guardedOrderUpdate(billOrder, clean);
     }
   };
 
-  const onAction = async (mode) => {
+  const onAction = async (mode, receivedAdvance) => {
     if (saving) return;
     if (items.length === 0) { alert("⚠️ Pehle items add karo"); return; }
     setSaving(true);
     try {
       const wasDraft = !!billOrder.isDraft;
       // Waiter mode: koi print nahi — sirf save / KOT kitchen ko
-      const saved = await saveBill({});
+      const saved = await saveBill({
+        advanceReceived: receivedAdvance,
+        payStatus: mode === "paid" ? "paid" : payStatus,
+      });
       if (!saved) return;
       addDoc(collection(db, "auditLogs"), { orderId: saved.id, action: "save", by: (auth.currentUser && auth.currentUser.email) || "?", before: getOrderTotal(billOrder), after: saved.finalTotal, at: Date.now() }).catch(() => {});
       onClose();
@@ -2355,6 +2375,7 @@ await guardedOrderUpdate(billOrder, clean);
       gstCustom={gstCustom} setGstCustom={setGstCustom} disc={disc} setDisc={setDisc}
       discPct={discPct} setDiscPct={setDiscPct} payMode={payMode} setPayMode={setPayMode}
       payStatus={payStatus} setPayStatus={setPayStatus} notes={notes} setNotes={setNotes}
+      advanceReceived={advanceReceived} setAdvanceReceived={setAdvanceReceived}
       showBillNo={showBillNo} setShowBillNo={setShowBillNo} saving={saving}
       hidePrint waiterMode={waiterMode}
       onClose={onClose} onOpenOrder={load} onAction={onAction}
@@ -2553,6 +2574,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const lastPlacedOrderRef = useRef(null);
   const aiTimerRef = useRef(null);
   const waiterLock = usePinLockout();  const [cart, setCart] = useState({});
+  const [selectedCombos, setSelectedCombos] = useState({});
   const [showAiModal, setShowAiModal] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
@@ -2724,10 +2746,12 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
   const item = menu.find((m) => m.id === id);
   return s + getCartLineTotal(entry, item);
 }, 0);
-  const deliveryFee = orderType === "parcel" ? 0 : 0;
+  const deliveryFee = fulfillmentMode === "delivery" ? 40 : 0;
   const finalDeliveryFee = (typeof guestMode !== 'undefined' && guestMode) ? 0 : deliveryFee;
   useEffect(() => { if (appliedDiscount > 0 && subtotal < couponMin) setAppliedDiscount(0); }, [appliedDiscount, couponMin, subtotal]);
-  const discountAmount = Math.round((subtotal * appliedDiscount) / 100);
+  const rewardDiscount = claimedReward ? Number(menu.find((item) => item.name === claimedReward.item)?.price) || 0 : 0;
+  const pricingSubtotal = subtotal + rewardDiscount;
+  const discountAmount = Math.round((pricingSubtotal * appliedDiscount) / 100);
 
 
   const cartTotal = Math.max(0, subtotal - discountAmount) + deliveryFee;
@@ -2752,14 +2776,14 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
 
 // 👇 VIP wala code yahan aayega 👇
 const isVip = activeUser?.isVip === true;
-const vipDiscount = isVip ? Math.round(subtotal * 0.20) : 0; 
+const vipDiscount = isVip ? Math.round(pricingSubtotal * 0.20) : 0;
 
 const currentCoins = activeUser ? activeUser.coins : 0;
 const loyaltyTier = getLoyaltyTier(currentCoins);
-const loyaltyDiscount = activeUser && appliedDiscount === 0 ? Math.round(loyaltyTier.discount * subtotal) : 0;
+const loyaltyDiscount = activeUser && appliedDiscount === 0 ? Math.round(loyaltyTier.discount * pricingSubtotal) : 0;
 
 // Final Total (isme vipDiscount minus ho raha hai)
-const finalTotal = Math.max(0, subtotal - discountAmount - loyaltyDiscount - vipDiscount) + deliveryFee;
+const finalTotal = Math.max(0, pricingSubtotal + deliveryFee - discountAmount - loyaltyDiscount - vipDiscount - rewardDiscount);
 const newEarnedCoins = Math.floor(finalTotal / (Number(loyaltyRules?.rate) || 10));
 const myActiveOrders = orders.filter(o => myOrderIds.includes(o.id) && !o.waiter && !o.takenBy && o.status !== "served" && o.status !== "cancelled" && !(o.paid && o.orderType !== "parcel") && Date.now() - (o.createdAt || 0) < 12 * 3600000);
 
@@ -2890,6 +2914,7 @@ const mine = orders.filter((o) => o.createdBy === uid && !o.waiter && !o.takenBy
       }
     }
 
+    setSelectedCombos({});
     setCart((prev) => {
       const next = { ...prev };
       if (q <= 0) delete next[id];
@@ -3427,6 +3452,7 @@ const handleWaiterPinSubmitOld = () => {
       });
 
       const order = {
+        customerCheckout: true,
         id: orderId,
         table: isDelivery ? 0 : table,
         orderType: fulfillmentMode === "dine_in" ? "dine_in" : "parcel",
@@ -3442,8 +3468,10 @@ const handleWaiterPinSubmitOld = () => {
           pincode: isDelivery ? custPinCode : ""
         },
         items: initialItems,
+        comboSelections: Object.entries(selectedCombos).map(([id, count]) => ({ id, count })),
         claimedReward: claimedReward ? claimedReward.item : null,
         rewardUsedCoins: claimedReward ? claimedReward.cost : 0,
+        rewardDiscount,
         earnedCoins: newEarnedCoins,
         discount: appliedDiscount,
         couponCode: appliedDiscount > 0 ? couponCode.toUpperCase().trim() : "",
@@ -3461,19 +3489,20 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         kots: [{ id: uid("kot"), kotNumber: 1, items: initialItems, createdAt: Date.now(), status: "new", isRunning: false }]
       };
 
-      await placeOrder(order);
+      const savedOrder = await placeOrder(order);
+      const placedOrder = savedOrder || order;
 
       pendingOrderIdRef.current = null;
       console.log("SENDING CUSTOMER:", order.customer);
       const orderHistory = safeJSON('eatpark_orders', []);
-      orderHistory.push(order);
+      orderHistory.push(placedOrder);
       safeSet('eatpark_orders', orderHistory.slice(-30));
 
       const customerData = safeJSON('eatpark_customer', {});
       customerData.lastOrderDate = Date.now();
       if (paymentInfo.paid) {
         customerData.totalOrders = (customerData.totalOrders || 0) + 1;
-        customerData.totalSpent = (customerData.totalSpent || 0) + finalTotal;
+        customerData.totalSpent = (customerData.totalSpent || 0) + placedOrder.finalTotal;
       }
       safeSet('eatpark_customer', customerData);
       try {
@@ -3485,12 +3514,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         if (custPhone.trim().length >= 10) await updateDoc(doc(db, "customers", custPhone), _cPatch);
       } catch (e) { }
 
-      if (paymentMethod === "upi") setTimeout(() => openUpiApp(finalTotal, orderId), 700);
-      consumeFlashStock(initialItems);
+      if (paymentMethod === "upi") setTimeout(() => openUpiApp(placedOrder.finalTotal, orderId), 700);
 
       const claimedText = claimedReward ? `\n🎁 *Free Reward:* ${claimedReward.item}` : "";
       const scheduleText = isScheduled && scheduleDate && scheduleTime ? `\n📅 *Scheduled:* ${scheduleDate} at ${scheduleTime}` : "";
-      const waText = `🚨 *NEW ORDER* (#${orderId.slice(1, 5).toUpperCase()})\n\n*Type:* ${orderType === 'parcel' ? '🛍️ Parcel' : `🍽️ Table ${table}`}\n*Customer:* ${custName} (${custPhone})\n` + (orderType === 'parcel' ? `*Address:* ${custAddress}\n\n` : `\n`) + `*Items:* ${itemStrings}${claimedText}\n` + (appliedDiscount > 0 ? `*Coupon:* ${appliedDiscount}%\n` : ``) + (loyaltyDiscount > 0 ? `*Loyalty:* ${loyaltyTier.name}\n` : ``) + `*Total:* ₹${finalTotal}\n*Payment:* ${paymentMethod} (${paymentInfo.paid ? "PAID" : "PENDING"})\n` + scheduleText + (notes ? `\n*Notes:* ${notes}` : ``);
+      const waText = `🚨 *NEW ORDER* (#${orderId.slice(1, 5).toUpperCase()})\n\n*Type:* ${orderType === 'parcel' ? '🛍️ Parcel' : `🍽️ Table ${table}`}\n*Customer:* ${custName} (${custPhone})\n` + (orderType === 'parcel' ? `*Address:* ${custAddress}\n\n` : `\n`) + `*Items:* ${itemStrings}${claimedText}\n` + (appliedDiscount > 0 ? `*Coupon:* ${appliedDiscount}%\n` : ``) + (loyaltyDiscount > 0 ? `*Loyalty:* ${loyaltyTier.name}\n` : ``) + `*Total:* ₹${placedOrder.finalTotal}\n*Payment:* ${paymentMethod} (${paymentInfo.paid ? "PAID" : "PENDING"})\n` + scheduleText + (notes ? `\n*Notes:* ${notes}` : ``);
       const link = document.createElement('a');
       link.href = `https://wa.me/${RESTAURANT.whatsapp}?text=${encodeURIComponent(waText)}`;
       /* WhatsApp band */
@@ -3499,8 +3527,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       sendPushNotification("🛎️ New Order", `Order #${orderId.slice(1, 5)} - ₹${finalTotal}`);
       setMyOrderIds(prev => [...prev, orderId]);
       setCart({});
-      lastPlacedOrderRef.current = order;
-      setNotes(""); setClaimedReward(null); setCartOpen(false); setActiveModal('orderSuccess');
+      lastPlacedOrderRef.current = placedOrder;
+      setNotes(""); setClaimedReward(null); setSelectedCombos({}); setCartOpen(false); setActiveModal('orderSuccess');
       setFulfillmentMode("dine_in");
       setOrderType("dine_in");
       if (table === 0) setTable(1);
@@ -3518,7 +3546,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       setIsProcessingPayment(false);
       submitLockRef.current = false;
     }
-  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, orderType, table, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, notes, menu, placeOrder, sendPushNotification, consumeFlashStock, showToast]);
+  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, orderType, table, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, rewardDiscount, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, notes, menu, placeOrder, sendPushNotification, showToast, selectedCombos]);
 
   
  const handleBooking = async () => {
@@ -3583,6 +3611,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       const finalPrice = Number(combo.finalPrice);
       if (!(totalMenuPrice > 0) || !Number.isFinite(finalPrice)) { showToast("⚠️ Combo ka price set nahi hai", 'warning'); return; }
       const ratio = finalPrice / totalMenuPrice;
+      setSelectedCombos((previous) => ({ ...previous, [combo.id]: (previous[combo.id] || 0) + 1 }));
       setCart(prev => {
         const next = { ...prev };
         lines.forEach(l => {
@@ -4875,7 +4904,8 @@ function BillPOSScreenInner(p) {
 
   const chip = (on, color = "#DC2626") => ({ padding: isDesktop ? "7px 14px" : "8px 12px", borderRadius: 6, border: `1px solid ${on ? color : (isDark ? "#273449" : "#E5E7EB")}`, background: on ? color : (isDark ? "#161F2F" : "#fff"), color: on ? "#fff" : (isDark ? "#8B9BB4" : "#374151"), fontWeight: 600, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit", transition: "all 0.15s ease", boxShadow: on ? `0 1px 3px ${color}40` : "none" });
   const lbl = { fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.4, color: isDark ? "#8B9BB4" : COLORS.textLight, minWidth: isDesktop ? 34 : 30 };
-  const disabled = p.saving || items.length === 0;
+  const advance = calculateAdvancePayment(calc.total, p.advanceReceived);
+  const disabled = p.saving || items.length === 0 || !advance.valid;
   const footBtn = (bg, color, border) => ({ flex: 1, padding: isDesktop ? "11px 12px" : "9px 6px", borderRadius: 6, border: border || "none", background: disabled ? "#F3F4F6" : bg, color: disabled ? "#9CA3AF" : color, fontWeight: 700, fontSize: 13, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "inherit", transition: "all 0.15s ease" });
   const actBtn = (bg, color, border) => ({ display: "none", flex: 1, padding: "11px 6px", borderRadius: 10, border: border || "none", background: disabled ? COLORS.paper2 : bg, color: disabled ? COLORS.textLight : color, fontWeight: 800, fontSize: 13, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "inherit" });
   const qtyBtn = { width: isDesktop ? 24 : 28, height: isDesktop ? 24 : 28, border: "none", background: "transparent", color: COLORS.sage, fontSize: 16, fontWeight: 800, cursor: "pointer", padding: 0 };
@@ -5069,6 +5099,14 @@ function BillPOSScreenInner(p) {
         </button>
       </div>
 
+      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700 }}>
+        <span>Advance received</span>
+        <input aria-label="Advance received" type="number" min={0} max={calc.total} step="0.01"
+          value={p.advanceReceived} disabled={order.paid}
+          onChange={(event) => p.setAdvanceReceived(event.target.value)} style={{ ...inp, width: 120 }} />
+        {!advance.valid && <span role="alert" style={{ color: COLORS.error }}>Enter 0 to ₹{calc.total}</span>}
+      </label>
+
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <div style={{ flex: 1, minWidth: 120, display: "flex", flexDirection: "column", gap: 4 }}>
           {(presets.notes || []).length > 0 && (
@@ -5098,17 +5136,19 @@ function BillPOSScreenInner(p) {
         {p.disc > 0 && <div style={{ display: "flex", justifyContent: "space-between", color: COLORS.success }}><span>Extra discount</span><b>-₹{calc.discAmt}</b></div>}
         {calc.gstRate > 0 && <div style={{ display: "flex", justifyContent: "space-between", color: COLORS.copper }}><span>GST {calc.gstRate}%</span><b>+₹{calc.gst}</b></div>}
         {calc.delivery > 0 && <div style={{ display: "flex", justifyContent: "space-between", color: COLORS.copper }}><span>Delivery</span><b>+₹{calc.delivery}</b></div>}
+        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Advance Received</span><b>₹{advance.advanceReceived.toFixed(2)}</b></div>
+        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Balance To Pay</span><b>₹{advance.balance.toFixed(2)}</b></div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 20, fontWeight: 900, borderTop: `2px solid ${COLORS.ink}`, paddingTop: 10, marginTop: 8 }}>
           <span style={{ letterSpacing: "0.05em" }}>TOTAL</span><span style={{ color: COLORS.copper, fontFamily: "'JetBrains Mono', monospace", fontSize: 22 }}>₹{calc.total}</span>
         </div>
       </div>
 
       <div style={{ display: "flex", gap: 6 }}>
-        <button type="button" disabled={disabled} onClick={() => p.onAction("save")} style={actBtn("transparent", COLORS.sage, `2px solid ${COLORS.sage}`)}>
+        <button type="button" disabled={disabled} onClick={() => p.onAction("save", p.advanceReceived)} style={actBtn("transparent", COLORS.sage, `2px solid ${COLORS.sage}`)}>
           {p.saving ? "⏳..." : (isDraft && p.sendKot ? "🍳 KOT Bhejo" : "💾 Save")}
         </button>
-        <button type="button" disabled={disabled} onClick={() => p.onAction("print")} style={actBtn(COLORS.info, "#fff")}>🖨️ Save & Print</button>
-        <button type="button" disabled={disabled} onClick={() => p.onAction("paid")} style={actBtn(COLORS.sage, "#fff")}>✓ Paid & Print</button>
+        <button type="button" disabled={disabled} onClick={() => p.onAction("print", p.advanceReceived)} style={actBtn(COLORS.info, "#fff")}>🖨️ Save & Print</button>
+        <button type="button" disabled={disabled} onClick={() => p.onAction("paid", p.advanceReceived)} style={actBtn(COLORS.sage, "#fff")}>✓ Paid & Print</button>
       </div>
     </div>
   );
@@ -5126,13 +5166,13 @@ function BillPOSScreenInner(p) {
         {(isDesktop || tab === "bill") && (
           <div style={{ order: 99, display: "flex", gap: 8, alignItems: "center", flexShrink: 0, padding: "10px 16px", background: isDark ? "#0B111A" : "#F9FAFB", borderTop: `1px solid #E5E7EB` }}>
             <div style={{ fontWeight: 800, fontSize: 16, color: "#DC2626", fontFamily: "'JetBrains Mono', monospace", minWidth: 80 }}>₹{calc.total}</div>
-            <button type="button" disabled={disabled} onClick={() => p.onAction("save")} style={footBtn("#DC2626", "#fff")}>
+            <button type="button" disabled={disabled} onClick={() => p.onAction("save", p.advanceReceived)} style={footBtn("#DC2626", "#fff")}>
               {p.saving ? "⏳..." : (isDraft && p.sendKot ? "🍳 Send KOT" : "💾 Save")}
             </button>
             {!p.hidePrint && (
               <>
-                <button type="button" disabled={disabled} onClick={() => p.onAction("print")} style={footBtn(COLORS.info, "#fff")}>🖨️ Print</button>
-                <button type="button" disabled={disabled} onClick={() => p.onAction("paid")} style={footBtn(COLORS.sage, "#fff")}>✓ Paid + Print</button>
+                <button type="button" disabled={disabled} onClick={() => p.onAction("print", p.advanceReceived)} style={footBtn(COLORS.info, "#fff")}>🖨️ Print</button>
+                <button type="button" disabled={disabled} onClick={() => p.onAction("paid", p.advanceReceived)} style={footBtn(COLORS.sage, "#fff")}>✓ Paid + Print</button>
               </>
             )}
           </div>
@@ -5182,6 +5222,7 @@ function StaffView({ menu = [], orders, advanceStatus, requestPinPrompt, calls, 
   const [billDiscountPct, setBillDiscountPct] = useState(0);
   const [billPayMode, setBillPayMode] = useState("cash");
   const [billPayStatus, setBillPayStatus] = useState("paid");
+  const [billAdvanceReceived, setBillAdvanceReceived] = useState("");
   const [billCustomerName, setBillCustomerName] = useState("");
   const [billCustomerPhone, setBillCustomerPhone] = useState("");
   const [billCustomerGstin, setBillCustomerGstin] = useState("");
@@ -5283,6 +5324,7 @@ const o = order;
     setBillDiscountPct(order.billEditedAt ? (order.billDiscountPct || 0) : (order.discount || 0));
     setBillPayMode(order.payment || "cash");
     setBillPayStatus(order.paid ? "paid" : "pending");
+    setBillAdvanceReceived(order.advanceReceived == null ? "" : String(order.advanceReceived));
     setBillCustomerName(isWalkIn(order.customer?.name) ? "" : (order.customer?.name || ""));
     setBillCustomerPhone(isWalkIn(order.customer?.phone) ? "" : (order.customer?.phone || ""));
     setBillCustomerGstin(order.customerGstin || "");
@@ -5333,14 +5375,17 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
     } catch (e) { console.error("KOT print error:", e); next(); }
   };
 
-  const handleBillAction = async (mode) => {
+  const handleBillAction = async (mode, advanceReceived) => {
     if (billSaving || !billOrder) return;
     if (billEditItems.length === 0) { alert("⚠️ Pehle items add karo"); return; }
     setBillSaving(true);
     try {
       const wasDraft = !!billOrder.isDraft;
       const sendKot = billSendKot;
-      const saved = await saveBillEdits(mode === "paid" ? { payStatus: "paid" } : {});
+      const saved = await saveBillEdits({
+        advanceReceived,
+        ...(mode === "paid" ? { payStatus: "paid" } : {}),
+      });
       if (!saved) return;
       const itemsSnapshot = billEditItems;
       if (mode === "paid" && saved.status === "ready") await advanceStatus(saved.id, "ready");
@@ -5354,12 +5399,15 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
     }
   };
 
-  const handleBillActionOld = async (mode) => {
+  const handleBillActionOld = async (mode, advanceReceived) => {
     if (billSaving || !billOrder) return;
     if (billEditItems.length === 0) { alert("⚠️ Pehle items add karo"); return; }
     setBillSaving(true);
     try {
-      const saved = await saveBillEdits(mode === "paid" ? { payStatus: "paid" } : {});
+      const saved = await saveBillEdits({
+        advanceReceived,
+        ...(mode === "paid" ? { payStatus: "paid" } : {}),
+      });
       if (!saved) return;
       const itemsSnapshot = billEditItems;
       if (mode === "paid" && saved.status === "ready") await advanceStatus(saved.id, "ready");
@@ -5388,6 +5436,15 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
     if (!billOrder) return null;
     try {
       const { sub, gstRate, gst, discPctAmt, discAmt, total } = billCalc;
+      const accounting = advancePaymentFields(total, override.advanceReceived ?? billAdvanceReceived, {
+        paid: (override.payStatus ?? billPayStatus) === "paid",
+        paymentMode: billPayMode,
+        existingOrder: billOrder,
+        paidBy: (auth.currentUser && auth.currentUser.email) || "staff",
+        dueName: billCustomerName,
+        duePhone: billCustomerPhone,
+      });
+      if (!accounting.valid) throw new Error("Advance amount must be between 0 and the bill total.");
       const updated = {
         items: billEditItems.map(({ _rowId, _new, _origQty, ...rest }) => (!billOrder.isDraft && _new ? { ...rest, kotNumber: getNextKotNo(billOrder) } : rest)),
         subtotal: sub,
@@ -5398,8 +5455,7 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
         billDiscountAmt: discPctAmt,
         finalTotal: total,
         payment: billPayMode,
-        paid: (override.payStatus ?? billPayStatus) === "paid",
-        paymentStatus: override.payStatus ?? billPayStatus,
+        ...accounting.fields,
         customer: {
           ...(billOrder.customer || {}),
           name: billCustomerName || "Walk-in",
@@ -5545,10 +5601,14 @@ ${order.waiter ? `<div style="font-size:10px;margin-top:4px">Waiter: ${escapeHtm
   <tr class="grand"><td>GRAND TOTAL</td><td style="text-align:right">₹${total}</td></tr>
 </table>
 
+<table class="totals">
+  <tr><td>Advance Received</td><td style="text-align:right">₹${Number(order.advanceReceived) || 0}</td></tr>
+  <tr><td>${order.paid ? "Balance Paid" : "Balance Due"}</td><td style="text-align:right">₹${order.paid ? Number(order.settledAmount ?? Math.max(0, total - (Number(order.advanceReceived) || 0))) : Number(order.amountDue ?? Math.max(0, total - (Number(order.advanceReceived) || 0)))}</td></tr>
+</table>
 <div class="line"></div>
 <div class="center">
   <span class="badge">${payLabel}</span>
-  <span class="badge">${order.paymentStatus === "paid" ? "PAID" : "PENDING"}</span>
+  <span class="badge">${escapeHtml(order.paymentStatus || "pending").toUpperCase()}</span>
 </div>
 
 ${billNotes ? `<div style="font-size:10px;margin-top:8px;border-top:1px dashed #000;padding-top:6px"><b>Notes:</b> ${escapeHtml(billNotes)}</div>` : ""}
@@ -5718,6 +5778,7 @@ ${billNotes ? `<div style="font-size:10px;margin-top:8px;border-top:1px dashed #
           discPct={billDiscountPct} setDiscPct={setBillDiscountPct}
           payMode={billPayMode} setPayMode={setBillPayMode}
           payStatus={billPayStatus} setPayStatus={setBillPayStatus}
+          advanceReceived={billAdvanceReceived} setAdvanceReceived={setBillAdvanceReceived}
           notes={billNotes} setNotes={setBillNotes}
           showBillNo={billShowBillNo} setShowBillNo={setBillShowBillNo}
           saving={billSaving}
@@ -8276,10 +8337,33 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   const removeOffer = async (id) => { await saveOffers(offersList.filter(o => o.id !== id)); };
 
   const placeOrder = async (order) => {
-    try { if (order.coinsClaimed === undefined) order.coinsClaimed = false; const _u = await ensureUser(); order.createdBy = _u.uid;
- await Promise.race([setOrderOnce(order), new Promise((_, rej) => setTimeout(() => rej(new Error("Internet slow hai, order confirm nahi hua. Dobara try karo")), 15000))
-]);
-    setOrdersState(prev => prev.some(x => x.id === order.id) ? prev : [...prev, order]); } catch (e) {
+    try {
+      if (order.coinsClaimed === undefined) order.coinsClaimed = false;
+      const currentUser = await ensureUser();
+      let savedOrder = order;
+      if (order.customerCheckout === true) {
+        try {
+          const response = await Promise.race([
+            httpsCallable(functions, "createCustomerOrder")({ order }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("Internet slow hai, order confirm nahi hua. Dobara try karo")), 15000)),
+          ]);
+          savedOrder = response.data.order;
+        } catch (error) {
+          if (error.code === "functions/not-found") {
+            throw new Error("Customer checkout requires the createCustomerOrder function to be deployed first.");
+          }
+          throw error;
+        }
+      } else {
+        order.createdBy = currentUser.uid;
+        await Promise.race([
+          setOrderOnce(order),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Internet slow hai, order confirm nahi hua. Dobara try karo")), 15000)),
+        ]);
+      }
+      setOrdersState((previous) => previous.some((item) => item.id === savedOrder.id) ? previous : [...previous, savedOrder]);
+      return savedOrder;
+    } catch (e) {
       console.error("placeOrder failed:", e.code, e.message);
       if (e.code === "Please contact to billing counter.") {
         throw new Error("Firestore rules 'orders' collection block kar rahi hain. Firebase Console → Rules check karo.");

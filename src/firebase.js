@@ -17,7 +17,7 @@ const app = initializeApp(firebaseConfig);
 
 // Auth Fix (Vite build white-screen issue)
 export const auth = getAuth(app);
-export const functions = getFunctions(app);
+export const functions = getFunctions(app, "us-central1");
 setPersistence(auth, browserLocalPersistence).catch((error) => {
   console.error("Auth persistence error:", error);
 });

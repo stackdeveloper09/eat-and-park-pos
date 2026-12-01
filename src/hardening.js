@@ -137,16 +137,45 @@ export async function markPaidSafe(orderId, paid, loyaltyRate, getOrderTotal) {
     if (!paid) { tx.update(oref, { paid: false }); return; }
     if (o.coinsClaimed) { tx.update(oref, { paid: true }); return; }
 
+    const paidAt = Date.now();
+    const total = Math.max(0, Math.round(num(o.finalTotal) * 100) / 100);
+    const advanceReceived = Math.min(total, Math.max(0, num(o.advanceReceived)));
+    const settledAmount = total - advanceReceived;
+    const paymentMode = o.settledPaymentMode || o.payment || "cash";
+    const paymentEvents = Array.isArray(o.paymentEvents) ? [...o.paymentEvents] : [];
+    if (paymentEvents.length === 0 && advanceReceived > 0) {
+      if (o.payment === "split" && o.paymentSplit) {
+        const cash = Math.min(advanceReceived, Math.max(0, num(o.paymentSplit.cash)));
+        const upi = Math.min(advanceReceived - cash, Math.max(0, num(o.paymentSplit.online)));
+        if (cash > 0) paymentEvents.push({ kind: "advance", amount: cash, mode: "cash", at: o.advanceAt || o.dueAt || o.createdAt || paidAt });
+        if (upi > 0) paymentEvents.push({ kind: "advance", amount: upi, mode: "upi", at: o.advanceAt || o.dueAt || o.createdAt || paidAt });
+      } else {
+        paymentEvents.push({
+          kind: "advance",
+          amount: advanceReceived,
+          mode: o.payment || "cash",
+          at: o.advanceAt || o.dueAt || o.createdAt || paidAt,
+        });
+      }
+    }
+    if (settledAmount > 0) {
+      paymentEvents.push({ kind: "settlement", amount: settledAmount, mode: paymentMode, at: paidAt });
+    }
+
     const phone = cleanPhone(o.customer?.phone);
-    const earned = Math.floor(getOrderTotal(o) / (Number(loyaltyRate) || 10));
-    const used = Math.max(0, num(o.rewardUsedCoins));
+    const earned = o.earnedCoins == null
+      ? Math.floor(getOrderTotal(o) / (Number(loyaltyRate) || 10))
+      : Math.max(0, num(o.earnedCoins));
+    const used = o.rewardCoinsDeducted === true ? 0 : Math.max(0, num(o.rewardUsedCoins));
 
     let usnap = null;
     const uref = isValidPhone(phone) ? doc(db, "loyaltyUsers", phone) : null;
     if (uref && (earned || used)) usnap = await tx.get(uref); // all reads before writes
 
     if (uref && usnap) {
-      const next = Math.max(0, num(usnap.exists() ? usnap.data().coins : 0) + earned - used);
+      const currentCoins = num(usnap.exists() ? usnap.data().coins : 0);
+      if (currentCoins < used) throw new Error("Not enough loyalty coins to redeem this reward.");
+      const next = currentCoins + earned - used;
       if (usnap.exists()) tx.update(uref, { coins: next });
       else tx.set(uref, { phone, name: o.customer?.name || "Guest", coins: next });
       const ts = Date.now();
@@ -154,7 +183,21 @@ export async function markPaidSafe(orderId, paid, loyaltyRate, getOrderTotal) {
       if (earned > 0) tx.set(doc(db, "coinHistory", orderId + "_earn"), { phone, coins: earned, reason: `Order #${tag}`, timestamp: ts });
       if (used > 0) tx.set(doc(db, "coinHistory", orderId + "_use"), { phone, coins: -used, reason: `Redeemed #${tag}`, timestamp: ts });
     }
-    tx.update(oref, { paid: true, coinsClaimed: true });
+    tx.update(oref, {
+      paid: true,
+      paymentStatus: "paid",
+      payment: advanceReceived > 0 ? o.payment || paymentMode : paymentMode,
+      advanceReceived,
+      amountPaid: total,
+      amountDue: 0,
+      settledAmount,
+      settledPaymentMode: paymentMode,
+      settledAt: paidAt,
+      paidAt,
+      paymentEvents,
+      coinsClaimed: true,
+      rewardCoinsDeducted: o.rewardCoinsDeducted === true || used > 0,
+    });
   });
 }
 

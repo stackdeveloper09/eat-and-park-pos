@@ -7,9 +7,9 @@ import StaffPayroll from "./Staff";
 import StaffPasswordChange from "./StaffPasswordChange";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
-import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
+import { PAID_STATUSES, OPEN_WINDOW_MS, isDue, isDueOrder, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
-import { paymentBreakdown, partialPayment, splitPayment, outstandingDue, collectedAmount } from "./lib/billing";
+import { calculateGstOnCashDiscountedTaxable, calculateSplitTarget, paymentBreakdown, partialPayment, splitPayment, outstandingDue, collectedAmount } from "./lib/billing";
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "firebase/auth";
 import {
   collection, doc, setDoc, onSnapshot, getDoc, updateDoc, addDoc,
@@ -529,7 +529,7 @@ const STATUS_FLOW = ["new", "preparing", "ready", "out_for_delivery", "served"];
 const orderStatusLabel = (status) => STATUS[status]?.label || String(status || "");
 const orderPaymentLabel = (order) => order.paid || PAID_STATUSES.includes(order.paymentStatus)
   ? "Paid"
-  : order.paymentStatus === "due" ? "Due" : "Unpaid";
+  : isDue(order) ? "Due" : "Unpaid";
 const getOrderMetricsForUI = (orders) => {
   const list = Array.isArray(orders) ? orders : [];
   return {
@@ -1336,7 +1336,7 @@ function StaffAppInner() {
       }
     });
     const unsubDue = onSnapshot(
-      query(collection(db, "orders"), where("paymentStatus", "==", "due")),
+      query(collection(db, "orders"), where("paymentStatus", "in", ["due", "partial"])),
       (snap) => setDueOrders(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
       (err) => {
         if (err.code === "permission-denied") {
@@ -2311,7 +2311,7 @@ function OrderDetailDrawer({ C, isMobile, order, isOwner, openStatusOnOpen, onCl
     setDraft({
       name: order.customer?.name && !isWalkInStr(order.customer.name) ? String(order.customer.name) : "",
       phone: String(order.customer?.phone || order.phone || order.duePhone || ""),
-      payment: String(order.payment || (order.paymentStatus === "due" ? "due" : "cash")),
+      payment: String(order.payment || (isDueOrder(order) ? "due" : "cash")),
     });
     setStatusMenuOpen(Boolean(openStatusOnOpen));
   }, [order.id, order.customer?.name, order.customer?.phone, order.payment, openStatusOnOpen]);
@@ -2400,8 +2400,8 @@ function OrderDetailDrawer({ C, isMobile, order, isOwner, openStatusOnOpen, onCl
           </div>
           <div className="ep-order-drawer__payment">
             <span>Payment mode</span>
-            <strong>{String(order.payment || (order.paymentStatus === "due" ? "due" : paid ? "paid" : "pending")).toUpperCase()}</strong>
-            <span className={`ep-order-drawer__payment-state${paid ? " is-paid" : cancelled ? " is-cancelled" : ""}`}>{paid ? "PAID" : cancelled ? "CANCELLED" : order.paymentStatus === "due" ? "DUE" : "PENDING"}</span>
+            <strong>{String(order.payment || (isDueOrder(order) ? "due" : paid ? "paid" : "pending")).toUpperCase()}</strong>
+            <span className={`ep-order-drawer__payment-state${paid ? " is-paid" : cancelled ? " is-cancelled" : ""}`}>{paid ? "PAID" : cancelled ? "CANCELLED" : isDueOrder(order) ? "DUE" : "PENDING"}</span>
           </div>
 
           <div className="ep-order-drawer__section">
@@ -2419,7 +2419,7 @@ function OrderDetailDrawer({ C, isMobile, order, isOwner, openStatusOnOpen, onCl
                 <SecondaryButton className="ep-order-drawer__save" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save details"}</SecondaryButton>
               </div>
             ) : (
-              <p className="ep-order-drawer__readonly">{customerName || customerPhone || "Walk-in"}{customerName && customerPhone ? ` · ${customerPhone}` : ""} · {String(order.payment || (order.paymentStatus === "due" ? "due" : paid ? "paid" : "pending")).toUpperCase()}</p>
+              <p className="ep-order-drawer__readonly">{customerName || customerPhone || "Walk-in"}{customerName && customerPhone ? ` · ${customerPhone}` : ""} · {String(order.payment || (isDueOrder(order) ? "due" : paid ? "paid" : "pending")).toUpperCase()}</p>
             )}
           </div>
         </div>
@@ -2702,7 +2702,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
               const rowPhone = String(order.customer?.phone || order.phone || order.duePhone || "").trim();
               const name = rowCustomerName || (isWalkInStr(rowPhone) ? "" : rowPhone) || "Walk-in";
               const createdAt = toMillis(order.createdAt);
-              const displayAmount = order.paymentStatus === "due" && !order.paid
+              const displayAmount = isDueOrder(order)
                 ? outstandingDue(order)
                 : Number(order.finalTotal) || 0;
               return (
@@ -2725,7 +2725,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
                     </td>
                     <td>
                       <strong className="ep-orders__amount">{inr(displayAmount)}</strong>
-                      {order.paymentStatus === "due" && !order.paid && <small style={{ display: "block", color: C.gray, fontSize: 9 }}>due balance</small>}
+                      {isDueOrder(order) && <small style={{ display: "block", color: C.gray, fontSize: 9 }}>due balance</small>}
                     </td>
                     <td><button type="button" className="ep-orders__status-button" onClick={event => { event.stopPropagation(); onOpenOrder(order, true); }} aria-label={`Change status for order ${order.id}`}><OrderStatusBadge C={C} status={order.status} /></button></td>
                     <td>
@@ -3728,8 +3728,13 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const gstPreviewTaxable = Math.max(0, grossSub - discAmt);
   const gstPreviewAmount = Math.round(gstPreviewTaxable * (Number(gstDraft) || 0) / 100);
   const gstPreviewTotal = Math.max(0, gstPreviewTaxable + gstPreviewAmount - Number(cashDiscount || 0));
-  const splitAmounts = splitPayment(totalAmount, splitCash === "" ? totalAmount : splitCash);
   const partialAmounts = partialPayment(totalAmount, splitCash, partialOnline);
+  const splitTarget = calculateSplitTarget(
+    totalAmount,
+    payMode === "due" ? partialAmounts.received : 0,
+    existingOrder && isDueOrder(existingOrder) ? outstandingDue(existingOrder) : null,
+  );
+  const splitAmounts = splitPayment(splitTarget, splitCash === "" ? splitTarget : splitCash);
   const cashBalance = cashReceived === "" ? null : Number(cashReceived) - totalAmount;
   const cashSuggestions = [...new Set([totalAmount, Math.ceil(totalAmount / 100) * 100, Math.ceil(totalAmount / 500) * 500])];
 
@@ -3973,17 +3978,36 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         const applied = await applyCartChanges();
         const received = partialPayment(applied.finalTotal, splitCash, partialOnline);
         const partialMode = received.cash > 0 && received.online > 0 ? "split" : received.cash > 0 ? "cash" : "upi";
+        const receivedAt = Date.now();
+        const paymentEvents = [
+          ...(existingOrder.paymentEvents || []),
+          ...(received.cash > 0 ? [{
+            kind: "advance",
+            amount: received.cash,
+            mode: "cash",
+            at: receivedAt,
+          }] : []),
+          ...(received.online > 0 ? [{
+            kind: "advance",
+            amount: received.online,
+            mode: "upi",
+            at: receivedAt,
+          }] : []),
+        ];
         await updateDoc(doc(db, "orders", existingOrder.id), {
           payment: partialMode,
           paymentSplit: received.received > 0 ? { cash: received.cash, online: received.online } : null,
+          advanceReceived: received.received,
+          advanceAt: received.received > 0 ? receivedAt : null,
           amountPaid: received.received,
           amountDue: received.due,
+          paymentEvents,
           paid: false,
-          paymentStatus: "due",
+          paymentStatus: received.received > 0 ? "partial" : "due",
           status: "served",
           dueName: dn || "Unknown",
           duePhone: dp,
-          dueAt: Date.now()
+          dueAt: receivedAt
         });
         logAudit("due_created", { orderId: existingOrder.id, total: applied.finalTotal, amountPaid: received.received, amountDue: received.due, name: dn || "" });
         printBill({ ...existingOrder, items: applied.finalItems, finalTotal: applied.finalTotal, subtotal: applied.sub, gstAmount: applied.gstAmt, billDiscount: applied.discAmt, cashDiscount: applied.cashDiscount, payment: "due", paid: false });
@@ -4180,8 +4204,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             <>
               {payMode === "split" && (
                 <div className="ep-payment-inputs" style={{ padding: "0 8px" }}>
-                  <input aria-label="Cash portion" type="number" min={0} max={totalAmount} value={splitAmounts.cash} onChange={e => setSplitCash(e.target.value)} placeholder="Cash" style={{ border: `1px solid ${C.line}`, borderRadius: 6, background: C.card, color: C.ink, fontWeight: 700 }} />
-                  <input aria-label="UPI or online portion" type="number" min={0} max={totalAmount} value={splitAmounts.online} onChange={e => { const online = Math.min(totalAmount, Math.max(0, Number(e.target.value) || 0)); setSplitCash(String(totalAmount - online)); }} placeholder="UPI / Online" style={{ border: `1px solid ${C.line}`, borderRadius: 6, background: C.card, color: C.ink, fontWeight: 700 }} />
+                  <input aria-label="Cash portion" type="number" min={0} max={splitTarget} value={splitAmounts.cash} onChange={e => setSplitCash(e.target.value)} placeholder="Cash" style={{ border: `1px solid ${C.line}`, borderRadius: 6, background: C.card, color: C.ink, fontWeight: 700 }} />
+                  <input aria-label="UPI or online portion" type="number" min={0} max={splitTarget} value={splitAmounts.online} onChange={e => { const online = Math.min(splitTarget, Math.max(0, Number(e.target.value) || 0)); setSplitCash(String(splitTarget - online)); }} placeholder="UPI / Online" style={{ border: `1px solid ${C.line}`, borderRadius: 6, background: C.card, color: C.ink, fontWeight: 700 }} />
                 </div>
               )}
               {payMode === "due" && (
@@ -4481,7 +4505,7 @@ function ReportsExtra({ C, isMobile, orders, rangeLabel }) {
     const breakdown = paymentBreakdown(o);
     Object.keys(pay).forEach((mode) => { pay[mode] += breakdown[mode]; });
   });
-  const dueTotal = valid.filter(o => o.paymentStatus === "due" && !o.paid).reduce((s, o) => s + outstandingDue(o), 0);
+  const dueTotal = valid.filter(isDueOrder).reduce((s, o) => s + outstandingDue(o), 0);
   const collected = collectedOrders.reduce((s, o) => s + collectedAmount(o), 0);
   const cancelled = orders.length - valid.length;
 
@@ -4533,7 +4557,7 @@ function ReportsExtra({ C, isMobile, orders, rangeLabel }) {
 
 function DueLedger({ C, isMobile, orders }) {
   const toast = useToast();
-  const dues = orders.filter(o => o.paymentStatus === "due" && o.status !== "cancelled" && !o.paid);
+  const dues = orders.filter(isDueOrder);
   const total = dues.reduce((s, o) => s + outstandingDue(o), 0);
   const editDue = async (o) => {
     const n = window.prompt("Customer ka naam?", o.dueName && o.dueName !== "Unknown" ? o.dueName : "");
@@ -4549,7 +4573,47 @@ function DueLedger({ C, isMobile, orders }) {
   };
   const settle = async (o, mode) => {
     try {
-      await updateDoc(doc(db, "orders", o.id), { paid: true, paymentStatus: "paid", payment: mode, paidAt: Date.now(), settledFromDue: true });
+      await runTransaction(db, async (transaction) => {
+        const orderRef = doc(db, "orders", o.id);
+        const snapshot = await transaction.get(orderRef);
+        if (!snapshot.exists() || !isDueOrder(snapshot.data())) {
+          throw new Error("This order is no longer due.");
+        }
+        const order = snapshot.data();
+        const balance = outstandingDue(order);
+        const settledAt = Date.now();
+        const events = Array.isArray(order.paymentEvents) ? [...order.paymentEvents] : [];
+        if (events.length === 0 && Number(order.amountPaid) > 0) {
+          const priorPaid = Number(order.amountPaid);
+          if (order.payment === "split" && order.paymentSplit) {
+            const cash = Math.min(priorPaid, Math.max(0, Number(order.paymentSplit.cash) || 0));
+            const online = Math.min(priorPaid - cash, Math.max(0, Number(order.paymentSplit.online) || 0));
+            if (cash > 0) events.push({ kind: "advance", amount: cash, mode: "cash", at: order.advanceAt || order.dueAt || order.createdAt });
+            if (online > 0) events.push({ kind: "advance", amount: online, mode: "upi", at: order.advanceAt || order.dueAt || order.createdAt });
+          } else {
+            events.push({
+              kind: "advance",
+              amount: priorPaid,
+              mode: order.payment || "cash",
+              at: order.advanceAt || order.dueAt || order.createdAt,
+            });
+          }
+        }
+        events.push({ kind: "settlement", amount: balance, mode, at: settledAt });
+        transaction.update(orderRef, {
+          paid: true,
+          paymentStatus: "paid",
+          amountPaid: (Number(order.amountPaid) || 0) + balance,
+          amountDue: 0,
+          settledAmount: balance,
+          settledPaymentMode: mode,
+          settledAt,
+          paidAt: settledAt,
+          paidBy: waiterName || "Staff",
+          settledFromDue: true,
+          paymentEvents: events,
+        });
+      });
       logAudit("due_settled", { orderId: o.id, total: outstandingDue(o), mode });
       toast(`Due settled (${mode})`, "success");
     } catch (e) { toast(e.message, "error"); }
@@ -5082,7 +5146,7 @@ function HistoryView({ C, isMobile, isOwner }) {
     setTo(invDateKey(daysBack === 1 ? new Date(Date.now() - 86400000) : new Date()));
   };
 
-  const isDue = (o) => o.paymentStatus === "due" && !o.paid && o.status !== "cancelled";
+  const isDue = isDueOrder;
   const isActive = (o) => !o.paid && o.status !== "cancelled" && !isDue(o);
   const ql = q.trim().toLowerCase();
   const rows = list.filter((o) => {
@@ -5342,7 +5406,7 @@ function calcStats(orders, expenses, menu = []) {
   const sum = (arr, f) => arr.reduce((s, x) => s + (Number(f(x)) || 0), 0);
   const valid = orders.filter((o) => o.status !== "cancelled");
   const paid = valid.filter((o) => o.paid);
-  const duePending = sum(valid.filter((o) => o.paymentStatus === "due" && !o.paid), outstandingDue);
+  const duePending = sum(valid.filter(isDueOrder), outstandingDue);
   const collectedOrders = valid.filter((order) => collectedAmount(order) > 0);
   const revenue = sum(valid, collectedAmount);
   const pay = { cash: 0, upi: 0, card: 0, split: 0 };
@@ -6117,7 +6181,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     const ordRows = [...orders].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).map((o) => [
       (o.id || "").slice(1, 9).toUpperCase(), new Date(o.createdAt || 0).toLocaleString("en-IN"), o.orderType || "", o.table || "", o.waiter || "",
       (o.items || []).map((it) => it.qty + "x " + it.name).join("; "), Number(o.subtotal) || 0, Number(o.billDiscount) || 0, Number(o.gstAmount) || 0,
-      Number(o.finalTotal) || 0, o.payment || "", o.status === "cancelled" ? "Cancelled" : o.paymentStatus === "due" && !o.paid ? "Due" : o.paid ? "Paid" : "Pending",
+      Number(o.finalTotal) || 0, o.payment || "", o.status === "cancelled" ? "Cancelled" : isDueOrder(o) ? "Due" : o.paid ? "Paid" : "Pending",
     ]);
     downloadXls("EatPark-PnL-" + from + "_" + to + ".xls", [
       { name: "Summary", rows: [
@@ -6180,20 +6244,20 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     } catch (e) { toast("Vendor payments load nahi hue, Day Close roka gaya: " + e.message, "error"); return; }
     // Aaj drawer me jo cash AAYA (paidAt aaj) - order kisi bhi din ka ho (jaise kal ka due aaj settle hua)
     let paymentsToday = [];
+    const t0 = new Date(todayKey + "T00:00:00").getTime();
     try {
-      const t0 = new Date(todayKey + "T00:00:00").getTime();
       const paidSnap = await getDocs(query(collection(db, "orders"), where("paidAt", ">=", t0), where("paidAt", "<", t0 + 86400000)));
       paymentsToday = paidSnap.docs.map((d) => d.data()).filter((x) => x.paid && x.status !== "cancelled");
     } catch (e) { toast("Aaj ka cash load nahi hua, Day Close roka gaya: " + e.message, "error"); return; }
+    const paymentDay = { start: t0, end: t0 + 86400000 };
     const duePaymentsToday = dueOrders.filter(order => {
       const receivedAt = toMillis(order.dueAt);
-      return !order.paid && order.status !== "cancelled" &&
-        order.paymentStatus === "due" && collectedAmount(order) > 0 &&
+      return isDueOrder(order) && collectedAmount(order) > 0 &&
         receivedAt >= t0 && receivedAt < t0 + 86400000;
     });
     paymentsToday = [...paymentsToday, ...duePaymentsToday];
     const paidTodayTotals = paymentsToday.reduce((totals, order) => {
-      const breakdown = paymentBreakdown(order);
+      const breakdown = paymentBreakdown(order, paymentDay);
       Object.keys(totals).forEach((mode) => { totals[mode] += breakdown[mode]; });
       return totals;
     }, { cash: 0, upi: 0, card: 0, split: 0 });
