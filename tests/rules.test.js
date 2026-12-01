@@ -90,8 +90,8 @@ describe("orders", () => {
 });
 
 describe("other collections", () => {
-  test("waiter can write auditLog", () => assertSucceeds(addDoc(collection(as("w1"), "auditLog"), { action: "x" })));
-  test("waiter cannot read auditLog", () => assertFails(getDocs(collection(as("w1"), "auditLog"))));
+  test("waiter can write auditLog", () => assertSucceeds(addDoc(collection(as("w1"), "auditLogs"), { action: "x" })));
+  test("waiter cannot read auditLog", () => assertFails(getDocs(collection(as("w1"), "auditLogs"))));
   test("waiter can add expense", () => assertSucceeds(addDoc(collection(as("w1"), "expenses"), { amount: 5 })));
   test("waiter cannot delete expense", () => assertFails(deleteDoc(doc(as("w1"), "expenses/e1"))));
   test("waiter can read inventory", () => assertSucceeds(getDoc(doc(as("w1"), "inventory/items"))));

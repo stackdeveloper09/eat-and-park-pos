@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "vite build && node scripts/pwa-pages.mjs",
     "preview": "vite preview",
+    "lint": "oxlint src api functions tests",
     "test": "vitest run src",
-    "test:rules": "firebase emulators:exec --config firebase.emulator.json --project demo-eatpark --only firestore \"vitest run tests/rules\""
+    "test:rules": "firebase emulators:exec --config firebase.emulator.json --project demo-eatpark --only firestore \"vitest run tests/rules --hookTimeout=30000\""
   },
   "dependencies": {
     "firebase": "12.15.0",
