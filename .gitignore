@@ -25,6 +25,7 @@ dist-ssr
 
 # Local backups and fix scripts
 *.backup_*
+src/*.backup-*
 *.bak2_*
 *.swp
 fix.js

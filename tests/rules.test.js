@@ -201,13 +201,13 @@ describe("other collections", () => {
     await assertSucceeds(updateDoc(doc(as("w1"), "leaveRequests", pending.id), {
       status: "cancelled", cancelledAt: Date.now(),
     }));
-    const other = await env.withSecurityRulesDisabled(async (ctx) => {
+    const other = "for-w1";
+    await env.withSecurityRulesDisabled(async (ctx) => {
       const ref = doc(ctx.firestore(), "leaveRequests/for-w1");
       await setDoc(ref, {
         staffId: "a1", staffName: "Admin", fromDate: "2026-11-20", toDate: "2026-11-21",
         type: "Paid Leave", reason: "Family", status: "pending", createdAt: Date.now(),
       });
-      return ref.id;
     });
     await assertFails(getDoc(doc(as("w1"), "leaveRequests", other)));
     await assertFails(addDoc(collection(as("w1"), "leaveRequests"), {
