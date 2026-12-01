@@ -43,12 +43,12 @@ project:
 
 ```powershell
 firebase functions:secrets:set VENDOR_LOGIN_SECRET
-firebase deploy --only functions:setVendorLoginCode,functions:getVendorLoginCode,functions:loginVendor
+firebase deploy --only functions:generateVendorLoginCode,functions:setVendorLoginCode,functions:getVendorLoginCode,functions:loginVendor
 firebase deploy --only firestore:rules
 ```
 
 Use a unique random secret of at least 32 bytes and do not commit it. The callables
-allow active admins/owners to set or retrieve codes; vendor login attempts are
-rate-limited, and one-time codes are consumed on successful sign-in. Deploy the
+allow active admins, owners, and managers to generate, set, or retrieve codes;
+vendor login attempts are rate-limited, and one-time codes are consumed on successful sign-in. Deploy the
 updated Firestore rules as well so custom-auth vendor sessions can read only their
 own vendor ledger and the shared WhatsApp setting.

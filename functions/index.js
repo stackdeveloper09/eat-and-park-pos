@@ -61,9 +61,29 @@ function decryptVendorCode(vendor) {
 async function requireVendorLoginManager(uid) {
   const requester = await admin.firestore().collection("staff").doc(uid).get();
   const role = requester.exists ? String(requester.data().role || "").toLowerCase() : "";
-  if (!requester.exists || requester.data().active === false || !["admin", "owner"].includes(role)) {
-    throw new VendorHttpsError("permission-denied", "Only an active admin or owner can manage vendor login codes.");
+  if (!requester.exists || requester.data().active === false || !["admin", "owner", "manager"].includes(role)) {
+    throw new VendorHttpsError("permission-denied", "Only an active admin, owner, or manager can manage vendor login codes.");
   }
+}
+
+async function saveVendorLoginCode(vendorId, code, mode) {
+  const vendorRef = admin.firestore().collection("vendors").doc(vendorId);
+  const vendorSnapshot = await vendorRef.get();
+  const vendor = vendorSnapshot.exists ? vendorSnapshot.data() : null;
+  const phone = normalizeIndianPhone(vendor?.phone);
+  if (!vendor || !phone) {
+    throw new VendorHttpsError("failed-precondition", "Add a valid vendor phone number first.");
+  }
+  await vendorRef.update({
+    phone,
+    active: true,
+    loginEnabled: true,
+    loginCodeHash: vendorCodeHash(vendorId, code),
+    ...encryptVendorCode(code),
+    loginCodeMode: mode,
+    loginCodeUpdatedAt: Date.now(),
+    loginCodeUsedAt: admin.firestore.FieldValue.delete(),
+  });
 }
 
 function invalidVendorLogin() {
@@ -412,25 +432,22 @@ exports.setVendorLoginCode = onCall({ secrets: [vendorLoginSecret] }, async (req
   ) {
     throw new VendorHttpsError("invalid-argument", "Vendor login details are invalid.");
   }
-  const vendorRef = admin.firestore().collection("vendors").doc(vendorId);
-  const vendorSnapshot = await vendorRef.get();
-  const vendor = vendorSnapshot.exists ? vendorSnapshot.data() : null;
-  const phone = normalizeIndianPhone(vendor?.phone);
-  if (!vendor || !phone) {
-    throw new VendorHttpsError("failed-precondition", "Add a valid vendor phone number first.");
-  }
-
-  await vendorRef.update({
-    phone,
-    active: true,
-    loginEnabled: true,
-    loginCodeHash: vendorCodeHash(vendorId, String(code)),
-    ...encryptVendorCode(String(code)),
-    loginCodeMode: mode,
-    loginCodeUpdatedAt: Date.now(),
-    loginCodeUsedAt: admin.firestore.FieldValue.delete(),
-  });
+  await saveVendorLoginCode(vendorId, String(code), mode);
   return { ok: true };
+});
+
+exports.generateVendorLoginCode = onCall({ secrets: [vendorLoginSecret] }, async (request) => {
+  if (!request.auth) {
+    throw new VendorHttpsError("unauthenticated", "Login required.");
+  }
+  await requireVendorLoginManager(request.auth.uid);
+  const { vendorId, mode = "one-time" } = request.data || {};
+  if (typeof vendorId !== "string" || !["one-time", "reusable"].includes(mode)) {
+    throw new VendorHttpsError("invalid-argument", "Vendor login details are invalid.");
+  }
+  const code = String(crypto.randomInt(100000, 1000000));
+  await saveVendorLoginCode(vendorId, code, mode);
+  return { code };
 });
 
 exports.getVendorLoginCode = onCall({ secrets: [vendorLoginSecret] }, async (request) => {

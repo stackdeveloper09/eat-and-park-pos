@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, query, runTransaction, setDoc,
   updateDoc, where,
@@ -22,18 +22,29 @@ const stampDate = (value) => {
   return value ? new Date(Number(value)).toISOString().slice(0, 10) : todayKey();
 };
 const nowMillis = () => Date.now();
-const generatedCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
 const whatsappUrl = (phone, message) => {
   const normalizedPhone = normalizeIndianPhone(phone);
   return normalizedPhone ? `https://wa.me/91${normalizedPhone}?text=${encodeURIComponent(message)}` : "";
 };
+
+function vendorLoginErrorText(error) {
+  const messages = {
+    "functions/not-found": "Vendor login Functions are not deployed. Deploy generateVendorLoginCode, setVendorLoginCode, getVendorLoginCode, and loginVendor.",
+    "functions/permission-denied": "Only an active Admin, Owner, or Manager can manage vendor login codes.",
+    "functions/unauthenticated": "Your staff login has expired. Sign in again and retry.",
+    "functions/unavailable": "Could not reach Firebase Functions. Check your connection and retry.",
+    "functions/internal": "Vendor login service failed. Confirm VENDOR_LOGIN_SECRET is configured and the vendor callable functions are deployed.",
+  };
+  return messages[error?.code] || error?.message || "Unexpected error while saving the vendor login code.";
+}
 
 function Status({ value }) {
   const status = String(value || "Pending").toLowerCase();
   return <span className="vendor-status" data-status={status}>{value || "Pending"}</span>;
 }
 
-export default function VendorManagement({ isMobile, waiterName }) {
+export default function VendorManagement({ isMobile, waiterName, canManageVendorLogin = false }) {
+  const noticeTimerRef = useRef(null);
   const [vendors, setVendors] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [requirements, setRequirements] = useState([]);
@@ -61,6 +72,7 @@ export default function VendorManagement({ isMobile, waiterName }) {
   const [adminWhatsAppNumber, setAdminWhatsAppNumber] = useState("");
   const [savingWhatsApp, setSavingWhatsApp] = useState(false);
   const [loginCodes, setLoginCodes] = useState({});
+  const [loginCodeBusyVendorId, setLoginCodeBusyVendorId] = useState("");
   const [pendingShare, setPendingShare] = useState(null);
   const [requirementEditor, setRequirementEditor] = useState(null);
 
@@ -106,20 +118,34 @@ export default function VendorManagement({ isMobile, waiterName }) {
   }, []);
 
   const showNotice = (message, type = "success") => {
+    window.clearTimeout(noticeTimerRef.current);
     setNotice({ message, type });
-    window.setTimeout(() => setNotice(null), 4500);
+    if (type !== "error") {
+      noticeTimerRef.current = window.setTimeout(() => setNotice(null), 4500);
+    }
   };
+  useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
   const setVendorCode = async (targetVendorId, code, mode) => {
     await httpsCallable(functions, "setVendorLoginCode")({ vendorId: targetVendorId, code, mode });
     setLoginCodes((current) => ({ ...current, [targetVendorId]: code }));
   };
   const generateVendorCode = async (vendor) => {
-    const code = generatedCode();
+    setLoginCodeBusyVendorId(vendor.id);
     try {
-      await setVendorCode(vendor.id, code, vendor.loginCodeMode || "one-time");
+      const result = await httpsCallable(functions, "generateVendorLoginCode")({
+        vendorId: vendor.id,
+        mode: vendor.loginCodeMode || "one-time",
+      });
+      const code = result.data?.code;
+      if (!/^\d{6}$/.test(String(code || ""))) {
+        throw new Error("The login service returned an invalid code.");
+      }
+      setLoginCodes((current) => ({ ...current, [vendor.id]: code }));
       showNotice(`Login code generated for ${vendor.name}.`);
     } catch (error) {
-      showNotice(`Could not generate vendor login code: ${error.message}`, "error");
+      showNotice(`Could not generate vendor login code: ${vendorLoginErrorText(error)}`, "error");
+    } finally {
+      setLoginCodeBusyVendorId("");
     }
   };
   const revealVendorCode = async (vendor) => {
@@ -127,7 +153,7 @@ export default function VendorManagement({ isMobile, waiterName }) {
       const result = await httpsCallable(functions, "getVendorLoginCode")({ vendorId: vendor.id });
       setLoginCodes((current) => ({ ...current, [vendor.id]: result.data.code }));
     } catch (error) {
-      showNotice(`Could not retrieve vendor login code: ${error.message}`, "error");
+      showNotice(`Could not retrieve vendor login code: ${vendorLoginErrorText(error)}`, "error");
     }
   };
   const copyVendorCode = async (vendor) => {
@@ -279,8 +305,8 @@ export default function VendorManagement({ isMobile, waiterName }) {
     } catch (error) {
       if (accountRecordSaved && !editingVendor) setEditingVendor(savedVendorId);
       showNotice(accountRecordSaved
-        ? `Vendor account saved, but the login code was not saved: ${error.message}`
-        : `Could not save vendor: ${error.message}`, "error");
+        ? `Vendor account saved, but the login code was not saved: ${vendorLoginErrorText(error)}`
+        : `Could not save vendor: ${vendorLoginErrorText(error)}`, "error");
     } finally { setSaving(false); }
   };
 
@@ -556,7 +582,10 @@ export default function VendorManagement({ isMobile, waiterName }) {
           <button type="submit" className={`${button} primary`} disabled={savingWhatsApp}>{savingWhatsApp ? "Saving…" : "Save WhatsApp number"}</button>
         </form>
       </header>
-      {notice && <div role={notice.type === "error" ? "alert" : "status"} style={{ marginBottom: 14, padding: 12, borderRadius: 12, color: notice.type === "error" ? "#ffb4a9" : "#80d6ad", background: notice.type === "error" ? "#451A1A" : "#122c25", border: "1px solid #30394c" }}>{notice.message}</div>}
+      {notice && <div role={notice.type === "error" ? "alert" : "status"} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 14, padding: 12, borderRadius: 12, color: notice.type === "error" ? "#ffb4a9" : "#80d6ad", background: notice.type === "error" ? "#451A1A" : "#122c25", border: "1px solid #30394c" }}>
+        <span>{notice.message}</span>
+        <button type="button" aria-label="Dismiss message" onClick={() => setNotice(null)} style={{ border: 0, background: "transparent", color: "inherit", cursor: "pointer", fontWeight: 900 }}>×</button>
+      </div>}
       {pendingShare && <div className="vendor-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
         <span>Requirement ready for {pendingShare.vendorName}.</span>
         <a className={`${button} primary`} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={pendingShare.url} target="_blank" rel="noreferrer">Send on WhatsApp</a>
@@ -608,17 +637,21 @@ export default function VendorManagement({ isMobile, waiterName }) {
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 14 }}>
               <button type="button" className={button} onClick={() => editAccount(vendor)}>Edit account</button>
-              <button type="button" className={button} onClick={() => generateVendorCode(vendor)} disabled={!vendor.phone}>{vendor.loginEnabled === true ? "Regenerate code" : "Generate login code"}</button>
-              {vendor.loginEnabled === true && <>
-                {vendor.loginCodeMode === "one-time" && vendor.loginCodeUsedAt
-                  ? <span className="vendor-status">One-time code used · regenerate</span>
-                  : loginCodes[vendor.id]
-                  ? <><strong style={{ alignSelf: "center", color: "#ffd09b", fontFamily: "monospace", fontSize: 16, letterSpacing: "0.12em" }}>{loginCodes[vendor.id]}</strong>
-                    <button type="button" className={button} onClick={() => copyVendorCode(vendor)}>Copy code</button>
-                    <a className={button} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={whatsappUrl(vendor.phone, `Vendor login for ${vendor.name}\nPhone: +91${vendor.phone}\nAccess code: ${loginCodes[vendor.id]}\nPortal: ${window.location.origin}/vendor`)} target="_blank" rel="noreferrer">Share login on WhatsApp</a></>
-                  : <button type="button" className={button} onClick={() => revealVendorCode(vendor)}>Show active code</button>}
-                <button type="button" className={`${button} danger`} onClick={() => toggleAccount(vendor)}>Disable login</button>
-              </>}
+              {canManageVendorLogin ? <>
+                <button type="button" className={button} onClick={() => generateVendorCode(vendor)} disabled={!vendor.phone || loginCodeBusyVendorId === vendor.id}>
+                  {loginCodeBusyVendorId === vendor.id ? "Generating…" : vendor.loginEnabled === true ? "Regenerate code" : "Generate login code"}
+                </button>
+                {vendor.loginEnabled === true && <>
+                  {vendor.loginCodeMode === "one-time" && vendor.loginCodeUsedAt
+                    ? <span className="vendor-status">One-time code used · regenerate</span>
+                    : loginCodes[vendor.id]
+                    ? <><strong style={{ alignSelf: "center", color: "#ffd09b", fontFamily: "monospace", fontSize: 16, letterSpacing: "0.12em" }}>{loginCodes[vendor.id]}</strong>
+                      <button type="button" className={button} onClick={() => copyVendorCode(vendor)}>Copy code</button>
+                      <a className={button} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={whatsappUrl(vendor.phone, `Vendor login for ${vendor.name}\nPhone: +91${vendor.phone}\nAccess code: ${loginCodes[vendor.id]}\nPortal: ${window.location.origin}/vendor`)} target="_blank" rel="noreferrer">Share login on WhatsApp</a></>
+                    : <button type="button" className={button} onClick={() => revealVendorCode(vendor)}>Show active code</button>}
+                  <button type="button" className={`${button} danger`} onClick={() => toggleAccount(vendor)}>Disable login</button>
+                </>}
+              </> : <span className="vendor-status">Login code management: Admin, Owner, or Manager</span>}
               <button type="button" className={button} onClick={() => { setLedgerVendorId(vendor.id); setVendorId(vendor.id); }}>View ledger</button>
             </div>
           </article>
@@ -804,11 +837,27 @@ export default function VendorManagement({ isMobile, waiterName }) {
               </label>
               <div style={{ display: "grid", gap: 7, padding: 12, border: "1px solid #30394c", borderRadius: 12, background: "#101827" }}>
                 <strong style={{ color: "#f5f7fb", fontSize: 12 }}>Login OTP / Access Code</strong>
+                {!canManageVendorLogin && <small style={{ color: "#ffb4a9" }}>Only an Admin, Owner, or Manager can manage vendor login codes.</small>}
                 <div style={{ display: "grid", gridTemplateColumns: "minmax(120px, 1fr) auto", gap: 7 }}>
-                  <input className={field} inputMode="numeric" autoComplete="new-password" maxLength={6} value={account.loginCode} onChange={(event) => setAccount({ ...account, loginCode: event.target.value.replace(/\D/g, "").slice(0, 6) })} placeholder="Custom 4–6 digit PIN" />
-                  <button type="button" className={button} onClick={() => setAccount({ ...account, loginCode: generatedCode(), loginCodeMode: "one-time" })}>Generate 6-digit OTP</button>
+                  <input className={field} inputMode="numeric" autoComplete="new-password" maxLength={6} value={account.loginCode} disabled={!canManageVendorLogin} onChange={(event) => setAccount({ ...account, loginCode: event.target.value.replace(/\D/g, "").slice(0, 6) })} placeholder="Custom 4–6 digit PIN" />
+                  <button type="button" className={button} disabled={!canManageVendorLogin || !editingVendor || loginCodeBusyVendorId === "account"} onClick={async () => {
+                    if (!canManageVendorLogin || !editingVendor) return;
+                    setLoginCodeBusyVendorId("account");
+                    try {
+                      const result = await httpsCallable(functions, "generateVendorLoginCode")({ vendorId: editingVendor, mode: account.loginCodeMode });
+                      const code = result.data?.code;
+                      if (!/^\d{6}$/.test(String(code || ""))) throw new Error("The login service returned an invalid code.");
+                      setAccount((current) => ({ ...current, loginCode: code }));
+                      setLoginCodes((current) => ({ ...current, [editingVendor]: code }));
+                      showNotice("Login code generated and saved.");
+                    } catch (error) {
+                      showNotice(`Could not generate vendor login code: ${vendorLoginErrorText(error)}`, "error");
+                    } finally {
+                      setLoginCodeBusyVendorId("");
+                    }
+                  }}>{loginCodeBusyVendorId === "account" ? "Generating…" : "Generate 6-digit OTP"}</button>
                 </div>
-                <select className={field} value={account.loginCodeMode} onChange={(event) => setAccount({ ...account, loginCodeMode: event.target.value })}>
+                <select className={field} value={account.loginCodeMode} disabled={!canManageVendorLogin} onChange={(event) => setAccount({ ...account, loginCodeMode: event.target.value })}>
                   <option value="one-time">One-time OTP (valid until used)</option>
                   <option value="reusable">Reusable PIN (until regenerated or disabled)</option>
                 </select>
