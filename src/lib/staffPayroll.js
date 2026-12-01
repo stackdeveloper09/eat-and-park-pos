@@ -141,13 +141,11 @@ export function calculateStaffSalary({
   monthlySalary,
   presentDays,
   totalApprovedAdvance,
-  daysInPayPeriod = 30,
   paidLeaveDays = 0,
 }) {
   if (!Number.isFinite(monthlySalary) || monthlySalary < 0
     || !Number.isFinite(presentDays) || presentDays < 0
     || !Number.isFinite(paidLeaveDays) || paidLeaveDays < 0
-    || !Number.isFinite(daysInPayPeriod) || daysInPayPeriod < 1
     || !Number.isFinite(totalApprovedAdvance) || totalApprovedAdvance < 0) {
     throw new RangeError("Salary, present days, and approved advance must be valid non-negative values.");
   }
@@ -157,9 +155,9 @@ export function calculateStaffSalary({
       : presentDays >= 14 ? 2
         : presentDays >= 7 ? 1
           : 0;
-  const perDaySalary = monthlySalary / daysInPayPeriod;
+  const perDaySalary = monthlySalary / 30;
   const totalPaidDays = presentDays + paidLeaveDays + earnedLeaves;
-  const grossSalary = totalPaidDays * perDaySalary;
+  const grossSalary = totalPaidDays * (monthlySalary / 30);
   const finalPayable = Math.max(0, grossSalary - totalApprovedAdvance);
 
   return {

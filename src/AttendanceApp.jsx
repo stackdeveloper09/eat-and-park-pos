@@ -376,7 +376,6 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     presentDays: selectedPresentDays,
     paidLeaveDays: selectedPaidLeaveDays,
     totalApprovedAdvance: salaryAdvanceBreakdown.currentMonth + salaryAdvanceBreakdown.nextMonthFirstTwelveDays,
-    daysInPayPeriod: daysInMonth(selectedMonth),
   });
   const salaryCarryIn = salaryCarryForwards
     .filter((entry) => entry.month === selectedMonth && String(entry.status || "active").toLowerCase() === "active")
