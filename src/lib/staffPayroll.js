@@ -82,15 +82,18 @@ export function getSalaryAdvanceBreakdown(advances, salaryMonth) {
   const [year, month] = salaryMonth.split("-").map(Number);
   const nextMonthDate = new Date(Date.UTC(year, month, 1));
   const nextMonth = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
+  const windowStart = `${salaryMonth}-13`;
+  const windowEnd = `${nextMonth}-12`;
   return advances.reduce((totals, advance) => {
-    if (String(advance.status || "").toLowerCase() !== "approved"
-      || getAdvancePayrollMonth(advance) !== salaryMonth) return totals;
+    if (String(advance.status || "").toLowerCase() !== "approved") return totals;
     const amount = Number(advance.amount || 0);
     if (!Number.isFinite(amount) || amount < 0) return totals;
 
-    if (isValidDateKey(advance.date) && advance.date.startsWith(nextMonth)) {
-      totals.nextMonthFirstTwelveDays += amount;
-    } else {
+    if (isValidDateKey(advance.date)) {
+      if (advance.date < windowStart || advance.date > windowEnd) return totals;
+      if (advance.date.startsWith(nextMonth)) totals.nextMonthFirstTwelveDays += amount;
+      else totals.currentMonth += amount;
+    } else if (advance.month === salaryMonth) {
       totals.currentMonth += amount;
     }
     return totals;
