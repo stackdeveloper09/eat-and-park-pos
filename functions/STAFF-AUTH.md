@@ -34,21 +34,13 @@ links to the output file. Existing UID/email conflicts and inactive profiles are
 reported rather than silently changed. Deliver reset links privately and delete the
 local mapping and output files after use. Never commit either file.
 
-## Vendor access codes
+## Vendor phone authentication
 
-Vendor access codes are HMAC-verified and AES-GCM encrypted by callable functions;
-the browser never stores the active code in Firestore as plaintext. Before deploying
-the vendor login functions, set a private signing/encryption secret in the Firebase
-project:
-
-```powershell
-firebase functions:secrets:set VENDOR_LOGIN_SECRET
-firebase deploy --only functions:generateVendorLoginCode,functions:setVendorLoginCode,functions:getVendorLoginCode,functions:loginVendor
-firebase deploy --only firestore:rules
-```
-
-Use a unique random secret of at least 32 bytes and do not commit it. The callables
-allow active admins, owners, and managers to generate, set, or retrieve codes;
-vendor login attempts are rate-limited, and one-time codes are consumed on successful sign-in. Deploy the
-updated Firestore rules as well so custom-auth vendor sessions can read only their
-own vendor ledger and the shared WhatsApp setting.
+Vendor sign-in uses Firebase Authentication's phone provider directly in the
+browser. Enable the Phone provider, allow the production domain in Firebase
+Authentication's authorized domains, and permit SMS delivery to India. Admins,
+owners, and managers control vendor access with the `loginEnabled` field on each
+vendor account. Vendor login does not require `VENDOR_LOGIN_SECRET` or vendor
+Cloud Functions. Deploy the Firestore rules when changing the vendor phone-access
+policy so verified phone sessions remain scoped to their own account and ledger.
+Firebase issues one-time SMS codes; admins do not generate or reuse login codes.

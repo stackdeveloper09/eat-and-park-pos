@@ -45,7 +45,7 @@ beforeAll(async () => {
     await setDoc(doc(db, "orders/open1"), { paid: false, status: "new", finalTotal: 100, createdBy: "c1" });
     await setDoc(doc(db, "expenses/e1"), { amount: 10, date: "2026-10-30" });
     await setDoc(doc(db, "vendors/vendor1"), { name: "Ramesh", phone: "9876543210", active: true, loginEnabled: true, openingDue: 500 });
-    await setDoc(doc(db, "vendors/vendor2"), { name: "Suresh", phone: "9123456789", active: true, openingDue: 250 });
+    await setDoc(doc(db, "vendors/vendor2"), { name: "Suresh", phone: "9123456789", active: true, loginEnabled: false, openingDue: 250 });
     await setDoc(doc(db, "expenses/vendor1-purchase"), { amount: 100, mode: "credit", vendorId: "vendor1", date: "2026-11-01" });
     await setDoc(doc(db, "expenses/vendor2-purchase"), { amount: 200, mode: "credit", vendorId: "vendor2", date: "2026-11-01" });
     await setDoc(doc(db, "vendorPayments/vendor1-payment"), { amount: 50, vendorId: "vendor1", date: "2026-11-02" });
@@ -63,6 +63,7 @@ describe("settings", () => {
   test("staff manage vendor WhatsApp settings and signed-in vendors can read them", async () => {
     await assertSucceeds(setDoc(doc(as("a1"), "vendorSettings/main"), { adminWhatsAppNumber: "9876543210" }));
     await assertSucceeds(getDoc(doc(asVendorSession("vendor-auth-1", "vendor1"), "vendorSettings/main")));
+    await assertSucceeds(getDoc(doc(asVendor("vendor-user-1", "9876543210"), "vendorSettings/main")));
     await assertFails(getDoc(doc(anon(), "vendorSettings/main")));
     await assertFails(updateDoc(doc(asVendorSession("vendor-auth-1", "vendor1"), "vendorSettings/main"), {
       adminWhatsAppNumber: "9999999999",
@@ -99,6 +100,16 @@ describe("other collections", () => {
     await assertSucceeds(getDocs(query(collection(vendorDb, "vendors"), where("phone", "==", "9876543210"))));
     await assertFails(getDocs(collection(vendorDb, "vendors")));
     await assertFails(updateDoc(doc(vendorDb, "vendors/vendor1"), { name: "Changed" }));
+    await assertFails(updateDoc(doc(as("w1"), "vendors/vendor1"), { phone: "9111111111" }));
+  });
+  test("verified phones can identify disabled accounts but cannot access their vendor ledger", async () => {
+    const disabledVendorDb = asVendor("disabled-vendor-user", "9123456789");
+    await assertSucceeds(getDoc(doc(disabledVendorDb, "vendors/vendor2")));
+    await assertFails(getDoc(doc(disabledVendorDb, "expenses/vendor2-purchase")));
+    await assertFails(updateDoc(doc(disabledVendorDb, "vendors/vendor2"), { loginEnabled: true }));
+    await assertSucceeds(updateDoc(doc(as("m1"), "vendors/vendor2"), { loginEnabled: true }));
+    await assertSucceeds(getDoc(doc(disabledVendorDb, "expenses/vendor2-purchase")));
+    await assertSucceeds(updateDoc(doc(as("m1"), "vendors/vendor2"), { loginEnabled: false }));
   });
   test("vendor can read only its own ledger and cannot write payments", async () => {
     const vendorDb = asVendor("vendor-user-1", "9876543210");

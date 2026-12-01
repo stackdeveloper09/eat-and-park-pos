@@ -3,8 +3,7 @@ import {
   addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, query, runTransaction, setDoc,
   updateDoc, where,
 } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { db, auth, functions } from "./firebase";
+import { db, auth } from "./firebase";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
 import { collectVendorCategories, vendorCategory, VENDOR_ITEM_TEMPLATES } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
@@ -27,23 +26,12 @@ const whatsappUrl = (phone, message) => {
   return normalizedPhone ? `https://wa.me/91${normalizedPhone}?text=${encodeURIComponent(message)}` : "";
 };
 
-function vendorLoginErrorText(error) {
-  const messages = {
-    "functions/not-found": "Vendor login Functions are not deployed. Deploy generateVendorLoginCode, setVendorLoginCode, getVendorLoginCode, and loginVendor.",
-    "functions/permission-denied": "Only an active Admin, Owner, or Manager can manage vendor login codes.",
-    "functions/unauthenticated": "Your staff login has expired. Sign in again and retry.",
-    "functions/unavailable": "Could not reach Firebase Functions. Check your connection and retry.",
-    "functions/internal": "Vendor login service failed. Confirm VENDOR_LOGIN_SECRET is configured and the vendor callable functions are deployed.",
-  };
-  return messages[error?.code] || error?.message || "Unexpected error while saving the vendor login code.";
-}
-
 function Status({ value }) {
   const status = String(value || "Pending").toLowerCase();
   return <span className="vendor-status" data-status={status}>{value || "Pending"}</span>;
 }
 
-export default function VendorManagement({ isMobile, waiterName, canManageVendorLogin = false }) {
+export default function VendorManagement({ isMobile, waiterName, canManageVendorAccess = false }) {
   const noticeTimerRef = useRef(null);
   const [vendors, setVendors] = useState([]);
   const [expenses, setExpenses] = useState([]);
@@ -63,7 +51,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [dateTo, setDateTo] = useState("");
   const [ledgerVendorId, setLedgerVendorId] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
-  const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "", loginCode: "", loginCodeMode: "one-time" });
+  const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
   const [editingVendor, setEditingVendor] = useState("");
   const [requirement, setRequirement] = useState({ category: "", vendorId: "", note: "", items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }] });
   const [requestAmounts, setRequestAmounts] = useState({});
@@ -71,8 +59,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [paymentEditor, setPaymentEditor] = useState(null);
   const [adminWhatsAppNumber, setAdminWhatsAppNumber] = useState("");
   const [savingWhatsApp, setSavingWhatsApp] = useState(false);
-  const [loginCodes, setLoginCodes] = useState({});
-  const [loginCodeBusyVendorId, setLoginCodeBusyVendorId] = useState("");
+  const [loginAccessBusyVendorId, setLoginAccessBusyVendorId] = useState("");
   const [pendingShare, setPendingShare] = useState(null);
   const [requirementEditor, setRequirementEditor] = useState(null);
 
@@ -125,47 +112,6 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     }
   };
   useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
-  const setVendorCode = async (targetVendorId, code, mode) => {
-    await httpsCallable(functions, "setVendorLoginCode")({ vendorId: targetVendorId, code, mode });
-    setLoginCodes((current) => ({ ...current, [targetVendorId]: code }));
-  };
-  const generateVendorCode = async (vendor) => {
-    setLoginCodeBusyVendorId(vendor.id);
-    try {
-      const result = await httpsCallable(functions, "generateVendorLoginCode")({
-        vendorId: vendor.id,
-        mode: vendor.loginCodeMode || "one-time",
-      });
-      const code = result.data?.code;
-      if (!/^\d{6}$/.test(String(code || ""))) {
-        throw new Error("The login service returned an invalid code.");
-      }
-      setLoginCodes((current) => ({ ...current, [vendor.id]: code }));
-      showNotice(`Login code generated for ${vendor.name}.`);
-    } catch (error) {
-      showNotice(`Could not generate vendor login code: ${vendorLoginErrorText(error)}`, "error");
-    } finally {
-      setLoginCodeBusyVendorId("");
-    }
-  };
-  const revealVendorCode = async (vendor) => {
-    try {
-      const result = await httpsCallable(functions, "getVendorLoginCode")({ vendorId: vendor.id });
-      setLoginCodes((current) => ({ ...current, [vendor.id]: result.data.code }));
-    } catch (error) {
-      showNotice(`Could not retrieve vendor login code: ${vendorLoginErrorText(error)}`, "error");
-    }
-  };
-  const copyVendorCode = async (vendor) => {
-    const code = loginCodes[vendor.id];
-    if (!code) return;
-    try {
-      await navigator.clipboard.writeText(code);
-      showNotice("Vendor login code copied.");
-    } catch (error) {
-      showNotice(`Could not copy login code: ${error.message}`, "error");
-    }
-  };
   const saveAdminWhatsApp = async (event) => {
     event.preventDefault();
     const phone = normalizeIndianPhone(adminWhatsAppNumber);
@@ -262,8 +208,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     const openingDue = Number(account.openingDue || 0);
     const category = account.category === "__custom__" ? account.customCategory.trim() : account.category;
     if (!name || !category || category.length > 80 || !Number.isFinite(openingDue) || openingDue < 0 || openingDue > 100000000
-      || (account.phone.trim() && !phone)
-      || (account.loginCode.trim() && (!phone || !/^\d{4,6}$/.test(account.loginCode.trim())))) {
+      || (account.phone.trim() && !phone)) {
       showNotice("Enter a vendor name, category, valid phone number, and non-negative opening due.", "error");
       return;
     }
@@ -279,34 +224,21 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     if (previousVendor && Number(previousVendor.openingDue || 0) !== openingDue
       && !window.confirm("Changing the opening due will change the existing vendor balance. Continue?")) return;
     setSaving(true);
-    let savedVendorId = editingVendor;
-    let accountRecordSaved = false;
     try {
-      const details = {
-        name, phone, category, openingDue,
-        active: previousVendor ? previousVendor.active !== false : true,
-        loginEnabled: previousVendor?.loginEnabled === true,
-      };
+      const details = { name, phone, category, openingDue };
       if (editingVendor) await updateDoc(doc(db, "vendors", editingVendor), details);
-      else {
-        const created = await addDoc(collection(db, "vendors"), { ...details, createdAt: Date.now() });
-        savedVendorId = created.id;
-      }
-      accountRecordSaved = true;
-      if (account.loginCode.trim()) {
-        await setVendorCode(savedVendorId, account.loginCode.trim(), account.loginCodeMode);
-      }
-      setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "", loginCode: "", loginCodeMode: "one-time" });
+      else await addDoc(collection(db, "vendors"), {
+          ...details,
+          active: true,
+          loginEnabled: false,
+          createdAt: Date.now(),
+        });
+      setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
       setEditingVendor("");
       setAccountOpen(false);
-      showNotice(account.loginCode.trim()
-        ? `${editingVendor ? "Vendor account updated" : "Vendor added"} and login code saved.`
-        : editingVendor ? "Vendor account updated." : "Vendor added.");
+      showNotice(editingVendor ? "Vendor account updated." : "Vendor added.");
     } catch (error) {
-      if (accountRecordSaved && !editingVendor) setEditingVendor(savedVendorId);
-      showNotice(accountRecordSaved
-        ? `Vendor account saved, but the login code was not saved: ${vendorLoginErrorText(error)}`
-        : `Could not save vendor: ${vendorLoginErrorText(error)}`, "error");
+      showNotice(`Could not save vendor: ${error.message}`, "error");
     } finally { setSaving(false); }
   };
 
@@ -318,27 +250,42 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       openingDue: String(vendor.openingDue || 0),
       category: vendorCategory(vendor),
       customCategory: "",
-      loginCode: "",
-      loginCodeMode: vendor.loginCodeMode || "one-time",
     });
     setAccountOpen(true);
   };
 
   const toggleAccount = async (vendor) => {
-    if (vendor.loginEnabled !== true || !window.confirm(`Disable ${vendor.name}'s vendor login?`)) return;
+    const enabling = vendor.loginEnabled !== true;
+    if (enabling && (!vendor.phone || !normalizeIndianPhone(vendor.phone))) {
+      showNotice("Add a valid Indian mobile number before enabling phone login.", "error");
+      return;
+    }
+    if (enabling && vendor.active === false) {
+      showNotice("Enable this vendor account before enabling phone login.", "error");
+      return;
+    }
+    const action = enabling ? "Enable" : "Disable";
+    if (!window.confirm(`${action} ${vendor.name}'s phone login? Vendors will sign in using an SMS verification code.`)) return;
+    setLoginAccessBusyVendorId(vendor.id);
     try {
       await updateDoc(doc(db, "vendors", vendor.id), {
-        loginEnabled: false,
+        loginEnabled: enabling,
+        ...(enabling ? { phone: normalizeIndianPhone(vendor.phone) } : {}),
         loginCodeHash: deleteField(),
         loginCodeCiphertext: deleteField(),
         loginCodeIv: deleteField(),
         loginCodeTag: deleteField(),
         loginCodeUsedAt: deleteField(),
+        loginCode: deleteField(),
+        loginCodeMode: deleteField(),
         updatedAt: Date.now(),
       });
-      setLoginCodes((current) => { const next = { ...current }; delete next[vendor.id]; return next; });
-      showNotice(`${vendor.name}'s vendor login disabled.`);
-    } catch (error) { showNotice(`Could not change vendor login: ${error.message}`, "error"); }
+      showNotice(`${vendor.name}'s phone login ${enabling ? "enabled" : "disabled"}.`);
+    } catch (error) {
+      showNotice(`Could not change vendor phone login: ${error.message}`, "error");
+    } finally {
+      setLoginAccessBusyVendorId("");
+    }
   };
 
   const sendRequirement = async (event) => {
@@ -572,7 +519,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         <div className="vendor-eyebrow">Supplier accounts · Shared Reports ledger</div>
         <h1 style={{ margin: "8px 0", fontSize: isMobile ? 28 : 36, letterSpacing: "-0.04em" }}>Vendor management</h1>
         <p style={{ color: "#9ba8ba", fontSize: 13, lineHeight: 1.6, marginBottom: 0 }}>
-          Live due = opening balance + legacy credit bills + approved stock − recorded payments. Vendor access codes are verified securely by Firebase.
+          Live due = opening balance + legacy credit bills + approved stock − recorded payments. Vendor sign-in uses Firebase SMS verification.
         </p>
         <form onSubmit={saveAdminWhatsApp} style={{ display: "flex", flexWrap: "wrap", alignItems: "end", gap: 8, marginTop: 12 }}>
           <label style={{ display: "grid", gap: 5, color: "#9ba8ba", fontSize: 10, fontWeight: 800 }}>
@@ -604,7 +551,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         <h2 style={{ margin: 0, fontSize: 17 }}>Accounts by category</h2>
         <button type="button" className={`${button} primary`} onClick={() => {
           setEditingVendor("");
-          setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "", loginCode: "", loginCodeMode: "one-time" });
+          setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
           setAccountOpen(true);
         }}>+ Add vendor account</button>
       </div>
@@ -626,9 +573,9 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
               <div>
                 <div style={{ fontWeight: 850, fontSize: 16 }}>{vendor.name}</div>
-                <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{vendor.phone ? `+91 ${vendor.phone}` : "No login phone"} · {vendor.loginEnabled === true ? "Login enabled" : "Login not configured"}</div>
+                <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{vendor.phone ? `+91 ${vendor.phone}` : "No login phone"} · {vendor.loginEnabled === true ? "Phone login enabled" : "Phone login disabled"}</div>
               </div>
-              <div style={{ display: "grid", justifyItems: "end", gap: 6 }}><span className="vendor-status">{vendor.category}</span><Status value={vendor.active === false ? "Disabled" : "Active"} />{vendor.loginEnabled === true && <span className="vendor-status">{vendor.loginCodeMode === "reusable" ? "Reusable PIN" : "One-time OTP"}</span>}</div>
+              <div style={{ display: "grid", justifyItems: "end", gap: 6 }}><span className="vendor-status">{vendor.category}</span><Status value={vendor.active === false ? "Disabled" : "Active"} /><span className="vendor-status">{vendor.loginEnabled === true ? "SMS OTP" : "Login off"}</span></div>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 18 }}>
               {[["CURRENT DUE", vendor.due], ["APPROVED STOCK", vendor.purchases], ["PAYMENTS", vendor.paid]].map(([label, amount]) => (
@@ -637,21 +584,14 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 14 }}>
               <button type="button" className={button} onClick={() => editAccount(vendor)}>Edit account</button>
-              {canManageVendorLogin ? <>
-                <button type="button" className={button} onClick={() => generateVendorCode(vendor)} disabled={!vendor.phone || loginCodeBusyVendorId === vendor.id}>
-                  {loginCodeBusyVendorId === vendor.id ? "Generating…" : vendor.loginEnabled === true ? "Regenerate code" : "Generate login code"}
+              {canManageVendorAccess
+                ? <button type="button" className={`${button} ${vendor.loginEnabled === true ? "danger" : ""}`}
+                  onClick={() => toggleAccount(vendor)}
+                  disabled={loginAccessBusyVendorId === vendor.id
+                    || (vendor.loginEnabled !== true && (!vendor.phone || vendor.active === false))}>
+                  {loginAccessBusyVendorId === vendor.id ? "Saving…" : vendor.loginEnabled === true ? "Disable phone login" : "Enable phone login"}
                 </button>
-                {vendor.loginEnabled === true && <>
-                  {vendor.loginCodeMode === "one-time" && vendor.loginCodeUsedAt
-                    ? <span className="vendor-status">One-time code used · regenerate</span>
-                    : loginCodes[vendor.id]
-                    ? <><strong style={{ alignSelf: "center", color: "#ffd09b", fontFamily: "monospace", fontSize: 16, letterSpacing: "0.12em" }}>{loginCodes[vendor.id]}</strong>
-                      <button type="button" className={button} onClick={() => copyVendorCode(vendor)}>Copy code</button>
-                      <a className={button} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={whatsappUrl(vendor.phone, `Vendor login for ${vendor.name}\nPhone: +91${vendor.phone}\nAccess code: ${loginCodes[vendor.id]}\nPortal: ${window.location.origin}/vendor`)} target="_blank" rel="noreferrer">Share login on WhatsApp</a></>
-                    : <button type="button" className={button} onClick={() => revealVendorCode(vendor)}>Show active code</button>}
-                  <button type="button" className={`${button} danger`} onClick={() => toggleAccount(vendor)}>Disable login</button>
-                </>}
-              </> : <span className="vendor-status">Login code management: Admin, Owner, or Manager</span>}
+                : <span className="vendor-status">Phone login access: Admin, Owner, or Manager</span>}
               <button type="button" className={button} onClick={() => { setLedgerVendorId(vendor.id); setVendorId(vendor.id); }}>View ledger</button>
             </div>
           </article>
@@ -833,41 +773,10 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                 <input className={field} maxLength={80} value={account.customCategory} onChange={(event) => setAccount({ ...account, customCategory: event.target.value })} placeholder="Enter category name" required />
               </label>}
               <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Registered phone
-                <input className={field} inputMode="tel" value={account.phone} onChange={(event) => setAccount({ ...account, phone: event.target.value })} placeholder="10-digit number; used with access code" />
+                <input className={field} inputMode="tel" value={account.phone} disabled={Boolean(editingVendor) && !canManageVendorAccess} onChange={(event) => setAccount({ ...account, phone: event.target.value })} placeholder="10-digit phone number for SMS verification" />
               </label>
-              <div style={{ display: "grid", gap: 7, padding: 12, border: "1px solid #30394c", borderRadius: 12, background: "#101827" }}>
-                <strong style={{ color: "#f5f7fb", fontSize: 12 }}>Login OTP / Access Code</strong>
-                {!canManageVendorLogin && <small style={{ color: "#ffb4a9" }}>Only an Admin, Owner, or Manager can manage vendor login codes.</small>}
-                <div style={{ display: "grid", gridTemplateColumns: "minmax(120px, 1fr) auto", gap: 7 }}>
-                  <input className={field} inputMode="numeric" autoComplete="new-password" maxLength={6} value={account.loginCode} disabled={!canManageVendorLogin} onChange={(event) => setAccount({ ...account, loginCode: event.target.value.replace(/\D/g, "").slice(0, 6) })} placeholder="Custom 4–6 digit PIN" />
-                  <button type="button" className={button} disabled={!canManageVendorLogin || !editingVendor || loginCodeBusyVendorId === "account"} onClick={async () => {
-                    if (!canManageVendorLogin || !editingVendor) return;
-                    setLoginCodeBusyVendorId("account");
-                    try {
-                      const result = await httpsCallable(functions, "generateVendorLoginCode")({ vendorId: editingVendor, mode: account.loginCodeMode });
-                      const code = result.data?.code;
-                      if (!/^\d{6}$/.test(String(code || ""))) throw new Error("The login service returned an invalid code.");
-                      setAccount((current) => ({ ...current, loginCode: code }));
-                      setLoginCodes((current) => ({ ...current, [editingVendor]: code }));
-                      showNotice("Login code generated and saved.");
-                    } catch (error) {
-                      showNotice(`Could not generate vendor login code: ${vendorLoginErrorText(error)}`, "error");
-                    } finally {
-                      setLoginCodeBusyVendorId("");
-                    }
-                  }}>{loginCodeBusyVendorId === "account" ? "Generating…" : "Generate 6-digit OTP"}</button>
-                </div>
-                <select className={field} value={account.loginCodeMode} disabled={!canManageVendorLogin} onChange={(event) => setAccount({ ...account, loginCodeMode: event.target.value })}>
-                  <option value="one-time">One-time OTP (valid until used)</option>
-                  <option value="reusable">Reusable PIN (until regenerated or disabled)</option>
-                </select>
-                <small style={{ color: "#9ba8ba", lineHeight: 1.5 }}>
-                  {account.loginCode
-                    ? "Saving this account will activate the entered code."
-                    : editingVendor && vendors.find((vendor) => vendor.id === editingVendor)?.loginEnabled === true
-                      ? "Login is enabled. Leave this blank to keep the current code, or enter a new one to regenerate."
-                      : "Generate an OTP or enter a 4–6 digit PIN; a valid phone number is required."}
-                </small>
+              <div style={{ padding: 12, border: "1px solid #30394c", borderRadius: 12, background: "#101827", color: "#9ba8ba", fontSize: 11, lineHeight: 1.5 }}>
+                Vendor access uses Firebase Phone Authentication. Enable or disable SMS login from the vendor account card after saving a valid phone number.
               </div>
               <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Opening due carried from Reports
                 <input className={field} type="number" min="0" step="0.01" value={account.openingDue} onChange={(event) => setAccount({ ...account, openingDue: event.target.value })} />

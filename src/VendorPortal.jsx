@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  signInWithCustomToken,
   onAuthStateChanged,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
   signOut,
 } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { auth, db, functions } from "./firebase";
+import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where } from "firebase/firestore";
+import { auth, db } from "./firebase";
 import { collectVendorCategories, vendorCategory } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
@@ -28,8 +28,15 @@ const nowMillis = () => Date.now();
 
 function errorText(error) {
   const messages = {
-    "functions/unauthenticated": "Phone number or access code is incorrect, expired, or disabled.",
-    "functions/resource-exhausted": "Too many attempts. Wait 15 minutes before trying again.",
+    "auth/invalid-phone-number": "Enter a valid Indian mobile number.",
+    "auth/invalid-verification-code": "That SMS code is incorrect. Check it and try again.",
+    "auth/code-expired": "That SMS code has expired. Request a new code.",
+    "auth/too-many-requests": "Too many attempts. Wait a while before trying again.",
+    "auth/quota-exceeded": "SMS quota has been reached. Contact the restaurant administrator.",
+    "auth/operation-not-allowed": "Phone sign-in is not enabled for this Firebase project.",
+    "auth/captcha-check-failed": "Phone verification failed. Check this site's Firebase authorized domain and retry.",
+    "auth/unauthorized-domain": "This site is not authorized for Firebase Phone Authentication.",
+    "permission-denied": "Could not verify vendor access. Ensure the updated Firestore rules are deployed, then contact the restaurant administrator.",
   };
   return messages[error?.code] || error?.message || "Something went wrong. Please try again.";
 }
@@ -43,10 +50,13 @@ export default function VendorPortal() {
   const vendorRequestRef = useRef(0);
   const ledgerRequestRef = useRef(0);
   const initialLedgerSnapshotsRef = useRef(0);
+  const recaptchaRef = useRef(null);
   const [authUser, setAuthUser] = useState(null);
   const [vendor, setVendor] = useState(null);
   const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
+  const [smsCode, setSmsCode] = useState("");
+  const [confirmationResult, setConfirmationResult] = useState(null);
+  const [sendingCode, setSendingCode] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [vendorLoading, setVendorLoading] = useState(true);
   const [ledgerLoading, setLedgerLoading] = useState(false);
@@ -82,20 +92,41 @@ export default function VendorPortal() {
     setVendorLoading(true);
     try {
       const token = await user.getIdTokenResult();
+      let accountSnapshot;
       const vendorId = token.claims.vendorId;
-      if (typeof vendorId !== "string" || token.claims.vendorRole !== "vendor") {
-        setError("Sign in with the phone number and access code provided by the restaurant.");
-        setAuthUser(null);
+      if (typeof vendorId === "string" && token.claims.vendorRole === "vendor") {
+        accountSnapshot = await getDoc(doc(db, "vendors", vendorId));
+      } else {
+        const normalizedPhone = normalizeIndianPhone(user.phoneNumber || token.claims.phone_number);
+        if (!normalizedPhone) {
+          setError("Sign in with SMS verification using the phone number registered to your vendor account.");
+          return;
+        }
+        const matches = await getDocs(query(
+          collection(db, "vendors"),
+          where("phone", "==", normalizedPhone),
+        ));
+        if (matches.empty) {
+          setError("This phone number is not registered to a vendor account. Contact the restaurant administrator.");
+          return;
+        }
+        if (matches.size !== 1) {
+          setError("This phone number is linked to multiple vendor accounts. Contact the restaurant administrator.");
+          return;
+        }
+        accountSnapshot = matches.docs[0];
+      }
+      if (requestId !== vendorRequestRef.current) return;
+      if (!accountSnapshot.exists()) {
+        setError("This phone number is not registered to a vendor account. Contact the restaurant administrator.");
         return;
       }
-      const snapshot = await getDoc(doc(db, "vendors", vendorId));
-      if (requestId !== vendorRequestRef.current) return;
-      if (!snapshot.exists() || snapshot.data().active === false || snapshot.data().loginEnabled !== true) {
-        setError("This vendor login is disabled. Contact the restaurant administrator.");
+      if (accountSnapshot.data().active === false || accountSnapshot.data().loginEnabled !== true) {
+        setError("Phone login is disabled for this vendor account. Contact the restaurant administrator.");
         return;
       }
       setLedgerLoading(true);
-      setVendor({ id: snapshot.id, ...snapshot.data() });
+      setVendor({ id: accountSnapshot.id, ...accountSnapshot.data() });
     } catch (loadError) {
       if (requestId === vendorRequestRef.current) setError("Could not load your vendor account: " + errorText(loadError));
     } finally {
@@ -117,6 +148,8 @@ export default function VendorPortal() {
         setPayments([]);
         setRequirements([]);
         setPaymentRequests([]);
+        setConfirmationResult(null);
+        setSmsCode("");
       }
     });
     return () => {
@@ -124,6 +157,11 @@ export default function VendorPortal() {
       vendorRequestRef.current += 1;
     };
   }, [loadVendor]);
+
+  useEffect(() => () => {
+    recaptchaRef.current?.clear();
+    recaptchaRef.current = null;
+  }, []);
 
   useEffect(() => {
     if (!vendor?.id) return undefined;
@@ -197,25 +235,50 @@ export default function VendorPortal() {
     };
   }, [vendor]);
 
-  const login = async () => {
-    if (verifying) return;
+  const sendSmsCode = async () => {
+    if (sendingCode || verifying) return;
     const normalizedPhone = normalizeIndianPhone(phone);
     if (!normalizedPhone) {
       setError("Enter a valid 10-digit Indian mobile number.");
       return;
     }
-    if (!/^\d{4,6}$/.test(otp)) {
-      setError("Enter the 4–6 digit access code from the restaurant.");
+    setError("");
+    setSendingCode(true);
+    try {
+      if (!recaptchaRef.current) {
+        recaptchaRef.current = new RecaptchaVerifier(auth, "vendor-phone-recaptcha", {
+          size: "invisible",
+        });
+      }
+      const result = await signInWithPhoneNumber(auth, `+91${normalizedPhone}`, recaptchaRef.current);
+      setPhone(normalizedPhone);
+      setSmsCode("");
+      setConfirmationResult(result);
+    } catch (sendError) {
+      recaptchaRef.current?.clear();
+      recaptchaRef.current = null;
+      const container = document.getElementById("vendor-phone-recaptcha");
+      if (container) container.innerHTML = "";
+      setError(errorText(sendError));
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
+  const verifySmsCode = async () => {
+    if (verifying || !confirmationResult) return;
+    if (!/^\d{6}$/.test(smsCode)) {
+      setError("Enter the six-digit SMS verification code.");
       return;
     }
     setError("");
     setVerifying(true);
     try {
-      const result = await httpsCallable(functions, "loginVendor")({ phone: normalizedPhone, code: otp });
-      await signInWithCustomToken(auth, result.data.customToken);
-      setOtp("");
-    } catch (loginError) {
-      setError(errorText(loginError));
+      await confirmationResult.confirm(smsCode);
+      setConfirmationResult(null);
+      setSmsCode("");
+    } catch (verifyError) {
+      setError(errorText(verifyError));
     } finally {
       setVerifying(false);
     }
@@ -226,7 +289,8 @@ export default function VendorPortal() {
       await signOut(auth);
       setVendor(null);
       setPhone("");
-      setOtp("");
+      setSmsCode("");
+      setConfirmationResult(null);
       setError("");
     } catch (logoutError) {
       setError("Could not sign out: " + errorText(logoutError));
@@ -554,24 +618,45 @@ export default function VendorPortal() {
             </>
           ) : (
             <div style={{ display: "grid", gap: 14 }}>
-              <p style={{ color: "#c4ccda", fontSize: 13, lineHeight: 1.6, margin: 0 }}>This login is not linked to an active vendor account. Contact the restaurant administrator.</p>
+              <p style={{ color: "#c4ccda", fontSize: 13, lineHeight: 1.6, margin: 0 }}>
+                {error || "This phone is not linked to an active vendor account. Contact the restaurant administrator."}
+              </p>
               <button type="button" onClick={logout} className="attendance-primary-button"><span>Use another phone</span><span>↪</span></button>
             </div>
           )
         ) : (
           <div className="attendance-login-form">
-            <label>
-              Registered phone number
-              <input type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={phone} placeholder="+91, 0, or 10-digit number" onChange={(event) => setPhone(event.target.value)} />
-            </label>
-            <label>
-              Login OTP / Access Code
-              <input type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} placeholder="4–6 digit code" onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} />
-            </label>
-            <p style={{ color: "#9ba8ba", fontSize: 12, margin: 0 }}>Get your login code from the restaurant. No SMS or phone verification is needed.</p>
-            <button type="button" className="attendance-primary-button" disabled={verifying || !/^\d{4,6}$/.test(otp)} onClick={login}>
-              <span>{verifying ? "Signing in…" : "Sign in"}</span><span>→</span>
-            </button>
+            <div id="vendor-phone-recaptcha"></div>
+            {!confirmationResult ? <>
+              <label>
+                Registered phone number
+                <input type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={phone} placeholder="+91, 0, or 10-digit number" onChange={(event) => setPhone(event.target.value)} />
+              </label>
+              <p style={{ color: "#9ba8ba", fontSize: 12, margin: 0 }}>Firebase will send a one-time SMS verification code to the registered phone.</p>
+              <button type="button" className="attendance-primary-button" disabled={sendingCode || !normalizeIndianPhone(phone)} onClick={sendSmsCode}>
+                <span>{sendingCode ? "Sending SMS…" : "Send verification code"}</span><span>→</span>
+              </button>
+            </> : <>
+              <p style={{ color: "#c4ccda", fontSize: 12, lineHeight: 1.5, margin: 0 }}>
+                Enter the SMS code sent to +91 {normalizeIndianPhone(phone)}.
+              </p>
+              <label>
+                SMS verification code
+                <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={smsCode} placeholder="6-digit code" onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+              </label>
+              <button type="button" className="attendance-primary-button" disabled={verifying || !/^\d{6}$/.test(smsCode)} onClick={verifySmsCode}>
+                <span>{verifying ? "Verifying…" : "Verify and sign in"}</span><span>→</span>
+              </button>
+              <button type="button" className="attendance-menu-button" disabled={verifying} onClick={() => {
+                recaptchaRef.current?.clear();
+                recaptchaRef.current = null;
+                const container = document.getElementById("vendor-phone-recaptcha");
+                if (container) container.innerHTML = "";
+                setConfirmationResult(null);
+                setSmsCode("");
+                setError("");
+              }}>Change phone number</button>
+            </>}
           </div>
         )}
 

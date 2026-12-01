@@ -19,6 +19,11 @@ service cloud.firestore {
         && phone.matches('^[6-9][0-9]{9}$')
         && request.auth.token.get('phone_number', '') == '+91' + phone;
     }
+    function hasVerifiedPhone() {
+      return signedIn()
+        && request.auth.token.get('phone_number', '') is string
+        && request.auth.token.get('phone_number', '').size() > 0;
+    }
     function vendorTokenMatches(vendorId) {
       return signedIn()
         && request.auth.token.get('vendorRole', '') == 'vendor'
@@ -30,11 +35,15 @@ service cloud.firestore {
         && vendorId is string
         && exists(vendorPath)
         && get(vendorPath).data.get('active', true) != false
-        && get(vendorPath).data.get('loginEnabled', true) != false
-        && (
-          (vendorTokenMatches(vendorId) && get(vendorPath).data.get('loginEnabled', false) == true)
-          || vendorPhoneMatches(get(vendorPath).data.get('phone', ''))
-        );
+        && get(vendorPath).data.get('loginEnabled', false) == true
+        && (vendorTokenMatches(vendorId)
+          || vendorPhoneMatches(get(vendorPath).data.get('phone', '')));
+    }
+    function validVendorLoginEnabled(data) {
+      return !('loginEnabled' in data)
+        || (data.loginEnabled is bool
+          && (!data.loginEnabled
+            || (data.phone is string && data.phone.matches('^[6-9][0-9]{9}$'))));
     }
     function validStaffProfile() {
       let d = request.resource.data;
@@ -664,12 +673,22 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isStaff() && resource.data.mode == 'credit');
     }
     match /vendors/{id} {
-      allow read: if isStaff() || vendorOwns(id);
-      allow create, update, delete: if isStaff();
+      allow read: if isStaff()
+        || vendorOwns(id)
+        || vendorPhoneMatches(resource.data.get('phone', ''));
+      allow create: if isStaff()
+        && validVendorLoginEnabled(request.resource.data)
+        && (request.resource.data.get('loginEnabled', false) != true || isAdmin());
+      allow update: if isStaff()
+        && validVendorLoginEnabled(request.resource.data)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['loginEnabled', 'phone'])
+          || isAdmin());
+      allow delete: if isStaff();
     }
     match /vendorSettings/{id} {
       allow read: if isStaff()
-        || (request.auth.token.get('vendorId', '') is string && vendorOwns(request.auth.token.vendorId));
+        || (request.auth.token.get('vendorId', '') is string && vendorOwns(request.auth.token.vendorId))
+        || hasVerifiedPhone();
       allow create, update, delete: if isStaff();
     }
     match /vendorPayments/{id} {
