@@ -3146,7 +3146,15 @@ const handleWaiterPinSubmitOld = () => {
     setOtpSending(true);
     try {
       const u = auth.currentUser || await ensureUser();
-      if (u.phoneNumber) { setIsLoggedIn(true); showToast("✅ Phone pehle se verified hai", 'success'); return; }
+      if (u.phoneNumber) {
+        if (u.phoneNumber === "+91" + p) {
+          setIsLoggedIn(true);
+          showToast("✅ Phone pehle se verified hai", 'success');
+        } else {
+          showToast("❌ Is account par doosra phone number verified hai. Logout karke sahi number se try karo.", "error");
+        }
+        return;
+      }
       if (!u.isAnonymous) { showToast("ℹ️ Staff login chal raha hai - pehle logout karo", 'info'); return; }
       if (!otpRecRef.current) {
         otpRecRef.current = new RecaptchaVerifier(auth, "otp-recaptcha", { size: "invisible" });
@@ -3196,6 +3204,7 @@ const handleWaiterPinSubmitOld = () => {
     if (!String(custName || "").trim()) { showToast("⚠️ Pehle apna naam daalo", 'error'); return; }
     if (DEMO_OTP && !otpConfRef.current) { handleVerifyOtpDemo(); return; }
     if (!otpConfRef.current) { showToast("⚠️ Pehle OTP bhejo", 'error'); return; }
+    if (!/^\d{6}$/.test(String(otpCode).trim())) { showToast("⚠️ 6 digit OTP daalo", "error"); return; }
     const p = String(custPhone || "").replace(/\D/g, "").slice(-10);
     try {
       await otpConfRef.current.confirm(String(otpCode).trim());
@@ -3224,7 +3233,10 @@ const handleWaiterPinSubmitOld = () => {
       const _nm = String(custName || "").trim();
       if (_nm) _patch.name = _nm;
       await setDoc(doc(db, "customers", p), _patch, { merge: true });
-    } catch (e) {}
+    } catch (e) {
+      console.error("Customer profile save after OTP:", e);
+      showToast("Phone verified, but profile could not be saved: " + (e.code || e.message || "Try again"), "error");
+    }
   };
   const handleVerifyOtpDemo = () => {
   if (!String(custName || "").trim()) { showToast("⚠️ Pehle apna naam daalo", "error"); return; }
@@ -3735,9 +3747,9 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               <div>
                 <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#6B6B6B", marginBottom: 8, textAlign: "center" }}>OTP {custPhone} par bheja gaya</label>
                 <input type="text" inputMode="numeric" maxLength={6} placeholder="••••••" value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", height: 48, boxSizing: "border-box", padding: "0 14px", background: "#F4F4F5", border: "1px solid #EEEEEE", borderRadius: 14, color: "#1F1F1F", fontSize: 20, letterSpacing: 6, fontWeight: 600, textAlign: "center", marginBottom: 16 }} />
-                <button onClick={handleVerifyOtp} style={{ width: "100%", height: 56, padding: "0 16px", background: "#C2410C", border: "none", borderRadius: 14, color: "#fff", fontSize: 16, fontWeight: 600, cursor: "pointer", marginBottom: 10 }}>Verify & Start</button>
+                <button onClick={handleVerifyOtp} disabled={otpCode.length !== 6} style={{ width: "100%", height: 56, padding: "0 16px", background: "#C2410C", border: "none", borderRadius: 14, color: "#fff", fontSize: 16, fontWeight: 600, cursor: otpCode.length === 6 ? "pointer" : "not-allowed", marginBottom: 10, opacity: otpCode.length === 6 ? 1 : 0.6 }}>Verify & Start</button>
                 <button disabled={otpSending || resendIn > 0} onClick={handleSendOtp} style={{ width: "100%", minHeight: 44, padding: 10, background: "#fff", border: "1.5px solid #C2410C", borderRadius: 14, color: "#C2410C", fontWeight: 600, cursor: "pointer", opacity: resendIn > 0 ? 0.5 : 1 }}>{resendIn > 0 ? "Resend OTP (" + resendIn + "s)" : "🔁 Resend OTP"}</button>
-                <button onClick={() => { setOtpStep("phone"); setOtpCode(""); }} style={{ width: "100%", minHeight: 44, padding: 10, background: "transparent", border: "none", color: "#6B6B6B", fontWeight: 600, cursor: "pointer" }}>← Change Number</button>
+                <button onClick={() => { otpConfRef.current = null; setOtpStep("phone"); setOtpCode(""); }} style={{ width: "100%", minHeight: 44, padding: 10, background: "transparent", border: "none", color: "#6B6B6B", fontWeight: 600, cursor: "pointer" }}>← Change Number</button>
               </div>
             )}
             
@@ -4234,7 +4246,6 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
                 <div style={{ display: guestMode ? "none" : "block", background: "#F4F4F5", border: "1px solid #EEEEEE", color: "#1F1F1F", padding: 16, borderRadius: 16, marginBottom: 16 }}>
                   <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>🔐 Quick OTP</div>
-                  <div id="otp-recaptcha"></div>
                   {!isLoggedIn ? (
                     <div>
                       {otpStep === "phone" ? (
@@ -4244,8 +4255,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                         </div>
                       ) : (
                         <div style={{ display: "flex", gap: 8 }}>
-                          <input type="text" placeholder="Enter OTP" value={otpCode} onChange={(e) => setOtpCode(e.target.value)} style={{ ...cartFieldStyle, flex: 1 }} />
-                          <button onClick={handleVerifyOtp} style={{ background: "#15803D", color: "#fff", border: "none", borderRadius: 14, padding: "0 16px", fontWeight: 700, cursor: "pointer" }}>Verify</button>
+                          <input type="text" inputMode="numeric" maxLength={6} placeholder="Enter OTP" value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))} style={{ ...cartFieldStyle, flex: 1 }} />
+                          <button onClick={handleVerifyOtp} disabled={otpCode.length !== 6} style={{ background: "#15803D", color: "#fff", border: "none", borderRadius: 14, padding: "0 16px", fontWeight: 700, cursor: otpCode.length === 6 ? "pointer" : "not-allowed" }}>Verify</button>
                         </div>
                       )}
                     </div>

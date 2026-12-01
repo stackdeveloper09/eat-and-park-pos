@@ -7,6 +7,7 @@ import StaffPayroll from "./Staff";
 import StaffPasswordChange from "./StaffPasswordChange";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
+import { partitionBillsByVendor } from "./lib/vendorImport";
 import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
 import { paymentBreakdown, partialPayment, splitPayment, outstandingDue, collectedAmount } from "./lib/billing";
@@ -6437,6 +6438,7 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
   const [vendors, setVendors] = useState([]);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newOpen, setNewOpen] = useState("");
@@ -6446,29 +6448,43 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
   const [payNote, setPayNote] = useState("");
   const [payDate, setPayDate] = useState(invDateKey());
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const dues = await loadVendorDues();
-      setVendors(dues.filter((x) => x.active !== false));
+      const activeVendors = dues.filter((x) => x.active !== false);
       const ps = await getDocs(query(collection(db, "vendorPayments"), orderBy("createdAt", "desc"), limit(50)));
+      setVendors(activeVendors);
       setPayments(ps.docs.map((d) => ({ id: d.id, ...d.data() })));
-      if (onDuesChange) onDuesChange(dues.reduce((s, v) => s + Math.max(0, v.due), 0));
-    } catch (e) { toast("Vendor load nahi hua: " + e.message, "error"); }
+      onDuesChange?.(activeVendors.reduce((s, v) => s + Math.max(0, v.due), 0));
+    } catch (e) {
+      setLoadError("Vendor data load nahi hua: " + getErrorMessage(e));
+    }
     finally { setLoading(false); }
-  }, []);
+  }, [onDuesChange]);
   useEffect(() => { refresh(); }, [refresh]);
 
   const addVendor = async () => {
     const n = newName.trim();
     if (!n) { toast("Vendor ka naam likho", "warning"); return; }
+    if (vendors.some((v) => String(v.name || "").trim().toLowerCase() === n.toLowerCase())) {
+      toast("Is naam ka vendor pehle se hai", "warning");
+      return;
+    }
+    const openingDue = newOpen.trim() ? Number(newOpen) : 0;
+    if (!Number.isFinite(openingDue) || openingDue < 0) {
+      toast("Purana due 0 ya usse zyada hona chahiye", "warning");
+      return;
+    }
     if (saving) return;
     setSaving(true);
     try {
       await addDoc(collection(db, "vendors"), {
         name: n, phone: newPhone.trim(),
-        openingDue: Number(newOpen) || 0,
+        openingDue,
         active: true, createdAt: Date.now(),
       });
       logAudit("vendor_added", { reason: n });
@@ -6481,7 +6497,7 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
   const payNow = async () => {
     const amt = Number(payAmount);
     if (!payVendor) { toast("Vendor chuno", "warning"); return; }
-    if (!(amt > 0)) { toast("Sahi amount likho", "warning"); return; }
+    if (!Number.isFinite(amt) || !(amt > 0)) { toast("Sahi amount likho", "warning"); return; }
     if (saving) return;
     setSaving(true);
     try {
@@ -6500,17 +6516,19 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
   const deleteVendor = async (v) => {
     if (!isOwner) return;
     if (!window.confirm(v.name + " ko delete karein? (payments/purchases history rahegi)")) return;
+    setDeletingId(v.id);
     try {
       if (Math.abs(Number(v.due) || 0) > 0) { toast("Pehle due clear karo (baaki " + inr(v.due) + ")", "warning"); return; }
       await updateDoc(doc(db, "vendors", v.id), { active: false, deletedAt: Date.now() });
       toast("Vendor delete ho gaya", "success");
-      refresh();
-    } catch (e) { toast(e.message, "error"); }
+      await refresh();
+    } catch (e) { toast(getErrorMessage(e), "error"); }
+    finally { setDeletingId(""); }
   };
 
-  const field = { width: "100%", boxSizing: "border-box", padding: "11px 12px", border: "1.5px solid " + C.line, borderRadius: 10, fontSize: 15, background: C.card, color: C.ink, outline: "none", fontFamily: "inherit" };
+  const field = { width: "100%", minHeight: 50, boxSizing: "border-box", padding: "0 14px", border: "1px solid " + C.line, borderRadius: 12, fontSize: 14, background: C.light || C.cardAlt, color: C.ink, outline: "none", fontFamily: "inherit" };
   const lbl = { fontSize: 11, fontWeight: 800, color: C.gray, marginBottom: 5, textTransform: "uppercase" };
-  const box = { background: C.card, border: "1px solid " + C.line, borderRadius: 14, padding: isMobile ? 14 : 18, marginBottom: 16 };
+  const box = { background: C.card, border: "1px solid " + C.line, borderRadius: 20, padding: isMobile ? 16 : 20, marginBottom: 16, boxShadow: "0 12px 30px rgba(0,0,0,0.12)" };
 
   const totalDue = vendors.reduce((s, v) => s + Math.max(0, v.due), 0);
 
@@ -6524,39 +6542,52 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
   }
 
   return (
-    <div>
-      <h2 style={{ margin: "0 0 4px", fontSize: isMobile ? 18 : 22, fontWeight: 800, color: C.ink }}>Vendor Due</h2>
-      <div style={{ fontSize: 12, color: C.gray, fontWeight: 700, marginBottom: 14 }}>
-        Vendor ka udhaar aur payment - ye kharcha NAHI hai, alag track hota hai
+    <div style={{ width: "min(100%, 900px)", margin: "0 auto", paddingBottom: 12 }}>
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ color: C.goldText || GT, fontSize: 10, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase" }}>Accounts payable</div>
+        <h2 style={{ margin: "8px 0 6px", fontSize: isMobile ? 26 : 34, fontWeight: 850, color: C.ink, letterSpacing: "-0.04em" }}>Vendor management</h2>
+        <div style={{ maxWidth: 620, fontSize: 13, color: C.gray, lineHeight: 1.6 }}>
+          Track opening balances, purchases and payments. Credit purchases add to vendor due; payments reduce it.
+        </div>
       </div>
 
-      <div style={{ background: C.amberLight || C.cardAlt, border: "1px solid " + (C.amber || G), borderRadius: 14, padding: 14, marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div>
-          <div style={{ fontSize: 11, fontWeight: 800, color: C.gray, textTransform: "uppercase" }}>Kul Vendor Due</div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: C.amber || GT, fontFamily: "monospace", marginTop: 4 }}>{inr(totalDue)}</div>
+      {loadError && (
+        <div role="alert" style={{ background: C.redLight || C.card, border: "1px solid " + C.red, borderRadius: 14, padding: 14, marginBottom: 14, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ color: C.ink, fontSize: 13, fontWeight: 700 }}>{loadError}</span>
+          <button onClick={refresh} style={{ border: "1px solid " + C.red, borderRadius: 10, padding: "9px 13px", background: "transparent", color: C.ink, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>Retry</button>
         </div>
-        <div style={{ fontSize: 11, color: C.gray, fontWeight: 700, textAlign: "right" }}>{vendors.filter((v) => v.due > 0).length} vendor<br/>due wale</div>
+      )}
+
+      <div style={{ background: "linear-gradient(145deg, " + (C.goldLight || C.cardAlt) + ", " + C.card + ")", border: "1px solid " + (C.gold || G), borderRadius: 20, padding: isMobile ? 18 : 22, marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+        <div>
+          <div style={{ fontSize: 11, fontWeight: 850, color: C.gray, textTransform: "uppercase", letterSpacing: "0.1em" }}>Total outstanding</div>
+          <div aria-live="polite" style={{ fontSize: isMobile ? 28 : 34, fontWeight: 900, color: C.ink, fontFamily: "monospace", marginTop: 5 }}>{loading ? "Loading..." : inr(totalDue)}</div>
+        </div>
+        <div style={{ minWidth: 76, textAlign: "right" }}>
+          <div style={{ fontSize: 22, color: C.goldText || GT, fontWeight: 900 }}>{vendors.filter((v) => v.due > 0).length}</div>
+          <div style={{ fontSize: 10, color: C.gray, fontWeight: 800, textTransform: "uppercase" }}>vendors due</div>
+        </div>
       </div>
 
       <div style={box}>
-        <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 12 }}>➕ Naya Vendor</div>
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "2fr 1fr 1fr", gap: 8, marginBottom: 10 }}>
-          <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Vendor name" style={field} />
-          <input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="Phone" style={field} />
-          <input value={newOpen} onChange={(e) => setNewOpen(e.target.value)} type="number" placeholder="Purana due" style={field} />
+        <div style={{ fontSize: 15, fontWeight: 850, color: C.ink, marginBottom: 14 }}>Add a vendor</div>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "2fr 1fr 1fr", gap: 10, marginBottom: 12 }}>
+          <label style={{ display: "grid", gap: 7 }}><span style={lbl}>Vendor name</span><input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Ramesh Vegetables" style={field} /></label>
+          <label style={{ display: "grid", gap: 7 }}><span style={lbl}>Phone (optional)</span><input type="tel" inputMode="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="Phone number" style={field} /></label>
+          <label style={{ display: "grid", gap: 7 }}><span style={lbl}>Opening due</span><input value={newOpen} onChange={(e) => setNewOpen(e.target.value)} type="number" min="0" step="0.01" placeholder="₹ 0.00" style={field} /></label>
         </div>
-        <button onClick={addVendor} disabled={saving} style={{ width: "100%", padding: 12, border: "none", borderRadius: 10, background: G, color: "#fff", fontWeight: 800, fontSize: 13, cursor: saving ? "not-allowed" : "pointer", fontFamily: "inherit" }}>{saving ? "Saving..." : "Vendor Add Karo"}</button>
+        <button onClick={addVendor} disabled={saving} style={{ width: "100%", minHeight: 52, padding: "0 16px", border: "none", borderRadius: 14, background: "linear-gradient(110deg, " + G + ", " + (C.goldDark || G) + ")", color: "#fff", fontWeight: 850, fontSize: 14, cursor: saving ? "not-allowed" : "pointer", fontFamily: "inherit", boxShadow: "0 8px 20px rgba(226,89,56,0.18)" }}>{saving ? "Saving vendor..." : "Add vendor"}</button>
       </div>
 
       {vendors.length > 0 && (
         <div style={box}>
-          <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 12 }}>💵 Vendor ko Paisa Do (Payment)</div>
+          <div style={{ fontSize: 15, fontWeight: 850, color: C.ink, marginBottom: 14 }}>Record a payment</div>
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 8, marginBottom: 10 }}>
             <select value={payVendor} onChange={(e) => setPayVendor(e.target.value)} style={field}>
-              <option value="">-- Vendor chuno --</option>
+              <option value="">Select vendor</option>
               {vendors.map((v) => <option key={v.id} value={v.id}>{v.name} (due {inr(Math.max(0, v.due))})</option>)}
             </select>
-            <input type="number" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="Amount Rs" style={field} />
+            <input type="number" min="0.01" step="0.01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="Amount (₹)" style={field} />
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
             {[["cash", "Cash"], ["upi", "UPI"], ["bank", "Bank"]].map(([id, l]) => (
@@ -6567,26 +6598,30 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
             <input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Note (optional)" style={field} />
             <input type="date" value={payDate} max={invDateKey()} onChange={(e) => e.target.value && setPayDate(e.target.value)} style={field} />
           </div>
-          <button onClick={payNow} disabled={saving} style={{ width: "100%", padding: 14, border: "none", borderRadius: 10, background: "linear-gradient(135deg, " + G + " 0%, " + (C.goldDark || G) + " 100%)", color: "#fff", fontWeight: 900, fontSize: 15, cursor: saving ? "not-allowed" : "pointer", fontFamily: "inherit" }}>{saving ? "Saving..." : "Payment Save Karo"}</button>
+          <button onClick={payNow} disabled={saving} style={{ width: "100%", minHeight: 52, padding: "0 16px", border: "none", borderRadius: 14, background: "linear-gradient(110deg, " + G + ", " + (C.goldDark || G) + ")", color: "#fff", fontWeight: 850, fontSize: 14, cursor: saving ? "not-allowed" : "pointer", fontFamily: "inherit" }}>{saving ? "Saving payment..." : "Save payment"}</button>
           <div style={{ fontSize: 11, color: C.gray, marginTop: 8, textAlign: "center", fontWeight: 700 }}>⚠️ Ye P&L expense nahi hai - sirf due kam karega</div>
         </div>
       )}
 
       {loading && <div style={{ textAlign: "center", padding: 20 }}><Spinner color={G} /></div>}
 
-      {!loading && vendors.length === 0 && (
-        <div style={{ textAlign: "center", padding: 40, color: C.gray, fontSize: 13, fontWeight: 700 }}>Abhi koi vendor nahi - upar se add karo</div>
+      {!loading && !loadError && vendors.length === 0 && (
+        <div style={{ textAlign: "center", padding: 36, color: C.gray, fontSize: 13, fontWeight: 700, background: C.card, border: "1px dashed " + C.line, borderRadius: 20 }}>
+          <div style={{ fontSize: 30, marginBottom: 8 }}>🏪</div>
+          <div style={{ color: C.ink, fontSize: 15, marginBottom: 4 }}>No vendors yet</div>
+          Add a vendor above to start tracking purchases and payments.
+        </div>
       )}
 
       {!loading && vendors.map((v) => (
-        <div key={v.id} style={{ background: C.card, border: "1px solid " + C.line, borderRadius: 12, padding: 14, marginBottom: 8 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <div key={v.id} style={{ background: C.card, border: "1px solid " + C.line, borderRadius: 16, padding: isMobile ? 14 : 18, marginBottom: 9, boxShadow: "0 8px 22px rgba(0,0,0,0.1)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 800, fontSize: 14, color: C.ink }}>
+              <div style={{ fontWeight: 850, fontSize: 15, color: C.ink }}>
                 {v.name}
                 {v.phone && <span style={{ color: C.gray, fontWeight: 600, fontSize: 12 }}> · {v.phone}</span>}
               </div>
-              <div style={{ fontSize: 11, color: C.gray, marginTop: 2 }}>
+              <div style={{ fontSize: 11, color: C.gray, marginTop: 6, lineHeight: 1.6 }}>
                 Opening {inr(v.openingDue || 0)} · Purchase {inr(v.purchases)} · Paid {inr(v.paid)}
               </div>
             </div>
@@ -6594,14 +6629,14 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
               <div style={{ fontSize: 10, color: C.gray, fontWeight: 700 }}>DUE</div>
               <div style={{ fontSize: 17, fontWeight: 900, color: v.due > 0 ? C.red : C.green, fontFamily: "monospace" }}>{inr(Math.max(0, v.due))}</div>
             </div>
-            {isOwner && <button onClick={() => deleteVendor(v)} style={{ border: "none", background: "transparent", color: C.gray, fontSize: 16, cursor: "pointer", padding: 4 }} title="Delete">x</button>}
+            {isOwner && <button onClick={() => deleteVendor(v)} disabled={deletingId === v.id} style={{ border: "1px solid " + C.line, borderRadius: 10, background: "transparent", color: C.gray, fontSize: 12, fontWeight: 800, cursor: deletingId === v.id ? "not-allowed" : "pointer", padding: "8px 10px", fontFamily: "inherit" }} title="Archive vendor">{deletingId === v.id ? "Archiving..." : "Archive"}</button>}
           </div>
         </div>
       ))}
 
       {payments.length > 0 && (
-        <div style={box}>
-          <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 10 }}>🕐 Recent Payments</div>
+        <div style={{ ...box, marginTop: 16 }}>
+          <div style={{ fontSize: 15, fontWeight: 850, color: C.ink, marginBottom: 10 }}>Recent payments</div>
           {payments.slice(0, 20).map((p) => {
             const v = vendors.find((x) => x.id === p.vendorId);
             return (
@@ -6635,12 +6670,18 @@ function ImportView({ C, isMobile, isOwner, waiterName, onDone }) {
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState(null);
   const [existingVendors, setExistingVendors] = useState([]);
+  const [vendorsLoading, setVendorsLoading] = useState(true);
+  const [vendorLoadError, setVendorLoadError] = useState("");
   const [modeOverride, setModeOverride] = useState("");
 
   useEffect(() => {
     getDocs(collection(db, "vendors"))
-      .then((s) => setExistingVendors(s.docs.map((d) => ({ id: d.id, ...d.data() }))))
-      .catch(() => {});
+      .then((s) => {
+        setExistingVendors(s.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setVendorLoadError("");
+      })
+      .catch((e) => setVendorLoadError("Vendor list load nahi hui: " + getErrorMessage(e)))
+      .finally(() => setVendorsLoading(false));
   }, []);
 
   const parseJson = (text, overrideArg) => {
@@ -6662,12 +6703,12 @@ function ImportView({ C, isMobile, isOwner, waiterName, onDone }) {
         mode: override || b.mode || "credit",
         note: b.note || "",
         confidence: Number(b.confidence) || 1,
-        _valid: !!b.vendorName && Number(b.amount) > 0,
+        _valid: Boolean(String(b.vendorName || "").trim()) && Number.isFinite(Number(b.amount)) && Number(b.amount) > 0,
         _skip: false,
         _existingVendorId: "",
       }));
       normalized.forEach((n) => {
-        const match = existingVendors.find((v) => v.name.toLowerCase() === n.vendorName.toLowerCase());
+        const match = existingVendors.find((v) => String(v.name || "").trim().toLowerCase() === n.vendorName.toLowerCase());
         if (match) n._existingVendorId = match.id;
       });
       setParsed(normalized);
@@ -6680,12 +6721,17 @@ function ImportView({ C, isMobile, isOwner, waiterName, onDone }) {
   const handleFile = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
-    if (!file.name.endsWith(".json")) { toast("Sirf .json file daalo", "warning"); return; }
+    if (!file.name.toLowerCase().endsWith(".json")) { toast("Sirf .json file daalo", "warning"); return; }
     const reader = new FileReader();
     reader.onload = (ev) => {
       const txt = String(ev.target.result || "");
       setRawJson(txt);
       parseJson(txt);
+    };
+    reader.onerror = () => {
+      const message = getErrorMessage(reader.error) || "File could not be read.";
+      setError(message);
+      toast(message, "error");
     };
     reader.readAsText(file);
   };
@@ -6697,8 +6743,8 @@ function ImportView({ C, isMobile, isOwner, waiterName, onDone }) {
     setParsed((prev) => prev.map((p) => {
       if (p._idx !== idx) return p;
       const upd = { ...p, [field]: value };
-      if (field === "vendorName") { const mv = existingVendors.find((v) => v.name.trim().toLowerCase() === String(value).trim().toLowerCase()); upd._existingVendorId = mv ? mv.id : ""; }
-      upd._valid = !!upd.vendorName && Number(upd.amount) > 0;
+      if (field === "vendorName") { const mv = existingVendors.find((v) => String(v.name || "").trim().toLowerCase() === String(value).trim().toLowerCase()); upd._existingVendorId = mv ? mv.id : ""; }
+      upd._valid = Boolean(String(upd.vendorName || "").trim()) && Number.isFinite(Number(upd.amount)) && Number(upd.amount) > 0;
       return upd;
     }));
   };
@@ -6722,7 +6768,7 @@ function ImportView({ C, isMobile, isOwner, waiterName, onDone }) {
     if (!parsed || !stats || stats.importing === 0) { toast("Kuch import karne layak nahi", "warning"); return; }
     if (!window.confirm(stats.importing + " bills import honge. " + stats.newVendors + " naye vendor banenge. Confirm?")) return;
     setImporting(true);
-    const imported = { expenses: 0, vendors: 0, errors: [] };
+    const imported = { expenses: 0, vendors: 0, skipped: 0, totalAmount: 0, errors: [] };
     try {
       const nameToId = {};
       const freshVendors = await getDocs(collection(db, "vendors"));
@@ -6739,58 +6785,65 @@ function ImportView({ C, isMobile, isOwner, waiterName, onDone }) {
           nameToId[vName.toLowerCase()] = ref.id;
           imported.vendors++;
         } catch (e) {
-          imported.errors.push("Vendor '" + vName + "': " + e.message);
+          imported.errors.push("Vendor '" + vName + "': " + getErrorMessage(e));
         }
       }
 
       const active = parsed.filter((p) => !p._skip && p._valid);
-      /*P12*/ const seenKeys = new Set();
-      try {
-        const exSnap = await getDocs(query(collection(db, "expenses"), where("importedFrom", "==", "gemini")));
-        exSnap.docs.forEach((d) => { const x = d.data(); seenKeys.add([x.date, Number(x.amount), x.vendorId || "", x.note || ""].join("|")); });
-      } catch (e) {}
-      const toImport = active.filter((p) => !seenKeys.has([p.date, Number(p.amount), resolveVendorId(p.vendorName, nameToId) || "", (p.note || "") + (p.vendorPhone ? " | " + p.vendorPhone : "")].join("|")));
-      imported.skipped = active.length - toImport.length;
+      const { linked, unlinked } = partitionBillsByVendor(active, nameToId);
+      unlinked.forEach((p) => imported.errors.push("Bill for '" + p.vendorName + "' was not imported because its vendor could not be created."));
+      const seenKeys = new Set();
+      const exSnap = await getDocs(query(collection(db, "expenses"), where("importedFrom", "==", "gemini")));
+      exSnap.docs.forEach((d) => { const x = d.data(); seenKeys.add([x.date, Number(x.amount), x.vendorId || "", x.note || ""].join("|")); });
+      const toImport = linked.filter((p) => !seenKeys.has([p.date, Number(p.amount), p.vendorId, (p.note || "") + (p.vendorPhone ? " | " + p.vendorPhone : "")].join("|")));
+      imported.skipped = active.length - toImport.length - unlinked.length;
       for (let i = 0; i < toImport.length; i += 20) {
         const chunk = toImport.slice(i, i + 20);
         const batch = writeBatch(db);
         chunk.forEach((p) => {
-          const vId = resolveVendorId(p.vendorName, nameToId);
           const ref = doc(collection(db, "expenses"));
           batch.set(ref, {
             date: p.date,
             amount: Number(p.amount),
             category: p.category,
             mode: p.mode,
-            vendorId: vId,
+            vendorId: p.vendorId,
             note: (p.note || "") + (p.vendorPhone ? " | " + p.vendorPhone : ""),
             by: waiterName || "Staff",
             createdAt: Date.now(),
             importedFrom: "gemini",
           });
-          imported.expenses++;
         });
         await batch.commit();
+        imported.expenses += chunk.length;
+        imported.totalAmount += chunk.reduce((sum, p) => sum + Number(p.amount), 0);
       }
 
       try {
         await addDoc(collection(db, "auditLogs"), {
           action: "bulk_import",
-          amount: stats.totalAmount,
+          amount: imported.totalAmount,
           count: imported.expenses,
           by: waiterName || "Staff",
           at: Date.now(),
           detail: imported.vendors + " new vendors, " + imported.expenses + " expenses",
         });
-      } catch (e) {}
+      } catch (e) {
+        imported.errors.push("Audit log could not be saved: " + getErrorMessage(e));
+      }
 
       haptic(50);
-      setResult({ ok: true, ...imported, totalAmount: stats.totalAmount });
-      toast("Import ho gaya: " + imported.expenses + " expenses, " + imported.vendors + " naye vendor" + (imported.skipped ? ", " + imported.skipped + " duplicate skip" : ""), "success");
+      const ok = imported.errors.length === 0;
+      setResult({ ok, partial: imported.expenses > 0 || imported.vendors > 0, ...imported });
+      if (ok) {
+        toast("Import ho gaya: " + imported.expenses + " expenses, " + imported.vendors + " naye vendor" + (imported.skipped ? ", " + imported.skipped + " duplicate skip" : ""), "success");
+      } else {
+        toast("Import kuch errors ke saath complete hua. Details neeche dekho.", "warning");
+      }
       if (onDone) onDone();
     } catch (e) {
-      setResult({ ok: false, error: e.message });
-      toast("Import fail: " + e.message, "error");
+      setResult({ ok: false, partial: imported.expenses > 0 || imported.vendors > 0, error: getErrorMessage(e), ...imported });
+      toast("Import fail: " + getErrorMessage(e), "error");
     } finally {
       setImporting(false);
     }
@@ -6800,8 +6853,8 @@ function ImportView({ C, isMobile, isOwner, waiterName, onDone }) {
     setRawJson(""); setParsed(null); setError(""); setResult(null);
   };
 
-  const box = { background: C.card, border: "1px solid " + C.line, borderRadius: 14, padding: isMobile ? 14 : 18, marginBottom: 16 };
-  const field = { width: "100%", boxSizing: "border-box", padding: "11px 12px", border: "1.5px solid " + C.line, borderRadius: 10, fontSize: 14, background: C.card, color: C.ink, outline: "none", fontFamily: "inherit" };
+  const box = { background: C.card, border: "1px solid " + C.line, borderRadius: 20, padding: isMobile ? 16 : 20, marginBottom: 16, boxShadow: "0 12px 30px rgba(0,0,0,0.12)" };
+  const field = { width: "100%", boxSizing: "border-box", padding: "12px 14px", border: "1px solid " + C.line, borderRadius: 12, fontSize: 14, background: C.light || C.cardAlt, color: C.ink, outline: "none", fontFamily: "inherit" };
 
   if (!isOwner) {
     return (
@@ -6813,16 +6866,25 @@ function ImportView({ C, isMobile, isOwner, waiterName, onDone }) {
   }
 
   return (
-    <div>
-      <h2 style={{ margin: "0 0 4px", fontSize: isMobile ? 18 : 22, fontWeight: 800, color: C.ink }}>📥 Bulk Import</h2>
-      <div style={{ fontSize: 12, color: C.gray, fontWeight: 700, marginBottom: 14 }}>
-        Gemini se nikala hua JSON file yahan daalo - vendors aur expenses auto-create ho jayenge
+    <div style={{ width: "min(100%, 900px)", margin: "0 auto", paddingBottom: 12 }}>
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ color: C.goldText || GT, fontSize: 10, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase" }}>Vendor bills</div>
+        <h2 style={{ margin: "8px 0 6px", fontSize: isMobile ? 26 : 34, fontWeight: 850, color: C.ink, letterSpacing: "-0.04em" }}>Import bills</h2>
+        <div style={{ maxWidth: 620, fontSize: 13, color: C.gray, lineHeight: 1.6 }}>
+          Review extracted bills before importing. New vendors and expense entries are created from the approved rows.
+        </div>
       </div>
+
+      {vendorLoadError && (
+        <div role="alert" style={{ background: C.redLight || C.card, border: "1px solid " + C.red, borderRadius: 14, padding: 14, marginBottom: 14, color: C.ink, fontSize: 13, fontWeight: 700 }}>
+          {vendorLoadError} Existing vendors will be checked again when you import.
+        </div>
+      )}
 
       {!parsed && !result && (
         <>
           <div style={box}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 10 }}>📸 Step 1: Bills ki photo Gemini ko bhejo</div>
+            <div style={{ fontSize: 15, fontWeight: 850, color: C.ink, marginBottom: 10 }}>1. Extract bill details</div>
             <div style={{ fontSize: 12, color: C.gray, lineHeight: 1.6, marginBottom: 12 }}>
               Gemini ko bill photo + niche wala prompt bhejo. Wo aapko JSON dega. Us JSON ko <b>.json</b> file mein save karo.
             </div>
@@ -6858,11 +6920,13 @@ OUTPUT:
           </div>
 
           <div style={box}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 10 }}>📁 Step 2: JSON file upload karo</div>
-            <input type="file" accept=".json,application/json" onChange={handleFile} style={{ ...field, padding: 10, cursor: "pointer" }} />
-            <div style={{ fontSize: 11, color: C.gray, marginTop: 8, fontWeight: 700 }}>Ya niche seedha paste karo:</div>
+            <div style={{ fontSize: 15, fontWeight: 850, color: C.ink, marginBottom: 10 }}>2. Upload or paste JSON</div>
+            {vendorsLoading && <div style={{ color: C.gray, fontSize: 12, marginBottom: 8 }}>Checking existing vendors...</div>}
+            <input type="file" accept=".json,application/json" onChange={handleFile} disabled={vendorsLoading} style={{ ...field, padding: 10, cursor: vendorsLoading ? "wait" : "pointer" }} />
+            <div style={{ fontSize: 11, color: C.gray, marginTop: 8, fontWeight: 700 }}>Or paste JSON directly:</div>
             <textarea
               value={rawJson}
+              disabled={vendorsLoading}
               onChange={(e) => { setRawJson(e.target.value); parseJson(e.target.value); }}
               placeholder='{"bills": [{"vendorName": "...", "amount": 1000, ...}]}'
               style={{ ...field, minHeight: 160, marginTop: 8, fontFamily: "monospace", fontSize: 12 }}
@@ -6871,9 +6935,9 @@ OUTPUT:
           </div>
 
           <div style={box}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 10 }}>⚙️ Mode override (optional)</div>
+            <div style={{ fontSize: 15, fontWeight: 850, color: C.ink, marginBottom: 10 }}>Payment mode override (optional)</div>
             <div style={{ fontSize: 11, color: C.gray, marginBottom: 8 }}>Agar Gemini galat mode de raha ho toh yahan sabke liye fix karo:</div>
-            <select value={modeOverride} onChange={(e) => { const v = e.target.value; setModeOverride(v); if (parsed) parseJson(rawJson, v); }} style={field}>
+            <select value={modeOverride} disabled={vendorsLoading} onChange={(e) => { const v = e.target.value; setModeOverride(v); if (parsed) parseJson(rawJson, v); }} style={field}>
               <option value="">-- Gemini ka mode use karo --</option>
               <option value="cash">Sab Cash</option>
               <option value="credit">Sab Udhaar</option>
@@ -6896,14 +6960,14 @@ OUTPUT:
           </div>
 
           <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-            <button onClick={runImport} disabled={importing || stats.importing === 0} style={{ flex: 1, minWidth: 140, padding: 14, border: "none", borderRadius: 10, background: importing ? C.line : "linear-gradient(135deg, " + G + " 0%, " + (C.goldDark || G) + " 100%)", color: importing ? C.gray : "#fff", fontWeight: 900, fontSize: 15, cursor: importing ? "not-allowed" : "pointer", fontFamily: "inherit" }}>{importing ? "Import ho raha hai..." : "✅ " + stats.importing + " Bills Import Karo"}</button>
-            <button onClick={reset} disabled={importing} style={{ padding: "14px 20px", border: "1.5px solid " + C.line, borderRadius: 10, background: "transparent", color: C.gray, fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
+            <button onClick={runImport} disabled={importing || stats.importing === 0 || vendorsLoading} style={{ flex: 1, minWidth: 140, minHeight: 52, padding: "0 16px", border: "none", borderRadius: 14, background: importing ? C.line : "linear-gradient(110deg, " + G + ", " + (C.goldDark || G) + ")", color: importing ? C.gray : "#fff", fontWeight: 850, fontSize: 14, cursor: importing ? "not-allowed" : "pointer", fontFamily: "inherit" }}>{importing ? "Importing bills..." : "Import " + stats.importing + " bills"}</button>
+            <button onClick={reset} disabled={importing} style={{ minHeight: 52, padding: "0 20px", border: "1px solid " + C.line, borderRadius: 14, background: "transparent", color: C.gray, fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
           </div>
 
           <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 8 }}>Preview ({parsed.length} bills)</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {parsed.map((p) => (
-              <div key={p._idx} style={{ background: p._skip ? C.cardAlt : C.card, border: "1px solid " + (p._valid ? C.line : C.red), borderRadius: 10, padding: 10, opacity: p._skip ? 0.5 : 1 }}>
+              <div key={p._idx} style={{ background: p._skip ? C.cardAlt : C.card, border: "1px solid " + (p._valid ? C.line : C.red), borderRadius: 14, padding: isMobile ? 12 : 14, opacity: p._skip ? 0.55 : 1 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
                   <div style={{ display: "flex", gap: 6, alignItems: "center", flex: 1, minWidth: 0 }}>
                     <input type="checkbox" checked={!p._skip} onChange={() => toggleSkip(p._idx)} style={{ cursor: "pointer" }} />
@@ -6948,20 +7012,24 @@ OUTPUT:
       )}
 
       {result && (
-        <div style={{ ...box, border: "2px solid " + (result.ok ? C.green : C.red), textAlign: "center" }}>
+        <div role={result.ok ? "status" : "alert"} style={{ ...box, border: "1px solid " + (result.ok ? C.green : result.partial ? C.amber : C.red) }}>
           <div style={{ fontSize: 44 }}>{result.ok ? "✅" : "❌"}</div>
-          <div style={{ fontSize: 16, fontWeight: 900, color: result.ok ? C.green : C.red, marginTop: 8 }}>{result.ok ? "Import Successful" : "Import Failed"}</div>
+        <div style={{ fontSize: 16, fontWeight: 900, color: result.ok ? C.green : result.partial ? C.amber : C.red, marginTop: 8 }}>{result.ok ? "Import successful" : result.partial ? "Import completed with issues" : "Import failed"}</div>
           {result.ok ? (
             <div style={{ marginTop: 12, fontSize: 13, color: C.ink, fontWeight: 700 }}>
-              <div>{result.expenses} expenses add huye</div>
-              <div>{result.vendors} naye vendors bane</div>
-              <div>Total: {inr(result.totalAmount)}</div>
-              {result.errors && result.errors.length > 0 && <div style={{ color: C.amber, marginTop: 8, fontSize: 11 }}>{result.errors.length} errors - check console</div>}
+            <div>{result.expenses} expenses added</div>
+            <div>{result.vendors} new vendors created</div>
+            <div>{result.skipped || 0} duplicate bills skipped</div>
+            <div>Total: {inr(result.totalAmount)}</div>
             </div>
           ) : (
-            <div style={{ marginTop: 12, fontSize: 12, color: C.red }}>{result.error}</div>
+          <div style={{ marginTop: 12, fontSize: 12, color: C.ink }}>
+            {result.error && <div style={{ color: C.red, marginBottom: 8 }}>{result.error}</div>}
+            {result.errors?.length > 0 && <div style={{ display: "grid", gap: 6, textAlign: "left" }}>{result.errors.map((message, index) => <div key={index} style={{ padding: 10, background: C.cardAlt, borderRadius: 10 }}>{message}</div>)}</div>}
+            {result.partial && <div style={{ marginTop: 10 }}>{result.expenses} expenses added, {result.vendors} new vendors created, {result.skipped || 0} duplicate bills skipped.</div>}
+          </div>
           )}
-          <button onClick={reset} style={{ marginTop: 16, padding: "12px 24px", border: "none", borderRadius: 10, background: G, color: "#fff", fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>Naya Import Karo</button>
+        <button onClick={reset} style={{ marginTop: 16, minHeight: 48, padding: "0 20px", border: "none", borderRadius: 14, background: G, color: "#fff", fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>Start a new import</button>
         </div>
       )}
     </div>
