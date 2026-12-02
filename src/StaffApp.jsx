@@ -9,6 +9,7 @@ import VendorManagement from "./VendorManagement";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
+import { formatVendorName } from "./lib/vendorDisplay";
 import {
   calculateVendorDue,
   calculateVendorExpectedDue,
@@ -5803,7 +5804,7 @@ function ExpensesView({ C, isMobile, isOwner, waiterName }) {
               <div style={{ fontWeight: 800, fontSize: 13, color: C.ink }}>
                 {e.category}
                 {e.category === "Vendor Payment" && e.sourceId && <span style={{ marginLeft: 6, padding: "2px 6px", borderRadius: 8, background: C.blueLight, color: C.blue, fontSize: 9 }}>Vendor</span>}
-                {e.vendorName && <span style={{ color: C.gray, fontWeight: 600 }}> - {e.vendorName}</span>}
+                {e.vendorName && <span style={{ color: C.gray, fontWeight: 600 }}> - {formatVendorName(e.vendorName)}</span>}
                 {e.note ? <span style={{ color: C.gray, fontWeight: 600 }}> - {e.note}</span> : ""}
               </div>
               <div style={{ fontSize: 11, color: C.gray, marginTop: 2 }}>{e.date} - {String(e.mode || "cash").toUpperCase()}{e.by ? " - " + e.by : ""}{e.utr ? " - UTR " + e.utr : ""}</div>

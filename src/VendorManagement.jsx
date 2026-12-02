@@ -21,6 +21,7 @@ import {
 import { vendorPaymentExpenseData, vendorPaymentExpenseId } from "./lib/vendorPaymentExpenses";
 import { compressVendorPhoto } from "./lib/vendorMedia";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
+import { formatVendorName } from "./lib/vendorDisplay";
 import { matchVendor, parseStockList, rememberVendor } from "./lib/parseStockList";
 import "./VendorManagement.css";
 
@@ -29,7 +30,7 @@ const todayKey = () => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 const money = (value) => new Intl.NumberFormat("en-IN", {
-  style: "currency", currency: "INR", maximumFractionDigits: 2,
+  style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2,
 }).format(Number(value) || 0);
 const displayedDue = (value) => Math.max(0, Number(value) || 0);
 const advanceDue = (value) => Math.max(0, -(Number(value) || 0));
@@ -76,6 +77,9 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [vendorId, setVendorId] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sectionTab, setSectionTab] = useState("overview");
+  const [vendorSubtab, setVendorSubtab] = useState("overview");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dueFormulaOpen, setDueFormulaOpen] = useState(false);
   const [drawerVendorId, setDrawerVendorId] = useState("");
   const [drawerTab, setDrawerTab] = useState("Ledger");
   const [todayDate, setTodayDate] = useState(todayKey);
@@ -243,7 +247,6 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     } finally { setSavingWhatsApp(false); }
   };
   const categories = collectVendorCategories(vendors, savedCustomCategories);
-  const activeVendors = vendors.filter((vendor) => vendor.active !== false);
   const unreadAdminMessageCount = messages.filter((message) =>
     message.senderRole === "vendor" && message.readByAdmin !== true).length;
   const vendorRows = useMemo(() => vendors.map((vendor) => {
@@ -271,6 +274,14 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       paid: paidTotal,
     };
   }), [vendors, expenses, requirements, payments, paymentRequests]);
+  const activeVendors = vendorRows.filter((vendor) => vendor.active !== false);
+  const vendorOptionLabel = (vendor) => {
+    const due = Number(vendor.due) || 0;
+    return `${formatVendorName(vendor.name)} · due ${money(displayedDue(due))}${advanceDue(due) > 0 ? ` · Advance ${money(advanceDue(due))}` : ""}`;
+  };
+  const totalLiveDue = vendorRows.reduce((sum, vendor) => sum + (Number(vendor.due) || 0), 0);
+  const pendingStockApprovalCount = requirements.filter((entry) =>
+    ["requested", "pending", "pending vendor approval"].includes(String(entry.status || "").trim().toLowerCase())).length;
   const categorySummary = categories.map((category) => {
     const categoryVendors = vendorRows.filter((vendor) => vendor.category === category);
     return {
@@ -582,7 +593,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       setMessageType("message");
       showNotice(broadcastMessage
         ? `Announcement sent to ${targets.length} active vendor${targets.length === 1 ? "" : "s"}.`
-        : `${messageType === "notification" ? "Notification" : "Message"} sent to ${targets[0].name}.`);
+        : `${messageType === "notification" ? "Notification" : "Message"} sent to ${formatVendorName(targets[0].name)}.`);
     } catch (error) {
       showNotice(`Could not send vendor message: ${error.message}`, "error");
     } finally {
@@ -670,7 +681,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       return;
     }
     const action = enabling ? "Enable" : "Disable";
-    if (!window.confirm(`${action} ${vendor.name}'s phone login? Vendors will sign in using an SMS verification code.`)) return;
+    if (!window.confirm(`${action} ${formatVendorName(vendor.name)}'s phone login? Vendors will sign in using an SMS verification code.`)) return;
     setLoginAccessBusyVendorId(vendor.id);
     try {
       await updateDoc(doc(db, "vendors", vendor.id), {
@@ -685,7 +696,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         loginCodeMode: deleteField(),
         updatedAt: Date.now(),
       });
-      showNotice(`${vendor.name}'s phone login ${enabling ? "enabled" : "disabled"}.`);
+      showNotice(`${formatVendorName(vendor.name)}'s phone login ${enabling ? "enabled" : "disabled"}.`);
     } catch (error) {
       showNotice(`Could not change vendor phone login: ${error.message}`, "error");
     } finally {
@@ -696,10 +707,10 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const toggleVendorActive = async (vendor) => {
     const enabling = vendor.active === false;
     const action = enabling ? "Activate" : "Deactivate";
-    if (!window.confirm(`${action} ${vendor.name}'s account?`)) return;
+    if (!window.confirm(`${action} ${formatVendorName(vendor.name)}'s account?`)) return;
     try {
       await updateDoc(doc(db, "vendors", vendor.id), { active: enabling, updatedAt: Date.now() });
-      showNotice(`${vendor.name}'s account ${enabling ? "activated" : "deactivated"}.`);
+      showNotice(`${formatVendorName(vendor.name)}'s account ${enabling ? "activated" : "deactivated"}.`);
     } catch (error) {
       showNotice(`Could not change vendor status: ${error.message}`, "error");
     }
@@ -867,7 +878,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         ...(photo ? { photo } : {}),
       });
       const message = [
-        `Namaste ${targetVendor.name},`,
+        `Namaste ${formatVendorName(targetVendor.name)},`,
         "Stock requirement from Eat & Park:",
         `Category: ${draft.category}`,
         "Items:",
@@ -876,7 +887,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         `Vendor Portal: ${window.location.origin}/vendor`,
       ].filter(Boolean).join("\n");
       const shareUrl = whatsappUrl(targetVendor.phone, message);
-      setPendingShare(shareUrl ? { url: shareUrl, vendorName: targetVendor.name } : null);
+      setPendingShare(shareUrl ? { url: shareUrl, vendorName: formatVendorName(targetVendor.name) } : null);
       if (!options.keepForm) {
         setRequirement(createRequirementDraft());
         setRequirementPhoto(null);
@@ -1105,7 +1116,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       batch.set(doc(db, "expenses", vendorPaymentExpenseId(paymentRef.id)), vendorPaymentExpenseData({
         ...payment,
         id: paymentRef.id,
-      }, selectedVendor(payment.vendorId)));
+      }, vendorNameForId(payment.vendorId)));
       await batch.commit();
       setPaymentForm({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "" });
       showNotice("Vendor payment recorded; the balance has been recalculated.");
@@ -1161,7 +1172,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             id,
             vendorId: paymentEditor.vendorId,
             createdAt: paymentEditor.createdAt,
-          }, selectedVendor(paymentEditor.vendorId)));
+          }, vendorNameForId(paymentEditor.vendorId)));
         } else if (expenseSnapshot.exists()) {
           transaction.delete(expenseRef);
         }
@@ -1207,7 +1218,8 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
 
   const field = "vendor-field";
   const button = "vendor-button";
-  const selectedVendor = (id) => vendors.find((vendor) => vendor.id === id)?.name || "Vendor";
+  const vendorNameForId = (id) => vendors.find((vendor) => vendor.id === id)?.name || "Vendor";
+  const selectedVendor = (id) => formatVendorName(vendorNameForId(id));
   const ledgerStatusMatches = (entry) => statusFilter === "all"
     || (statusFilter === "Paid" && entry.kind === "payment" && entry.paymentStatus === "Confirmed")
     || (["Received", "Partial", "Approved"].includes(statusFilter)
@@ -1250,12 +1262,14 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   };
   const unmatchedStockRows = stockPasteRows.filter((row) => !row.vendorId);
   const matchedStockVendorIds = [...new Set(stockPasteRows.filter((row) => row.vendorId).map((row) => row.vendorId))];
+  const isVendorSubtab = ["overview", "today", "payments", "ledger"].includes(sectionTab);
+  const activePrimaryTab = isVendorSubtab ? "vendors" : sectionTab === "requirements" ? "stock" : "messages";
   const openStockWhatsApp = (id, date, items) => {
     const vendor = vendors.find((entry) => entry.id === id);
     if (!vendor) return;
     const message = [
       `Date: ${date}`,
-      `Vendor: ${vendor.name}`,
+      `Vendor: ${formatVendorName(vendor.name)}`,
       `Category: ${vendorCategory(vendor)}`,
       "Items:",
       ...items.map((item, index) => `${index + 1}. ${item.name ?? item.item} - ${item.quantity ?? item.qty} ${item.unit || ""}`.trim()),
@@ -1303,9 +1317,9 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             : r));
         }}>
         <option value="">Choose vendor</option>
-        {firstOptions.map((vendor) => <option key={vendor.id} value={String(vendor.id)}>{vendor.name}</option>)}
+        {firstOptions.map((vendor) => <option key={vendor.id} value={String(vendor.id)}>{vendorOptionLabel(vendor)}</option>)}
         {!!candidateVendors.length && !!otherVendors.length && <optgroup label="Other vendors">
-          {otherVendors.map((vendor) => <option key={vendor.id} value={String(vendor.id)}>{vendor.name}</option>)}
+          {otherVendors.map((vendor) => <option key={vendor.id} value={String(vendor.id)}>{vendorOptionLabel(vendor)}</option>)}
         </optgroup>}
       </select>
       <button type="button" className={`${button} danger`} aria-label={`Delete ${row.item}`}
@@ -1316,26 +1330,39 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
 
   return (
     <div className="attendance-vendor">
-      <header style={{ marginBottom: 18 }}>
-        <div className="vendor-eyebrow">Supplier accounts · Shared Reports ledger</div>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-          <h1 style={{ margin: "8px 0", fontSize: isMobile ? 28 : 36, letterSpacing: "-0.04em" }}>Vendor management</h1>
-          {canManageVendorAccess && <button type="button" className={button} aria-label={`Vendor messages and notifications, ${unreadAdminMessageCount} unread`}
-            onClick={() => setSectionTab("messages")} style={{ position: "relative", flex: "0 0 auto" }}>
-            🔔{unreadAdminMessageCount > 0 && <span className="vendor-message-unread-badge">{unreadAdminMessageCount}</span>}
-          </button>}
+      <header className="vendor-management-header">
+        <div className="vendor-management-heading">
+          <div>
+            <div className="vendor-eyebrow">Supplier accounts · Shared Reports ledger</div>
+            <h1>Vendor Management</h1>
+          </div>
+          <div className="vendor-header-actions">
+            {canManageVendorAccess && <button type="button" className={`${button} vendor-header-icon`} aria-label={`Vendor messages and notifications, ${unreadAdminMessageCount} unread`}
+              onClick={() => setSectionTab("messages")} style={{ position: "relative" }}>
+              🔔{unreadAdminMessageCount > 0 && <span className="vendor-message-unread-badge">{unreadAdminMessageCount}</span>}
+            </button>}
+            <button type="button" className={`${button} vendor-header-icon`} aria-label="Toggle vendor settings" aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((open) => !open)}>⚙️</button>
+          </div>
         </div>
-        <p style={{ color: "#9ba8ba", fontSize: 13, lineHeight: 1.6, marginBottom: 0 }}>
+        <div className="vendor-header-subtitle">
+          <span>Supplier balances and operations</span>
+          <button type="button" className="vendor-info-toggle" aria-label="Show live due calculation and sign-in information"
+            aria-expanded={dueFormulaOpen} onClick={() => setDueFormulaOpen((open) => !open)}>i</button>
+        </div>
+        {dueFormulaOpen && <p className="vendor-formula-note">
           Live due = opening balance + legacy credit bills + approved stock − recorded payments. Vendor sign-in uses Firebase SMS verification.
-        </p>
-        <form onSubmit={saveAdminWhatsApp} style={{ display: "flex", flexWrap: "wrap", alignItems: "end", gap: 8, marginTop: 12 }}>
-          <label style={{ display: "grid", gap: 5, color: "#9ba8ba", fontSize: 10, fontWeight: 800 }}>
-            RESTAURANT WHATSAPP FOR PAYMENT REQUESTS
+        </p>}
+      </header>
+      {settingsOpen && <section className="vendor-card vendor-settings-card" aria-label="Vendor management settings">
+        <form onSubmit={saveAdminWhatsApp} className="vendor-settings-form">
+          <label className="vendor-labeled-field">
+            <span>Restaurant WhatsApp for Payment Requests</span>
             <input className={field} inputMode="tel" value={adminWhatsAppNumber} onChange={(event) => setAdminWhatsAppNumber(event.target.value)} placeholder="10-digit number" />
           </label>
           <button type="submit" className={`${button} primary`} disabled={savingWhatsApp}>{savingWhatsApp ? "Saving…" : "Save WhatsApp number"}</button>
         </form>
-      </header>
+      </section>}
       {notice && <div role={notice.type === "error" ? "alert" : "status"} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 14, padding: 12, borderRadius: 12, color: notice.type === "error" ? "#ffb4a9" : "#80d6ad", background: notice.type === "error" ? "#451A1A" : "#122c25", border: "1px solid #30394c" }}>
         <span>{notice.message}</span>
         <button type="button" aria-label="Dismiss message" onClick={() => setNotice(null)} style={{ border: 0, background: "transparent", color: "inherit", cursor: "pointer", fontWeight: 900 }}>×</button>
@@ -1347,14 +1374,39 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       </div>}
       {loadError && <div role="alert" className="vendor-card" style={{ color: "#ffb4a9", marginBottom: 14 }}>Could not load vendor ledger: {loadError}</div>}
       {loading && <div role="status" style={{ color: "#9ba8ba", padding: 18 }}>Loading vendor ledger…</div>}
-      <nav aria-label="Vendor management sections" style={{ display: "flex", gap: 7, overflowX: "auto", margin: "14px 0", paddingBottom: 4 }}>
-        {[["overview", "Accounts"], ["today", "Today"], ["requirements", "Stock requirements"], ["payments", "Payments"], ["ledger", "Ledger"],
-          ...(canManageVendorAccess ? [["messages", "Messages & Notifications"]] : [])].map(([id, label]) => (
-          <button key={id} type="button" className={`${button} ${sectionTab === id ? "primary" : ""}`} aria-current={sectionTab === id ? "page" : undefined} onClick={() => setSectionTab(id)}>
-            {label}{id === "messages" && unreadAdminMessageCount > 0 && <span className="vendor-message-nav-badge">{unreadAdminMessageCount}</span>}
-          </button>
-        ))}
+      <section className="vendor-summary-strip" aria-label="Vendor operations summary">
+        <article className="vendor-summary-card">
+          <span>Total Live Due</span>
+          <strong>{loading ? "—" : money(totalLiveDue)}</strong>
+        </article>
+        <article className="vendor-summary-card">
+          <span>Pending Stock Approvals</span>
+          <strong>{loading ? "—" : pendingStockApprovalCount}</strong>
+        </article>
+      </section>
+      <nav className="vendor-section-tabs" aria-label="Vendor management sections">
+        <button type="button" className={`${button} vendor-section-tab ${activePrimaryTab === "vendors" ? "primary" : ""}`}
+          aria-current={activePrimaryTab === "vendors" ? "page" : undefined}
+          onClick={() => setSectionTab(vendorSubtab)}>Vendors &amp; Payments</button>
+        <button type="button" className={`${button} vendor-section-tab ${activePrimaryTab === "stock" ? "primary" : ""}`}
+          aria-current={activePrimaryTab === "stock" ? "page" : undefined}
+          onClick={() => setSectionTab("requirements")}>Stock Requirements</button>
+        {canManageVendorAccess && <button type="button" className={`${button} vendor-section-tab ${activePrimaryTab === "messages" ? "primary" : ""}`}
+          aria-current={activePrimaryTab === "messages" ? "page" : undefined}
+          onClick={() => setSectionTab("messages")}>
+          Messages &amp; Notifications{unreadAdminMessageCount > 0 && <span className="vendor-message-nav-badge">{unreadAdminMessageCount}</span>}
+        </button>}
       </nav>
+      {isVendorSubtab && <nav className="vendor-section-tabs vendor-subsection-tabs" aria-label="Vendor and payment views">
+        {[["overview", "Vendors"], ["today", "Today"], ["payments", "Payments"], ["ledger", "Ledger"]].map(([id, label]) => (
+          <button key={id} type="button" className={`${button} vendor-section-tab ${sectionTab === id ? "primary" : ""}`}
+            aria-current={sectionTab === id ? "page" : undefined}
+            onClick={() => {
+              setVendorSubtab(id);
+              setSectionTab(id);
+            }}>{label}</button>
+        ))}
+      </nav>}
 
       {sectionTab === "messages" && canManageVendorAccess && <section className="vendor-card vendor-message-admin" aria-label="Vendor messages and notifications">
         <h2 style={{ fontSize: 17, marginBottom: 6 }}>Vendor Messages / Notifications</h2>
@@ -1366,7 +1418,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
               {activeVendors.map((vendor) => {
                 const unread = messages.filter((message) => message.vendorId === vendor.id
                   && message.senderRole === "vendor" && message.readByAdmin !== true).length;
-                return <option key={vendor.id} value={vendor.id}>{vendor.name}{unread ? ` · ${unread} unread` : ""}</option>;
+                return <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}{unread ? ` · ${unread} unread` : ""}</option>;
               })}
             </select>
           </label>
@@ -1374,11 +1426,11 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             {messageThread.map((message) => (
               <article key={message.id} className={`vendor-message-bubble ${message.senderRole === "admin" ? "is-admin" : "is-vendor"}`}>
                 <div className="vendor-message-meta">
-                  <strong>{message.senderRole === "admin" ? "You" : message.senderName || "Vendor"}</strong>
+                  <strong>{message.senderRole === "admin" ? "You" : formatVendorName(message.senderName || "Vendor")}</strong>
                   <span>{message.type === "notification" ? (message.broadcast ? "Broadcast" : "Notification") : "Message"}</span>
                   <button type="button" className="vendor-message-read-button"
-                    aria-label={`Read message from ${message.senderName || "vendor"} aloud`}
-                    onClick={() => speakMessage(`${message.senderName || "Vendor"}. ${message.body}`)}>🔊</button>
+                    aria-label={`Read message from ${formatVendorName(message.senderName || "vendor")} aloud`}
+                    onClick={() => speakMessage(`${formatVendorName(message.senderName || "Vendor")}. ${message.body}`)}>🔊</button>
                 </div>
                 <p>{message.body}</p>
                 {message.media?.kind === "image" && <img className="vendor-message-photo" src={message.media.dataUrl} alt="Vendor bill or slip" />}
@@ -1395,7 +1447,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             Broadcast notification to all active vendors
           </label>
           {!broadcastMessage && <div className="vendor-message-recipient">
-            Replying to <strong>{selectedMessageVendor?.name || "Select a vendor above"}</strong>
+            Replying to <strong>{selectedMessageVendor ? formatVendorName(selectedMessageVendor.name) : "Select a vendor above"}</strong>
           </div>}
           <div className="vendor-grid">
             <select className={field} aria-label="Message type" value={broadcastMessage ? "notification" : messageType}
@@ -1470,7 +1522,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           const label = summary.category === "all" ? "All" : summary.category;
           return (
             <button key={summary.category} type="button" className={button} aria-pressed={selected} onClick={() => setCategoryFilter(summary.category)}
-              style={{ display: "grid", gap: 3, minWidth: "max-content", borderColor: selected ? "#e88762" : undefined, color: selected ? "#fff" : undefined, background: selected ? "linear-gradient(145deg, #f47b48, #d94f30)" : undefined }}>
+              style={{ display: "grid", gap: 3, minWidth: "max-content", borderColor: selected ? "#f26522" : undefined, color: selected ? "#fff" : undefined, background: selected ? "#f26522" : undefined }}>
               <span>{label} · {summary.count}</span>
               <small style={{ fontSize: 10, opacity: 0.8 }}>Due {money(summary.due)}</small>
               {summary.expectedDue > 0 && <small style={{ fontSize: 10, opacity: 0.8 }}>Expected due {money(summary.expectedDue)}</small>}
@@ -1485,7 +1537,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             className="vendor-card vendor-account-card"
             key={vendor.id}
             tabIndex={0}
-            aria-label={`${vendor.name}, open vendor details`}
+            aria-label={`${formatVendorName(vendor.name)}, open vendor details`}
             onClick={() => openVendorDrawer(vendor.id)}
             onKeyDown={(event) => {
               if (event.target === event.currentTarget && event.key === "Enter") openVendorDrawer(vendor.id);
@@ -1493,7 +1545,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           >
             <div className="vendor-account-heading">
               <div className="vendor-account-identity">
-                <strong>{vendor.name}</strong>
+                <strong>{formatVendorName(vendor.name)}</strong>
                 <span>{vendor.category}</span>
                 <small>{vendor.phone ? `+91 ${vendor.phone}` : "No login phone"}</small>
               </div>
@@ -1553,7 +1605,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           {todayVendorRows.map((entry) => (
             <button type="button" className="vendor-today-row vendor-today-table-row" key={entry.vendor.id}
               onClick={() => openVendorDrawer(entry.vendor.id, "Today")}>
-              <strong>{entry.vendor.name}</strong>
+              <strong>{formatVendorName(entry.vendor.name)}</strong>
               <span>{entry.items.join(" · ") || "No approved items"}</span>
               <span><strong>{money(entry.amount)}</strong>{entry.expectedDue > 0 && <small style={{ display: "block" }}>Expected {money(entry.expectedDue)}</small>}</span>
               <Status value={entry.status} />
@@ -1630,7 +1682,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                 if (event.target.value !== requirement.vendorId) setRequirementPhoto(null);
                 setRequirement({ ...requirement, vendorId: event.target.value });
               }} required disabled={!requirement.category}>
-                <option value="">Choose vendor</option>{vendorsForRequirement.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
+                <option value="">Choose vendor</option>{vendorsForRequirement.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}
               </select>
             </label>
             {requirement.category && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -1678,18 +1730,30 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         )}
       </div>
 
-      {sectionTab === "payments" && <section className="vendor-card" style={{ marginTop: 14 }}>
+      {sectionTab === "payments" && <section className="vendor-card vendor-payment-card" style={{ marginTop: 14 }}>
         <h2 style={{ fontSize: 16, marginBottom: 12 }}>Record vendor payment</h2>
-        <form onSubmit={recordPayment} className="vendor-grid">
-          <select className={field} value={paymentForm.vendorId} onChange={(event) => setPaymentForm({ ...paymentForm, vendorId: event.target.value })} required disabled={loading}>
-            <option value="">{loading ? "Loading live vendor balances…" : "Choose vendor"}</option>
-            {activeVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name} · due {money(displayedDue(vendor.due))}{advanceDue(vendor.due) > 0 ? ` · Advance ${money(advanceDue(vendor.due))}` : ""}</option>)}
-          </select>
-          <input className={field} type="number" min="0.01" step="0.01" value={paymentForm.amount} onChange={(event) => setPaymentForm({ ...paymentForm, amount: event.target.value })} placeholder="Amount (₹)" required />
-          <select className={field} value={paymentForm.mode} onChange={(event) => setPaymentForm({ ...paymentForm, mode: event.target.value })}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select>
-          <input className={field} type="date" value={paymentForm.date} max={todayKey()} onChange={(event) => setPaymentForm({ ...paymentForm, date: event.target.value })} required />
-          <input className={field} maxLength={500} value={paymentForm.note} onChange={(event) => setPaymentForm({ ...paymentForm, note: event.target.value })} placeholder="Payment note" />
-          <input className={field} maxLength={200} value={paymentForm.reference} onChange={(event) => setPaymentForm({ ...paymentForm, reference: event.target.value })} placeholder="Reference / UTR" />
+        <form onSubmit={recordPayment} className="vendor-grid vendor-payment-form">
+          <label className="vendor-labeled-field">Vendor
+            <select className={field} value={paymentForm.vendorId} onChange={(event) => setPaymentForm({ ...paymentForm, vendorId: event.target.value })} required disabled={loading}>
+              <option value="">{loading ? "Loading live vendor balances…" : "Choose vendor"}</option>
+              {activeVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}
+            </select>
+          </label>
+          <label className="vendor-labeled-field">Amount
+            <input className={field} type="number" min="0.01" step="0.01" value={paymentForm.amount} onChange={(event) => setPaymentForm({ ...paymentForm, amount: event.target.value })} placeholder="Amount (₹)" required />
+          </label>
+          <label className="vendor-labeled-field">Payment mode
+            <select className={field} value={paymentForm.mode} onChange={(event) => setPaymentForm({ ...paymentForm, mode: event.target.value })}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select>
+          </label>
+          <label className="vendor-labeled-field">Payment date
+            <input className={field} type="date" value={paymentForm.date} max={todayKey()} onChange={(event) => setPaymentForm({ ...paymentForm, date: event.target.value })} required />
+          </label>
+          <label className="vendor-labeled-field">Notes
+            <input className={field} maxLength={500} value={paymentForm.note} onChange={(event) => setPaymentForm({ ...paymentForm, note: event.target.value })} placeholder="Payment note" />
+          </label>
+          <label className="vendor-labeled-field">Reference / UTR
+            <input className={field} maxLength={200} value={paymentForm.reference} onChange={(event) => setPaymentForm({ ...paymentForm, reference: event.target.value })} placeholder="Reference / UTR" />
+          </label>
           <button type="submit" className={`${button} primary`} disabled={saving}>{saving ? "Saving…" : "Record payment"}</button>
         </form>
       </section>}
@@ -1697,7 +1761,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       {(sectionTab === "requirements" || sectionTab === "payments") && <section className="vendor-card" style={{ marginTop: 14 }}>
         <h2 style={{ fontSize: 16, marginBottom: 12 }}>{sectionTab === "requirements" ? "Stock requirements" : "Incoming payment requests"}</h2>
         <div className="vendor-grid" style={{ marginBottom: 12 }}>
-          <select className={field} value={vendorId} onChange={(event) => setVendorId(event.target.value)}><option value="">All vendors</option>{vendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}</select>
+          <select className={field} value={vendorId} onChange={(event) => setVendorId(event.target.value)}><option value="">All vendors</option>{vendorRows.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}</select>
           <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Requested">Requested</option><option value="Pending Vendor Approval">Pending Vendor Approval (legacy)</option><option value="Pending">Pending (legacy)</option><option value="Approved">Approved · expected</option><option value="Received">Received</option><option value="Partial">Partial</option><option value="Confirmed">Confirmed</option><option value="Disputed">Disputed</option><option value="Rejected">Rejected</option><option value="Paid">Paid</option></select>
           <input className={field} type="date" aria-label="Filter from date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
           <input className={field} type="date" aria-label="Filter to date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
@@ -1705,7 +1769,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         {sectionTab === "requirements" && <>
         <div aria-label="Filter requirements by category" style={{ display: "flex", gap: 7, overflowX: "auto", padding: "0 0 10px" }}>
           {["all", ...categories].map((category) => <button key={category} type="button" className={button} aria-pressed={requirementCategoryFilter === category}
-            style={{ minWidth: "max-content", borderColor: requirementCategoryFilter === category ? "#e88762" : undefined, color: requirementCategoryFilter === category ? "#fff" : undefined, background: requirementCategoryFilter === category ? "linear-gradient(145deg, #f47b48, #d94f30)" : undefined }}
+            style={{ minWidth: "max-content", borderColor: requirementCategoryFilter === category ? "#f26522" : undefined, color: requirementCategoryFilter === category ? "#fff" : undefined, background: requirementCategoryFilter === category ? "#f26522" : undefined }}
             onClick={() => setRequirementCategoryFilter(category)}>{category === "all" ? "All categories" : category}</button>)}
         </div>
         <h3 style={{ fontSize: 13, color: "#c4ccda", margin: "14px 0 8px" }}>Stock requirements</h3>
@@ -1815,27 +1879,37 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         </>}
       </section>}
 
-      {sectionTab === "ledger" && <section className="vendor-card" style={{ marginTop: 14 }}>
-        <div className="vendor-grid" style={{ alignItems: "center" }}>
+      {sectionTab === "ledger" && <section className="vendor-card vendor-ledger-card" style={{ marginTop: 14 }}>
+        <div className="vendor-grid vendor-ledger-controls">
           <h2 style={{ fontSize: 16, margin: 0 }}>Vendor Ledger</h2>
-          <select className={field} aria-label="Ledger vendor" value={ledgerVendorId} onChange={(event) => setLedgerVendorId(event.target.value)}>
-            <option value="">Choose vendor</option>{vendorRows.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
-          </select>
-          <select className={field} aria-label="Ledger month" value={ledgerMonth} onChange={(event) => {
-            setLedgerMonth(event.target.value);
-            setExpandedLedgerMonth(event.target.value);
-            setLedgerFrom("");
-            setLedgerTo("");
-          }}>
-            {ledgerMonths.map((month) => <option key={month} value={month}>{ledgerMonthLabel(month)}</option>)}
-          </select>
-          <input className={field} aria-label="Ledger from date" type="date" value={ledgerFrom} onChange={(event) => setLedgerFrom(event.target.value)} />
-          <input className={field} aria-label="Ledger to date" type="date" value={ledgerTo} onChange={(event) => setLedgerTo(event.target.value)} />
-          <select className={field} aria-label="Ledger status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-            <option value="all">All statuses</option><option value="Received">Received stock</option>
-            <option value="Partial">Partial stock</option><option value="Approved">Legacy received stock</option>
-            <option value="Paid">Confirmed payments</option>
-          </select>
+          <label className="vendor-labeled-field">Vendor
+            <select className={field} aria-label="Ledger vendor" value={ledgerVendorId} onChange={(event) => setLedgerVendorId(event.target.value)}>
+              <option value="">Choose vendor</option>{vendorRows.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}
+            </select>
+          </label>
+          <label className="vendor-labeled-field">Month
+            <select className={field} aria-label="Ledger month" value={ledgerMonth} onChange={(event) => {
+              setLedgerMonth(event.target.value);
+              setExpandedLedgerMonth(event.target.value);
+              setLedgerFrom("");
+              setLedgerTo("");
+            }}>
+              {ledgerMonths.map((month) => <option key={month} value={month}>{ledgerMonthLabel(month)}</option>)}
+            </select>
+          </label>
+          <label className="vendor-labeled-field">From
+            <input className={field} aria-label="Ledger from date" type="date" value={ledgerFrom} onChange={(event) => setLedgerFrom(event.target.value)} />
+          </label>
+          <label className="vendor-labeled-field">To
+            <input className={field} aria-label="Ledger to date" type="date" value={ledgerTo} onChange={(event) => setLedgerTo(event.target.value)} />
+          </label>
+          <label className="vendor-labeled-field">Status
+            <select className={field} aria-label="Ledger status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <option value="all">All statuses</option><option value="Received">Received stock</option>
+              <option value="Partial">Partial stock</option><option value="Approved">Legacy received stock</option>
+              <option value="Paid">Confirmed payments</option>
+            </select>
+          </label>
         </div>
         <div style={{ display: "flex", gap: 7, margin: "12px 0" }}>
           {[["daily", "Date-wise"], ["monthly", "Month-wise"]].map(([value, label]) => (
@@ -1909,10 +1983,10 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         <div className="vendor-drawer-overlay" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setDrawerVendorId("");
         }}>
-          <aside className="vendor-drawer" aria-label={`${drawerVendor.name} details`} onMouseDown={(event) => event.stopPropagation()}>
+          <aside className="vendor-drawer" aria-label={`${formatVendorName(drawerVendor.name)} details`} onMouseDown={(event) => event.stopPropagation()}>
             <header className="vendor-drawer-header">
               <div>
-                <h2>{drawerVendor.name}</h2>
+                <h2>{formatVendorName(drawerVendor.name)}</h2>
                 <p>{drawerVendor.category} · {drawerVendor.phone ? `+91 ${drawerVendor.phone}` : "No login phone"}</p>
               </div>
               <button type="button" className={button} aria-label="Close vendor drawer" onClick={() => setDrawerVendorId("")}>×</button>
