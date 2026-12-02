@@ -11,7 +11,11 @@ import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc,
 import { auth, db } from "./firebase";
 import { vendorCategory } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
-import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
+import {
+  buildVendorLedger,
+  calculateVendorDue,
+  getConfirmedVendorPaymentTotal,
+} from "./lib/vendorLedger";
 import { blobToDataUrl, compressVendorPhoto } from "./lib/vendorMedia";
 import "./AttendanceApp.css";
 import "./VendorPortal.css";
@@ -29,7 +33,10 @@ const VENDOR_COPY = {
     currentDue: "Current Due", approvedStock: "Approved Stock", totalPaid: "Total Paid",
     approvedOrder: "approved stock order", approvedOrders: "approved stock orders",
     openingDue: "Opening due", legacyCredit: "legacy credit", payments: "payments",
-    all: "All", pending: "Pending", approved: "Approved", rejected: "Rejected",
+    all: "All", pending: "Requested", approved: "Approved", rejected: "Rejected",
+    confirmed: "Confirmed", disputed: "Disputed", awaitingConfirmation: "Approved · awaiting your confirmation",
+    confirmReceived: "Paisa mil gaya", confirmNotReceived: "Paisa nahi mila",
+    paymentDetails: "Payment details",
     fromDate: "From date", toDate: "To date", requestAdvance: "Request a small / advance payment",
     amount: "Amount (₹)", cash: "Cash", upi: "UPI", bank: "Bank", optionalNote: "Optional note",
     submitRequest: "Submit request", sending: "Sending…", sendWhatsApp: "Send Request on WhatsApp",
@@ -80,7 +87,10 @@ const VENDOR_COPY = {
     currentDue: "अभी बाकी", approvedStock: "स्वीकृत सामान", totalPaid: "कुल भुगतान",
     approvedOrder: "स्वीकृत स्टॉक ऑर्डर", approvedOrders: "स्वीकृत स्टॉक ऑर्डर",
     openingDue: "पहले से बाकी", legacyCredit: "पुराना उधार", payments: "भुगतान",
-    all: "सभी", pending: "बाकी", approved: "स्वीकृत", rejected: "अस्वीकृत",
+    all: "सभी", pending: "अनुरोधित", approved: "स्वीकृत", rejected: "अस्वीकृत",
+    confirmed: "पुष्टि हुई", disputed: "भुगतान नहीं मिला", awaitingConfirmation: "स्वीकृत · आपकी पुष्टि बाकी",
+    confirmReceived: "पैसा मिल गया", confirmNotReceived: "पैसा नहीं मिला",
+    paymentDetails: "भुगतान विवरण",
     fromDate: "इस तारीख से", toDate: "इस तारीख तक", requestAdvance: "थोड़े / एडवांस भुगतान का अनुरोध",
     amount: "रकम (₹)", cash: "नकद", upi: "UPI", bank: "बैंक", optionalNote: "वैकल्पिक जानकारी",
     submitRequest: "अनुरोध भेजें", sending: "भेज रहे हैं…", sendWhatsApp: "WhatsApp पर अनुरोध भेजें",
@@ -145,8 +155,8 @@ const VENDOR_NOTICES_HI = {
   "This stock requirement has no valid item rows.": "इस स्टॉक अनुरोध में सामान की सही जानकारी नहीं है।",
   "Enter a valid payment amount greater than zero.": "शून्य से अधिक सही भुगतान रकम लिखें।",
   "Enter a message of 1–2,000 characters.": "1 से 2,000 अक्षरों का संदेश लिखें।",
-  "Request saved as Pending. Send it to the restaurant on WhatsApp.": "अनुरोध बाकी स्थिति में सेव हुआ। इसे WhatsApp पर रेस्टोरेंट को भेजें।",
-  "Request saved as Pending. The restaurant WhatsApp number is not configured.": "अनुरोध बाकी स्थिति में सेव हुआ। रेस्टोरेंट का WhatsApp नंबर सेट नहीं है।",
+  "Request saved as Requested. Send it to the restaurant on WhatsApp.": "अनुरोध Requested स्थिति में सेव हुआ। इसे WhatsApp पर रेस्टोरेंट को भेजें।",
+  "Request saved as Requested. The restaurant WhatsApp number is not configured.": "अनुरोध Requested स्थिति में सेव हुआ। रेस्टोरेंट का WhatsApp नंबर सेट नहीं है।",
   "Enter a valid Indian mobile number.": "सही भारतीय मोबाइल नंबर लिखें।",
   "That SMS code is incorrect. Check it and try again.": "SMS कोड गलत है। जाँचकर फिर कोशिश करें।",
   "That SMS code has expired. Request a new code.": "SMS कोड की अवधि खत्म हो गई। नया कोड मँगाएँ।",
@@ -188,7 +198,16 @@ function currency(value) {
 function StatusBadge({ value, language = "en" }) {
   const status = String(value || "Pending").toLowerCase();
   const label = language === "hi"
-    ? ({ "pending vendor approval": "विक्रेता की मंजूरी बाकी", pending: "बाकी", approved: "स्वीकृत", rejected: "अस्वीकृत", paid: "भुगतान हुआ" }[status] || value)
+    ? ({
+      "pending vendor approval": "विक्रेता की मंजूरी बाकी",
+      pending: "अनुरोधित",
+      requested: "अनुरोधित",
+      approved: "स्वीकृत",
+      confirmed: "पुष्टि हुई",
+      disputed: "भुगतान नहीं मिला",
+      rejected: "अस्वीकृत",
+      paid: "भुगतान हुआ",
+    }[status] || value)
     : value;
   return <span className="vendor-status" data-status={status}>{label || "Pending"}</span>;
 }
@@ -246,6 +265,7 @@ export default function VendorPortal() {
   const [requirements, setRequirements] = useState([]);
   const [paymentRequests, setPaymentRequests] = useState([]);
   const [paymentRequestForm, setPaymentRequestForm] = useState({ amount: "", note: "", mode: "cash" });
+  const [paymentResponseId, setPaymentResponseId] = useState("");
   const [requirementRemarks, setRequirementRemarks] = useState({});
   const [requestSending, setRequestSending] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
@@ -278,6 +298,39 @@ export default function VendorPortal() {
   const categoryLabel = (category) => language === "hi"
     ? CATEGORY_COPY[category] || category
     : category;
+
+  const respondToPaymentRequest = async (item, status) => {
+    if (item.status !== "Approved" || item.confirmationRequired !== true
+      || !["Confirmed", "Disputed"].includes(status) || paymentResponseId) return;
+    setPaymentResponseId(item.id);
+    setLedgerError("");
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, "vendorPaymentRequests", item.id), { status });
+      if (status === "Disputed") {
+        const notificationRef = doc(db, "vendorMessages", `payment-dispute-${item.id}`);
+        batch.set(notificationRef, {
+          vendorId: vendor.id,
+          senderRole: "vendor",
+          senderId: authUser.uid,
+          senderName: vendor.name,
+          body: `Payment not received: ${currency(item.approvedAmount)} (request ${item.id})${item.reference ? ` · Ref / UTR ${item.reference}` : ""}.`,
+          type: "notification",
+          date: dateKey(),
+          createdAt: nowMillis(),
+          readByVendor: true,
+          readByAdmin: false,
+          broadcast: false,
+          paymentRequestId: item.id,
+        });
+      }
+      await batch.commit();
+    } catch (actionError) {
+      setLedgerError("Could not update payment confirmation: " + errorText(actionError));
+    } finally {
+      setPaymentResponseId("");
+    }
+  };
 
   const toggleLanguage = () => {
     const nextLanguage = language === "en" ? "hi" : "en";
@@ -768,7 +821,7 @@ export default function VendorPortal() {
         note: paymentRequestForm.note.trim(),
         mode: paymentRequestForm.mode,
         date: dateKey(),
-        status: "Pending",
+        status: "Requested",
         createdAt: nowMillis(),
       });
       const message = [
@@ -783,8 +836,8 @@ export default function VendorPortal() {
         ? `https://wa.me/91${normalizedAdminPhone}?text=${encodeURIComponent(message)}`
         : "");
       setPaymentRequestNotice(normalizedAdminPhone
-        ? "Request saved as Pending. Send it to the restaurant on WhatsApp."
-        : "Request saved as Pending. The restaurant WhatsApp number is not configured.");
+        ? "Request saved as Requested. Send it to the restaurant on WhatsApp."
+        : "Request saved as Requested. The restaurant WhatsApp number is not configured.");
       setPaymentRequestForm({ amount: "", note: "", mode: "cash" });
       setLedgerError("");
     } catch (actionError) {
@@ -832,29 +885,41 @@ export default function VendorPortal() {
   };
 
   const purchaseTotal = purchases.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-  const paidTotal = payments.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const paidTotal = getConfirmedVendorPaymentTotal(payments, paymentRequests);
   const approvedRequirements = requirements.filter((item) => item.status === "Approved");
   const approvedStockTotal = approvedRequirements.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-  const totalDue = calculateVendorDue({ openingDue: vendor?.openingDue, expenses: purchases, requirements, payments });
-  const ledger = buildVendorLedger({ openingDue: vendor?.openingDue, expenses: purchases, requirements, payments });
+  const totalDue = calculateVendorDue({
+    openingDue: vendor?.openingDue, expenses: purchases, requirements, payments, paymentRequests,
+  });
+  const ledger = buildVendorLedger({
+    openingDue: vendor?.openingDue, expenses: purchases, requirements, payments, paymentRequests,
+  });
   const pendingStockCount = requirements.filter((item) => item.status === "Pending Vendor Approval").length;
-  const pendingPaymentCount = paymentRequests.filter((item) => item.status === "Pending").length;
+  const pendingPaymentCount = paymentRequests.filter((item) => ["Pending", "Requested"].includes(item.status)).length;
   const inDateRange = (item) => {
     const date = String(item.date || (item.createdAt ? new Date(item.createdAt).toISOString().slice(0, 10) : ""));
     return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
   };
   const requirementCategory = (item) => item.category ? vendorCategory(item) : vendorCategory(vendor);
-  const matchesStatus = (status) => statusFilter === "all"
-    || (statusFilter === "pending" && String(status || "").toLowerCase().startsWith("pending"))
-    || String(status || "").toLowerCase() === statusFilter;
+  const matchesStatus = (status) => {
+    const normalizedStatus = String(status || "").toLowerCase();
+    return statusFilter === "all"
+      || (statusFilter === "pending" && ["pending", "requested"].includes(normalizedStatus))
+      || normalizedStatus === statusFilter;
+  };
   const filteredRequirements = requirements.filter((item) =>
     matchesStatus(item.status || "Pending Vendor Approval")
     && inDateRange(item));
   const filteredPaymentRequests = paymentRequests.filter((item) =>
-    matchesStatus(item.status || "Pending")
+    matchesStatus(item.status || "Requested")
     && inDateRange(item));
   const filteredLedger = ledger.filter((item) => inDateRange(item)
-    && (statusFilter === "all" || statusFilter === "approved"));
+    && (statusFilter === "all"
+      || (statusFilter === "approved" && item.kind === "purchase")
+      || (statusFilter === "paid" && item.kind === "payment" && item.paymentStatus === "Confirmed")
+      || (statusFilter === "pending" && item.kind === "payment" && item.paymentStatus === "Awaiting confirmation")
+      || (statusFilter === "confirmed" && item.kind === "payment" && item.paymentStatus === "Confirmed")
+      || (statusFilter === "disputed" && item.kind === "payment" && item.paymentStatus === "Disputed")));
   const unreadMessageCount = messages.filter((message) =>
     message.senderRole === "admin" && message.readByVendor !== true).length;
   const filteredMessages = messages.filter(inDateRange).filter((message) =>
@@ -1007,7 +1072,7 @@ export default function VendorPortal() {
 
               {["stock", "payments", "ledger"].includes(activeSection) && <div className="vendor-portal-filters">
                 <div className="vendor-portal-status-filters" aria-label={t("filterStatus")}>
-                  {[["all", t("all")], ["pending", t("pending")], ["approved", t("approved")], ["rejected", t("rejected")]].map(([value, label]) => (
+                  {[["all", t("all")], ["pending", t("pending")], ["approved", t("approved")], ["confirmed", t("confirmed")], ["disputed", t("disputed")], ["rejected", t("rejected")]].map(([value, label]) => (
                     <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={statusFilter === value}
                       onClick={() => setStatusFilter(value)}>{label}</button>
                   ))}
@@ -1094,11 +1159,41 @@ export default function VendorPortal() {
                   {filteredPaymentRequests.map((item) => (
                     <article key={item.id} className="vendor-portal-payment-row">
                       <div className="vendor-portal-stock-heading">
-                        <strong>{currency(item.amount)}</strong><StatusBadge value={item.status} language={language} />
+                        <strong>{currency(item.approvedAmount ?? item.amount)}</strong>
+                        <StatusBadge
+                          value={item.status === "Approved" && item.confirmationRequired !== true ? "Confirmed" : item.status}
+                          language={language}
+                        />
                       </div>
                       <div className="vendor-portal-muted">{item.date || t("dateUnavailable")}{item.note ? ` · ${item.note}` : ""}</div>
                       {item.rejectionReason && <div className="vendor-portal-rejection">{item.rejectionReason}</div>}
-                      {item.status === "Approved" && <div className="vendor-portal-paid-amount">{t("paid")} {currency(item.approvedAmount)}</div>}
+                      {item.status === "Approved" && item.confirmationRequired === true && <>
+                        <div className="vendor-portal-muted">
+                          {t("awaitingConfirmation")} · {item.approvedMode || item.mode || "cash"}
+                          {item.reference ? ` · ${t("paymentDetails")}: ${item.reference}` : ""}
+                        </div>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                          <button
+                            type="button"
+                            className="attendance-primary-button"
+                            disabled={paymentResponseId === item.id}
+                            onClick={() => respondToPaymentRequest(item, "Confirmed")}
+                          >
+                            {paymentResponseId === item.id ? t("sending") : t("confirmReceived")}
+                          </button>
+                          <button
+                            type="button"
+                            className="vendor-portal-text-button"
+                            disabled={paymentResponseId === item.id}
+                            onClick={() => respondToPaymentRequest(item, "Disputed")}
+                          >
+                            {t("confirmNotReceived")}
+                          </button>
+                        </div>
+                      </>}
+                      {item.status === "Approved" && item.confirmationRequired !== true && (
+                        <div className="vendor-portal-paid-amount">{t("paid")} {currency(item.approvedAmount ?? item.amount)}</div>
+                      )}
                     </article>
                   ))}
                   {!ledgerLoading && filteredPaymentRequests.length === 0 && <div className="vendor-portal-empty">{t("noPaymentRequests")}</div>}

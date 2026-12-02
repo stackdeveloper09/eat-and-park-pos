@@ -4,7 +4,12 @@ import {
   updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "./firebase";
-import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
+import {
+  buildVendorLedger,
+  calculateVendorDue,
+  getConfirmedVendorPayments,
+  getConfirmedVendorPaymentTotal,
+} from "./lib/vendorLedger";
 import {
   collectVendorCategories, DEFAULT_VENDOR_CATEGORIES, vendorCategory, VENDOR_ITEM_TEMPLATES,
 } from "./lib/vendorCategories";
@@ -93,6 +98,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [categoryDraft, setCategoryDraft] = useState("");
   const [categoryBusy, setCategoryBusy] = useState("");
   const [requirement, setRequirement] = useState(createRequirementDraft);
+  const [requestPaymentDetails, setRequestPaymentDetails] = useState({});
   const [requirementPhoto, setRequirementPhoto] = useState(null);
   const [requestAmounts, setRequestAmounts] = useState({});
   const [paymentForm, setPaymentForm] = useState({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "" });
@@ -199,18 +205,25 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     const vendorExpenses = expenses.filter((entry) => entry.vendorId === vendor.id);
     const vendorRequirements = requirements.filter((entry) => entry.vendorId === vendor.id);
     const vendorPayments = payments.filter((entry) => entry.vendorId === vendor.id);
+    const vendorPaymentRequests = paymentRequests.filter((entry) => entry.vendorId === vendor.id);
     const purchaseTotal = vendorExpenses.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0)
       + vendorRequirements.filter((entry) => String(entry.status).toLowerCase() === "approved")
         .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    const paidTotal = vendorPayments.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
+    const paidTotal = getConfirmedVendorPaymentTotal(vendorPayments, vendorPaymentRequests);
     return {
       ...vendor,
       category: vendorCategory(vendor),
-      due: calculateVendorDue({ openingDue: vendor.openingDue, expenses: vendorExpenses, requirements: vendorRequirements, payments: vendorPayments }),
+      due: calculateVendorDue({
+        openingDue: vendor.openingDue,
+        expenses: vendorExpenses,
+        requirements: vendorRequirements,
+        payments: vendorPayments,
+        paymentRequests: vendorPaymentRequests,
+      }),
       purchases: purchaseTotal,
       paid: paidTotal,
     };
-  }), [vendors, expenses, requirements, payments]);
+  }), [vendors, expenses, requirements, payments, paymentRequests]);
   const categorySummary = categories.map((category) => {
     const categoryVendors = vendorRows.filter((vendor) => vendor.category === category);
     return {
@@ -272,17 +285,15 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   };
   const filteredVendorRows = vendorRows.filter((vendor) => categoryFilter === "all" || vendor.category === categoryFilter);
   const getVendorTodayDue = (id, date = todayKey()) => {
-    const billTotal = expenses
-      .filter((entry) => entry.vendorId === id && stampDate(entry.date || entry.createdAt) === date)
-      .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    const stockTotal = requirements
-      .filter((entry) => entry.vendorId === id && String(entry.status).toLowerCase() === "approved"
-        && stampDate(entry.date || entry.createdAt) === date)
-      .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    const paymentTotal = payments
-      .filter((entry) => entry.vendorId === id && stampDate(entry.date || entry.createdAt) === date)
-      .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    return billTotal + stockTotal - paymentTotal;
+    return calculateVendorDue({
+      expenses: expenses.filter((entry) => entry.vendorId === id
+        && stampDate(entry.date || entry.createdAt) === date),
+      requirements: requirements.filter((entry) => entry.vendorId === id
+        && stampDate(entry.date || entry.createdAt) === date),
+      payments: payments.filter((entry) => entry.vendorId === id
+        && stampDate(entry.date || entry.createdAt) === date),
+      paymentRequests: paymentRequests.filter((entry) => entry.vendorId === id),
+    });
   };
   const todayCreditBills = expenses.filter((entry) => stampDate(entry.date || entry.createdAt) === todayDate);
   const todayApprovedRequirements = requirements.filter((entry) => String(entry.status).toLowerCase() === "approved"
@@ -290,8 +301,13 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const todayPayments = payments.filter((entry) => stampDate(entry.date || entry.createdAt) === todayDate);
   const todayApprovedTotal = todayCreditBills.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0)
     + todayApprovedRequirements.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-  const todayPaymentsTotal = todayPayments.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-  const todayDueTotal = todayApprovedTotal - todayPaymentsTotal;
+  const todayPaymentsTotal = getConfirmedVendorPaymentTotal(todayPayments, paymentRequests);
+  const todayDueTotal = calculateVendorDue({
+    expenses: todayCreditBills,
+    requirements: todayApprovedRequirements,
+    payments: todayPayments,
+    paymentRequests,
+  });
   const todayVendorRows = vendorRows.map((vendor) => {
     const entries = requirements.filter((entry) => entry.vendorId === vendor.id
       && stampDate(entry.date || entry.createdAt) === todayDate);
@@ -339,12 +355,14 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     expenses: expenses.filter((entry) => entry.vendorId === drawerVendor.id),
     requirements: requirements.filter((entry) => entry.vendorId === drawerVendor.id),
     payments: payments.filter((entry) => entry.vendorId === drawerVendor.id),
+    paymentRequests: paymentRequests.filter((entry) => entry.vendorId === drawerVendor.id),
   }) : [];
   const ledgerData = ledgerVendor ? buildVendorLedger({
     openingDue: ledgerVendor.openingDue,
     expenses: expenses.filter((entry) => entry.vendorId === ledgerVendor.id),
     requirements: requirements.filter((entry) => entry.vendorId === ledgerVendor.id),
     payments: payments.filter((entry) => entry.vendorId === ledgerVendor.id),
+    paymentRequests: paymentRequests.filter((entry) => entry.vendorId === ledgerVendor.id),
   }).filter((entry) => (!dateFrom || entry.date >= dateFrom) && (!dateTo || entry.date <= dateTo)) : [];
   const filteredPayments = payments
     .filter((payment) => !vendorId || payment.vendorId === vendorId)
@@ -353,6 +371,25 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       && (!dateTo || stampDate(payment.date || payment.createdAt) <= dateTo))
     .sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))
       || Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  const confirmedPaymentIds = new Set(getConfirmedVendorPayments(payments, paymentRequests)
+    .map((payment) => payment.id));
+  const paymentRequestsById = new Map(paymentRequests.map((request) => [request.id, request]));
+  const paymentStatusLabel = (payment) => {
+    const request = paymentRequestsById.get(payment.paymentRequestId);
+    if (request?.confirmationRequired === true) {
+      if (request.status === "Disputed") return "Disputed";
+      if (request.status === "Confirmed") return "Confirmed";
+      return "Awaiting confirmation";
+    }
+    return confirmedPaymentIds.has(payment.id) ? "Confirmed" : "Awaiting confirmation";
+  };
+  const todayDrawerPayments = drawerVendor ? payments.filter((entry) => entry.vendorId === drawerVendor.id
+    && stampDate(entry.date || entry.createdAt) === todayDate) : [];
+  const todayDrawerPaymentRequests = drawerVendor
+    ? paymentRequests.filter((entry) => entry.vendorId === drawerVendor.id) : [];
+  const todayDrawerConfirmedPaymentIds = new Set(getConfirmedVendorPayments(
+    todayDrawerPayments, todayDrawerPaymentRequests,
+  ).map((payment) => payment.id));
   const activeMessageVendorId = activeVendors.some((vendor) => vendor.id === messageVendorId)
     ? messageVendorId
     : activeVendors[0]?.id || "";
@@ -832,18 +869,40 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       await runTransaction(db, async (transaction) => {
         const requestRef = doc(db, "vendorPaymentRequests", request.id);
         const freshRequest = await transaction.get(requestRef);
-        if (!freshRequest.exists() || freshRequest.data().status !== "Pending") {
+        if (!freshRequest.exists() || !["Pending", "Requested"].includes(freshRequest.data().status)) {
           throw new Error("This payment request has already been processed.");
         }
+        const details = requestPaymentDetails[request.id] || {};
+        const mode = details.mode || request.mode || "cash";
+        const reference = String(details.reference || "").trim();
+        if (!["cash", "upi", "bank"].includes(mode)
+          || reference.length > 200
+          || (mode !== "cash" && !reference)) {
+          throw new Error("Choose a payment mode and enter a Reference / UTR for UPI or bank transfers.");
+        }
         transaction.update(requestRef, {
-          status: "Approved", approvedAmount, decidedAt: Date.now(),
+          status: "Approved",
+          approvedAmount,
+          approvedMode: mode,
+          reference,
+          confirmationRequired: true,
+          decidedAt: Date.now(),
           decidedBy: auth.currentUser?.uid || "", paymentId: paymentRef.id,
         });
         transaction.set(paymentRef, {
-          vendorId: request.vendorId, amount: approvedAmount, mode: request.mode || "cash",
+          vendorId: request.vendorId,
+          amount: approvedAmount,
+          mode,
+          reference,
+          status: "Awaiting Vendor Confirmation",
           note: request.note || "Approved vendor advance", date: todayKey(),
           paymentRequestId: request.id, by: waiterName || "Staff", createdAt: Date.now(),
         });
+      });
+      setRequestPaymentDetails((current) => {
+        const next = { ...current };
+        delete next[request.id];
+        return next;
       });
       showNotice(`Payment approved for ${money(approvedAmount)}.`);
     } catch (error) { showNotice(`Could not approve payment: ${error.message}`, "error"); }
@@ -890,9 +949,12 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           const requestRef = doc(db, "vendorPaymentRequests", paymentEditor.paymentRequestId);
           const requestSnapshot = await transaction.get(requestRef);
           transaction.update(paymentRef, { ...changes, amount, updatedAt: Date.now(), updatedBy: auth.currentUser?.uid || "" });
-          if (requestSnapshot.exists() && requestSnapshot.data().status === "Approved"
-            && requestSnapshot.data().paymentId === id) {
-            transaction.update(requestRef, { approvedAmount: amount });
+          if (requestSnapshot.exists() && requestSnapshot.data().paymentId === id) {
+            transaction.update(requestRef, {
+              approvedAmount: amount,
+              approvedMode: changes.mode,
+              reference: String(changes.reference || "").trim(),
+            });
           }
         });
       } else {
@@ -911,11 +973,16 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         await runTransaction(db, async (transaction) => {
           const requestRef = doc(db, "vendorPaymentRequests", payment.paymentRequestId);
           const requestSnapshot = await transaction.get(requestRef);
-          if (requestSnapshot.exists() && requestSnapshot.data().status === "Approved"
-            && requestSnapshot.data().paymentId === payment.id) {
+          if (requestSnapshot.exists() && requestSnapshot.data().paymentId === payment.id) {
             transaction.update(requestRef, {
-              status: "Pending", approvedAmount: deleteField(), decidedAt: deleteField(),
-              decidedBy: deleteField(), paymentId: deleteField(),
+              status: "Requested",
+              approvedAmount: deleteField(),
+              approvedMode: deleteField(),
+              reference: deleteField(),
+              confirmationRequired: deleteField(),
+              decidedAt: deleteField(),
+              decidedBy: deleteField(),
+              paymentId: deleteField(),
             });
           }
           transaction.delete(paymentRef);
@@ -1382,7 +1449,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         <h2 style={{ fontSize: 16, marginBottom: 12 }}>{sectionTab === "requirements" ? "Stock requirements" : "Incoming payment requests"}</h2>
         <div className="vendor-grid" style={{ marginBottom: 12 }}>
           <select className={field} value={vendorId} onChange={(event) => setVendorId(event.target.value)}><option value="">All vendors</option>{vendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}</select>
-          <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Pending Vendor Approval">Pending Vendor Approval</option><option value="Pending">Pending</option><option value="Approved">Approved</option><option value="Rejected">Rejected</option><option value="Paid">Paid</option></select>
+          <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Pending Vendor Approval">Pending Vendor Approval</option><option value="Requested">Requested</option><option value="Pending">Pending (legacy)</option><option value="Approved">Approved</option><option value="Confirmed">Confirmed</option><option value="Disputed">Disputed</option><option value="Rejected">Rejected</option><option value="Paid">Paid</option></select>
           <input className={field} type="date" aria-label="Filter from date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
           <input className={field} type="date" aria-label="Filter to date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
         </div>
@@ -1440,13 +1507,37 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         <h3 style={{ fontSize: 13, color: "#c4ccda", margin: "18px 0 8px" }}>Incoming small / advance payment requests</h3>
         {allPaymentRequests.map((entry) => (
           <article key={entry.id} style={{ padding: "12px 0", borderTop: "1px solid #293448", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <div><strong>{selectedVendor(entry.vendorId)}</strong><div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{entry.date || stampDate(entry.createdAt)} · requested {money(entry.amount)}{entry.note ? ` · ${entry.note}` : ""}</div>{entry.rejectionReason && <div style={{ color: "#ffb4a9", fontSize: 11, marginTop: 4 }}>Reason: {entry.rejectionReason}</div>}</div>
+            <div><strong>{selectedVendor(entry.vendorId)}</strong><div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{entry.date || stampDate(entry.createdAt)} · requested {money(entry.amount)}{entry.note ? ` · ${entry.note}` : ""}</div>{entry.approvedAmount != null && <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>Approved {money(entry.approvedAmount)} via {entry.approvedMode || entry.mode || "cash"}{entry.reference ? ` · Ref / UTR ${entry.reference}` : ""}{entry.confirmationRequired === true ? ` · ${entry.status === "Approved" ? "awaiting vendor confirmation" : entry.status}` : ""}</div>}{entry.rejectionReason && <div style={{ color: "#ffb4a9", fontSize: 11, marginTop: 4 }}>Reason: {entry.rejectionReason}</div>}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-              {entry.status === "Pending" ? <>
+              {["Pending", "Requested"].includes(entry.status) ? <>
                 <input className={field} aria-label="Approved payment amount" type="number" min="0.01" max={entry.amount} step="0.01" style={{ width: 120 }} value={requestAmounts[entry.id] ?? entry.amount} onChange={(event) => setRequestAmounts({ ...requestAmounts, [entry.id]: event.target.value })} />
+                <select
+                  className={field}
+                  aria-label={`Payment mode for ${selectedVendor(entry.vendorId)}`}
+                  style={{ width: 105 }}
+                  value={requestPaymentDetails[entry.id]?.mode || entry.mode || "cash"}
+                  onChange={(event) => setRequestPaymentDetails((current) => ({
+                    ...current,
+                    [entry.id]: { ...current[entry.id], mode: event.target.value },
+                  }))}
+                >
+                  <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option>
+                </select>
+                <input
+                  className={field}
+                  aria-label={`Reference / UTR for ${selectedVendor(entry.vendorId)}`}
+                  placeholder="Reference / UTR (required for UPI / bank)"
+                  maxLength={200}
+                  style={{ width: 220 }}
+                  value={requestPaymentDetails[entry.id]?.reference ?? ""}
+                  onChange={(event) => setRequestPaymentDetails((current) => ({
+                    ...current,
+                    [entry.id]: { ...current[entry.id], reference: event.target.value },
+                  }))}
+                />
                 <button type="button" className={`${button} primary`} onClick={() => decidePaymentRequest(entry, true)}>Approve</button>
                 <button type="button" className={`${button} danger`} onClick={() => decidePaymentRequest(entry, false)}>Reject</button>
-              </> : <><strong>{entry.status === "Approved" ? money(entry.approvedAmount) : money(entry.amount)}</strong><Status value={entry.status} /></>}
+              </> : <><strong>{money(entry.approvedAmount ?? entry.amount)}</strong><Status value={entry.status} /></>}
             </div>
           </article>
         ))}
@@ -1488,8 +1579,8 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             <tr key={payment.id} style={{ borderTop: "1px solid #293448" }}>
               <td style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>{payment.date || stampDate(payment.createdAt)}</td>
               <td style={{ padding: "10px 8px", fontWeight: 750 }}>{selectedVendor(payment.vendorId)}</td>
-              <td style={{ padding: "10px 8px", color: "#9ba8ba" }}>{String(payment.mode || "cash").toUpperCase()} · {payment.note || "Payment"}{payment.reference ? ` · ${payment.reference}` : ""}</td>
-              <td style={{ padding: "10px 8px", color: "#80d6ad", fontFamily: "monospace", whiteSpace: "nowrap" }}>{money(payment.amount)}</td>
+              <td style={{ padding: "10px 8px", color: "#9ba8ba" }}>{String(payment.mode || "cash").toUpperCase()} · {payment.note || "Payment"}{payment.reference ? ` · ${payment.reference}` : ""}<div><Status value={paymentStatusLabel(payment)} /></div></td>
+              <td style={{ padding: "10px 8px", color: confirmedPaymentIds.has(payment.id) ? "#80d6ad" : "#ffd09b", fontFamily: "monospace", whiteSpace: "nowrap" }}>{money(payment.amount)}</td>
               <td style={{ padding: "10px 8px", whiteSpace: "nowrap" }}><button type="button" className={button} onClick={() => setPaymentEditor({ ...payment, date: payment.date || todayKey(), mode: payment.mode || "cash", note: payment.note || "", reference: payment.reference || "" })}>Edit</button>{" "}<button type="button" className={`${button} danger`} onClick={() => removePayment(payment)}>Delete</button></td>
             </tr>
           ))}
@@ -1581,14 +1672,12 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                         <strong>{money(entry.amount)}</strong>
                       </div>
                     ))}
-                  {payments.filter((entry) => entry.vendorId === drawerVendor.id
-                    && stampDate(entry.date || entry.createdAt) === todayDate)
-                    .map((entry) => (
+                  {todayDrawerPayments.map((entry) => (
                       <div className="vendor-drawer-list-row" key={`payment-${entry.id}`}>
-                        <div><strong>{entry.note || "Payment"}</strong><small>{stampDate(entry.date || entry.createdAt)} · {String(entry.mode || "payment").toUpperCase()}</small></div>
-                        <strong className="vendor-payment-amount">−{money(entry.amount)}</strong>
+                        <div><strong>{entry.note || "Payment"}</strong><small>{stampDate(entry.date || entry.createdAt)} · {String(entry.mode || "payment").toUpperCase()} · {paymentStatusLabel(entry)}</small></div>
+                        <strong className={todayDrawerConfirmedPaymentIds.has(entry.id) ? "vendor-payment-amount" : ""}>{todayDrawerConfirmedPaymentIds.has(entry.id) ? "−" : ""}{money(entry.amount)}</strong>
                       </div>
-                    ))}
+                  ))}
                   {!requirements.some((entry) => entry.vendorId === drawerVendor.id && stampDate(entry.date || entry.createdAt) === todayDate)
                     && !expenses.some((entry) => entry.vendorId === drawerVendor.id && stampDate(entry.date || entry.createdAt) === todayDate)
                     && !payments.some((entry) => entry.vendorId === drawerVendor.id && stampDate(entry.date || entry.createdAt) === todayDate)

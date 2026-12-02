@@ -9,7 +9,7 @@ import VendorManagement from "./VendorManagement";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
-import { calculateVendorDue } from "./lib/vendorLedger";
+import { calculateVendorDue, getConfirmedVendorPaymentTotal } from "./lib/vendorLedger";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
@@ -6394,22 +6394,26 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
 // VENDOR DUE TRACKING (patch 5)
 // collections: vendors/{id}, vendorPayments/{id}
 // Expense mode="credit" => due create, cash out NAHI, P&L expense HAAN
-// vendorPayments       => due kam, P&L expense NAHI, cash out HAAN
+// Confirmed vendorPayments => due kam; awaiting confirmations do not reduce due
 // ===========================================================================
 
 const modeLabel = (m) => ({ cash: "Cash", upi: "UPI", bank: "Bank", credit: "Udhaar" }[m] || m);
 
 async function loadVendorDues() {
-  const [vSnap, eSnap, rSnap, pSnap] = await Promise.all([
+  const [vSnap, eSnap, rSnap, pSnap, prSnap] = await Promise.all([
     getDocs(collection(db, "vendors")),
     getDocs(query(collection(db, "expenses"), where("mode", "==", "credit"))),
     getDocs(query(collection(db, "vendorRequirements"), where("status", "==", "Approved"))),
     getDocs(collection(db, "vendorPayments")),
+    getDocs(collection(db, "vendorPaymentRequests")),
   ]);
   const map = {};
   vSnap.docs.forEach((d) => {
     const v = { id: d.id, ...d.data() };
-    map[v.id] = { ...v, purchases: 0, paid: 0, legacyExpenses: [], approvedRequirements: [], paymentEntries: [] };
+    map[v.id] = {
+      ...v, purchases: 0, paid: 0, legacyExpenses: [], approvedRequirements: [],
+      paymentEntries: [], paymentRequests: [],
+    };
   });
   eSnap.docs.forEach((d) => {
     const e = d.data();
@@ -6428,18 +6432,25 @@ async function loadVendorDues() {
   pSnap.docs.forEach((d) => {
     const p = d.data();
     if (p.vendorId && map[p.vendorId]) {
-      map[p.vendorId].paid += Number(p.amount) || 0;
       map[p.vendorId].paymentEntries.push(p);
+    }
+  });
+  prSnap.docs.forEach((d) => {
+    const request = { id: d.id, ...d.data() };
+    if (request.vendorId && map[request.vendorId]) {
+      map[request.vendorId].paymentRequests.push(request);
     }
   });
   return Object.values(map)
     .map((v) => ({
       ...v,
+      paid: getConfirmedVendorPaymentTotal(v.paymentEntries, v.paymentRequests),
       due: calculateVendorDue({
         openingDue: v.openingDue,
         expenses: v.legacyExpenses,
         requirements: v.approvedRequirements,
         payments: v.paymentEntries,
+        paymentRequests: v.paymentRequests,
       }),
     }))
     .sort((a, b) => b.due - a.due);

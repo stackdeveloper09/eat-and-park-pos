@@ -73,7 +73,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'vendorId', 'senderRole', 'senderId', 'senderName', 'body', 'type',
           'date', 'createdAt', 'readByVendor', 'readByAdmin', 'broadcast',
-          'readByVendorAt', 'readByAdminAt', 'media'
+          'readByVendorAt', 'readByAdminAt', 'media', 'paymentRequestId'
         ])
         && data.keys().hasAll([
           'vendorId', 'senderRole', 'senderId', 'senderName', 'body', 'type',
@@ -93,7 +93,27 @@ service cloud.firestore {
         && data.broadcast is bool
         && (!('media' in data) || validVendorMessageMedia(data.media))
         && (!('readByVendorAt' in data) || data.readByVendorAt is int)
-        && (!('readByAdminAt' in data) || data.readByAdminAt is int);
+        && (!('readByAdminAt' in data) || data.readByAdminAt is int)
+        && (!('paymentRequestId' in data)
+          || (data.paymentRequestId is string && data.paymentRequestId.size() <= 128));
+    }
+    function validVendorPaymentDisputeNotification(id, data) {
+      let paymentRequestPath = /databases/$(db)/documents/vendorPaymentRequests/$(data.get('paymentRequestId', ''));
+      return data.type == 'notification'
+        && data.get('paymentRequestId', '') is string
+        && id == 'payment-dispute-' + data.paymentRequestId
+        && exists(paymentRequestPath)
+        && get(paymentRequestPath).data.vendorId == data.vendorId
+        && get(paymentRequestPath).data.status == 'Approved'
+        && get(paymentRequestPath).data.get('confirmationRequired', false) == true
+        && getAfter(paymentRequestPath).data.status == 'Disputed';
+    }
+    function hasVendorDisputeNotification(requestId, vendorId) {
+      let notificationPath = /databases/$(db)/documents/vendorMessages/payment-dispute-$(requestId);
+      return existsAfter(notificationPath)
+        && getAfter(notificationPath).data.vendorId == vendorId
+        && getAfter(notificationPath).data.paymentRequestId == requestId
+        && getAfter(notificationPath).data.type == 'notification';
     }
     function validStaffProfile() {
       let d = request.resource.data;
@@ -818,9 +838,16 @@ service cloud.firestore {
         && request.resource.data.note.size() <= 500
         && (!('mode' in request.resource.data) || request.resource.data.mode in ['cash', 'upi', 'bank'])
         && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && request.resource.data.status == 'Pending'
+        && request.resource.data.status in ['Pending', 'Requested']
         && request.resource.data.createdAt is int);
-      allow update: if isStaff();
+      allow update: if isStaff()
+        || (vendorOwns(resource.data.vendorId)
+          && resource.data.status == 'Approved'
+          && resource.data.get('confirmationRequired', false) == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['Confirmed', 'Disputed']
+          && (request.resource.data.status == 'Confirmed'
+            || hasVendorDisputeNotification(id, resource.data.vendorId)));
       allow delete: if isStaff();
     }
     match /vendorMessages/{id} {
@@ -834,10 +861,11 @@ service cloud.firestore {
         || (vendorOwns(request.resource.data.vendorId)
           && validVendorMessage(request.resource.data)
           && request.resource.data.senderRole == 'vendor'
-          && request.resource.data.type == 'message'
           && request.resource.data.readByVendor == true
           && request.resource.data.readByAdmin == false
-          && request.resource.data.broadcast == false);
+          && request.resource.data.broadcast == false
+          && (request.resource.data.type == 'message'
+            || validVendorPaymentDisputeNotification(id, request.resource.data)));
       allow update: if (isAdmin()
           && resource.data.senderRole == 'vendor'
           && request.resource.data.diff(resource.data).affectedKeys()

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, afterAll, describe, test } from "vitest";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, deleteField, collection, getDocs, query, serverTimestamp, where } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, deleteField, collection, getDocs, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
 
 let env;
 const as = (uid) => env.authenticatedContext(uid).firestore();
@@ -245,9 +245,9 @@ describe("other collections", () => {
     }));
     const paymentRequest = await addDoc(collection(vendorDb, "vendorPaymentRequests"), {
       vendorId: "vendor1", amount: 300, note: "Advance", mode: "upi",
-      date: "2026-11-30", status: "Pending", createdAt: Date.now(),
+      date: "2026-11-30", status: "Requested", createdAt: Date.now(),
     });
-    test("custom-auth vendor sessions are scoped to their vendor and can submit quoted stock", async () => {
+    {
       const requirement = await addDoc(collection(as("a1"), "vendorRequirements"), {
         vendorId: "vendor1", category: "Grocery & Dry Goods",
         items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: null, total: null }],
@@ -283,21 +283,77 @@ describe("other collections", () => {
         pricingSource: "vendor",
         free: false,
       }));
-    });
+    }
     const payment = await addDoc(collection(as("a1"), "vendorPayments"), {
       vendorId: "vendor1", amount: 125, mode: "upi", note: "Advance",
       date: "2026-11-30", paymentRequestId: paymentRequest.id, by: "Admin", createdAt: Date.now(),
     });
     await assertSucceeds(updateDoc(doc(as("a1"), "vendorPaymentRequests", paymentRequest.id), {
-      status: "Approved", approvedAmount: 125, decidedAt: Date.now(), decidedBy: "a1", paymentId: payment.id,
+      status: "Approved", approvedAmount: 125, decidedAt: Date.now(), decidedBy: "a1",
+      confirmationRequired: true, paymentId: payment.id,
     }));
     await assertSucceeds(getDoc(doc(vendorDb, "vendorPayments", payment.id)));
     await assertFails(updateDoc(doc(vendorDb, "vendorPaymentRequests", paymentRequest.id), { status: "Rejected" }));
     await assertSucceeds(updateDoc(doc(as("a1"), "vendorPaymentRequests", paymentRequest.id), { approvedAmount: 100 }));
     await assertSucceeds(updateDoc(doc(as("a1"), "vendorPaymentRequests", paymentRequest.id), {
-      status: "Pending", approvedAmount: deleteField(), decidedAt: deleteField(),
-      decidedBy: deleteField(), paymentId: deleteField(),
+      status: "Requested", approvedAmount: deleteField(), decidedAt: deleteField(),
+      decidedBy: deleteField(), confirmationRequired: deleteField(), paymentId: deleteField(),
     }));
+  });
+  test("vendors can only confirm or dispute their approved payment request status", async () => {
+    const confirmedRequestId = "vendor-confirm-request";
+    const disputedRequestId = "vendor-dispute-request";
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      for (const id of [confirmedRequestId, disputedRequestId]) {
+        await setDoc(doc(db, "vendorPaymentRequests", id), {
+          vendorId: "vendor1",
+          amount: 300,
+          approvedAmount: 250,
+          approvedMode: "upi",
+          reference: "UTR-123",
+          status: "Approved",
+          confirmationRequired: true,
+          decidedBy: "a1",
+          paymentId: `payment-${id}`,
+          date: "2026-11-30",
+          createdAt: Date.now(),
+        });
+      }
+    });
+    const vendorDb = asVendor("vendor-user-1", "9876543210");
+    const confirmedRef = doc(vendorDb, "vendorPaymentRequests", confirmedRequestId);
+    await assertFails(updateDoc(confirmedRef, { approvedAmount: 1 }));
+    await assertFails(updateDoc(confirmedRef, { decidedBy: "vendor-user-1" }));
+    await assertFails(updateDoc(confirmedRef, { amount: 1, status: "Confirmed" }));
+    await assertSucceeds(updateDoc(confirmedRef, { status: "Confirmed" }));
+    await assertFails(updateDoc(confirmedRef, { status: "Disputed" }));
+    await assertFails(updateDoc(doc(asVendor("vendor-user-2", "9123456789"), "vendorPaymentRequests", disputedRequestId), {
+      status: "Disputed",
+    }));
+
+    const disputedRef = doc(vendorDb, "vendorPaymentRequests", disputedRequestId);
+    await assertFails(updateDoc(disputedRef, { amount: 1 }));
+    await assertFails(updateDoc(disputedRef, { reference: "VENDOR-SET" }));
+    await assertFails(updateDoc(disputedRef, { status: "Disputed" }));
+    const notificationRef = doc(vendorDb, "vendorMessages", `payment-dispute-${disputedRequestId}`);
+    const batch = writeBatch(vendorDb);
+    batch.update(disputedRef, { status: "Disputed" });
+    batch.set(notificationRef, {
+      vendorId: "vendor1",
+      senderRole: "vendor",
+      senderId: "vendor-user-1",
+      senderName: "Ramesh",
+      body: "Payment not received.",
+      type: "notification",
+      date: "2026-11-30",
+      createdAt: Date.now(),
+      readByVendor: true,
+      readByAdmin: false,
+      broadcast: false,
+      paymentRequestId: disputedRequestId,
+    });
+    await assertSucceeds(batch.commit());
   });
   test("waiter cannot read dayClose", () => assertFails(getDoc(doc(as("w1"), "dayClose/2026-10-30"))));
   test("owner can write dayClose", () => assertSucceeds(setDoc(doc(as("o1"), "dayClose/2026-10-30"), { revenue: 1 })));
