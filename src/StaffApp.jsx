@@ -2513,13 +2513,13 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
   const isToday = start === todayDate.getTime();
   const rangeLabel = isToday ? "Today" : new Date(start).toLocaleDateString("en-IN");
   const pageSize = 11;
-  const pageCount = Math.ceil(filtered.length / pageSize);
-  const currentPage = Math.min(page, Math.max(1, pageCount));
-  const pageOrders = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const firstPageNumber = Math.max(1, Math.min(currentPage - 2, pageCount - 4));
-  const pageNumbers = Array.from({ length: Math.min(5, pageCount) }, (_, index) => firstPageNumber + index);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const visibleOrders = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const firstPageNumber = Math.max(1, Math.min(currentPage - 2, totalPages - 4));
+  const pageNumbers = Array.from({ length: Math.min(5, totalPages) }, (_, index) => firstPageNumber + index);
   const detailOrder = orders.find(order => order.id === detailOrderId) || null;
-  useEffect(() => { setPage(1); }, [filter, typeFilter, searchText, start, end]);
+  useEffect(() => { setPage(1); }, [filter, typeFilter, searchText, rangeStart, rangeEnd]);
   const openOrderScreen = (order) => {
     haptic();
     if (order.status === "cancelled" || (!order.paid && PAID_STATUSES.includes(order.paymentStatus)) || !onEditBill) {
@@ -2695,7 +2695,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
             </tr>
           </thead>
           <tbody>
-            {pageOrders.map(order => {
+            {visibleOrders.map(order => {
               const isParcel = order.orderType === "parcel";
               const orderType = !isParcel ? "dine-in" : isDeliveryOrder(order) ? "delivery" : "take-away";
               const paymentLabel = orderPaymentLabel(order);
@@ -2759,16 +2759,16 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
           </tbody>
         </table>
       </div>
-      <footer className="ep-orders__pagination">
+      <footer className="ep-orders__pagination" style={{ position: "relative", zIndex: 10, pointerEvents: "auto" }}>
         <span>Showing {filtered.length ? (currentPage - 1) * pageSize + 1 : 0} to {Math.min(currentPage * pageSize, filtered.length)} of {filtered.length} orders</span>
         <div>
-          <button type="button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</button>
-          {pageNumbers.map(pageNumber => <button key={pageNumber} type="button" className={currentPage === pageNumber ? "is-current" : ""} onClick={() => setPage(pageNumber)}>{pageNumber}</button>)}
-          <button type="button" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
+          <button type="button" disabled={currentPage === 1} onClick={() => setPage(p => Math.max(1, Math.min(p, totalPages) - 1))}>Previous</button>
+          {pageNumbers.map(pageNumber => <button key={pageNumber} type="button" className={currentPage === pageNumber ? "is-current" : ""} onClick={() => setPage(() => pageNumber)}>{pageNumber}</button>)}
+          <button type="button" disabled={currentPage === totalPages} onClick={() => setPage(p => Math.min(totalPages, Math.min(p, totalPages) + 1))}>Next</button>
         </div>
       </footer>
       <div className="ep-orders__details">
-        {pageOrders.map(o => {
+        {visibleOrders.map(o => {
           const st = STATUS[o.status] || STATUS.new;
           const stColor = C[st.color] || C.gray;
           const stBg = C[st.color + "Light"] || C.light;
