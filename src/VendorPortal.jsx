@@ -33,6 +33,16 @@ const VENDOR_COPY = {
     loading: "Loading…",
     overviewPayment: "Overview & Payment Request", stockRequests: "Stock Requests",
     paymentMode: "Payment mode", dueCalculation: "Due calculation",
+    overviewShort: "Overview", paymentsShort: "Payments", passbookShort: "Passbook",
+    pendingDue: "Pending due", paidThisMonth: "Paid this month", activeStockRequests: "Active stock",
+    expectedDue: "Expected due", trendTitle: "Payments & supplies", paidLabel: "Paid", supplyLabel: "Supplies",
+    trend7d: "7D", trend30d: "30D", trendAll: "All",
+    settled: "Settled", dueStatus: "Due", viewReceipt: "View transaction details",
+    transactionId: "Transaction ID", transactionDate: "Date", transactionMode: "Mode",
+    transactionStatus: "Status", balanceAfter: "Running balance after entry",
+    downloadShareReceipt: "Download / share receipt", whatsappReceipt: "WhatsApp",
+    closeDialog: "Close details", noTrendData: "No payment or supply activity yet.",
+    attachBillViaMessages: "Add bill photo in Messages", voiceNoteViaMessages: "Record voice note in Messages",
     paymentRequests: "Payment Requests", passbook: "Passbook · running balance",
     supplierAccount: "Supplier account", registeredPhone: "Registered phone",
     currentDue: "Current Due", approvedStock: "Expected due", receivedStock: "Received stock", totalPaid: "Total Paid",
@@ -44,7 +54,8 @@ const VENDOR_COPY = {
     paymentDetails: "Payment details",
     fromDate: "From date", toDate: "To date", requestAdvance: "Request a small / advance payment",
     amount: "Amount (₹)", cash: "Cash", upi: "UPI", bank: "Bank", optionalNote: "Optional note",
-    submitRequest: "Submit request", sending: "Sending…", sendWhatsApp: "Send Request on WhatsApp",
+    submitRequest: "Submit request", sendPaymentRequest: "Send payment request",
+    sending: "Sending…", sendWhatsApp: "Send Request on WhatsApp",
     dismiss: "Dismiss", dateUnavailable: "Date unavailable", vendorToQuote: "Vendor to quote",
     rateByVendor: "Rate by Vendor", grandTotal: "Grand total",
     deliveredQuantity: "Delivered quantity", unitRate: "Unit rate", itemTotal: "Item total",
@@ -63,7 +74,8 @@ const VENDOR_COPY = {
     attachmentReady: "Attachment ready. Tap Send message.", quickReplies: "Quick replies",
     quickOkay: "Okay, understood", quickStock: "On the way with stock", quickCall: "Please call me",
     speakCurrentDue: "Listen to current due", speakApprovedStock: "Listen to expected due",
-    speakTotalPaid: "Listen to total paid", speakMessage: "Listen to message",
+    speakTotalPaid: "Listen to total paid", speakMonthlyPaid: "Listen to this month's payments",
+    speakMessage: "Listen to message",
     noMicrophone: "Voice recording is not supported in this browser.",
     microphoneDenied: "Microphone access was denied. Allow microphone access and try again.",
     recordingTooLarge: "This voice note is too large. Record a shorter note.",
@@ -88,6 +100,16 @@ const VENDOR_COPY = {
     loading: "लोड हो रहा है…",
     overviewPayment: "खाता और भुगतान अनुरोध", stockRequests: "स्टॉक अनुरोध",
     paymentMode: "भुगतान का तरीका", dueCalculation: "बाकी रकम की गणना",
+    overviewShort: "खाता", paymentsShort: "भुगतान", passbookShort: "पासबुक",
+    pendingDue: "बाकी राशि", paidThisMonth: "इस महीने दिया", activeStockRequests: "चालू स्टॉक",
+    expectedDue: "अनुमानित बाकी", trendTitle: "भुगतान और सामान", paidLabel: "दिया", supplyLabel: "सामान",
+    trend7d: "7 दिन", trend30d: "30 दिन", trendAll: "सभी",
+    settled: "बाकी नहीं", dueStatus: "बाकी है", viewReceipt: "लेन-देन विवरण देखें",
+    transactionId: "लेन-देन आईडी", transactionDate: "तारीख", transactionMode: "तरीका",
+    transactionStatus: "स्थिति", balanceAfter: "लेन-देन के बाद बाकी",
+    downloadShareReceipt: "रसीद डाउनलोड / साझा करें", whatsappReceipt: "WhatsApp",
+    closeDialog: "विवरण बंद करें", noTrendData: "अभी भुगतान या सामान की गतिविधि नहीं है।",
+    attachBillViaMessages: "संदेश में बिल की फोटो जोड़ें", voiceNoteViaMessages: "संदेश में आवाज़ रिकॉर्ड करें",
     paymentRequests: "भुगतान अनुरोध", passbook: "पासबुक · बाकी रकम",
     supplierAccount: "विक्रेता खाता", registeredPhone: "पंजीकृत फोन",
     currentDue: "अभी बाकी", approvedStock: "अनुमानित बाकी", receivedStock: "मिला हुआ सामान", totalPaid: "कुल भुगतान",
@@ -99,7 +121,8 @@ const VENDOR_COPY = {
     paymentDetails: "भुगतान विवरण",
     fromDate: "इस तारीख से", toDate: "इस तारीख तक", requestAdvance: "थोड़े / एडवांस भुगतान का अनुरोध",
     amount: "रकम (₹)", cash: "नकद", upi: "UPI", bank: "बैंक", optionalNote: "वैकल्पिक जानकारी",
-    submitRequest: "अनुरोध भेजें", sending: "भेज रहे हैं…", sendWhatsApp: "WhatsApp पर अनुरोध भेजें",
+    submitRequest: "अनुरोध भेजें", sendPaymentRequest: "भुगतान अनुरोध भेजें",
+    sending: "भेज रहे हैं…", sendWhatsApp: "WhatsApp पर अनुरोध भेजें",
     dismiss: "हटाएँ", dateUnavailable: "तारीख उपलब्ध नहीं", vendorToQuote: "विक्रेता कीमत बताएगा",
     rateByVendor: "विक्रेता की कीमत", grandTotal: "कुल रकम",
     deliveredQuantity: "दी गई मात्रा", unitRate: "एक की कीमत", itemTotal: "सामान की रकम",
@@ -118,7 +141,8 @@ const VENDOR_COPY = {
     attachmentReady: "फाइल तैयार है। भेजने के लिए संदेश बटन दबाएँ।", quickReplies: "जल्दी जवाब",
     quickOkay: "ठीक है, समझ गया", quickStock: "सामान लेकर आ रहा हूँ", quickCall: "मुझे कॉल कर लीजिए",
     speakCurrentDue: "बाकी रकम सुनें", speakApprovedStock: "अनुमानित बाकी सुनें",
-    speakTotalPaid: "कुल भुगतान सुनें", speakMessage: "संदेश सुनें",
+    speakTotalPaid: "कुल भुगतान सुनें", speakMonthlyPaid: "इस महीने का भुगतान सुनें",
+    speakMessage: "संदेश सुनें",
     noMicrophone: "इस ब्राउज़र में आवाज़ रिकॉर्ड नहीं हो सकती।",
     microphoneDenied: "माइक्रोफोन की अनुमति नहीं मिली। अनुमति देकर फिर कोशिश करें।",
     recordingTooLarge: "आवाज़ संदेश बड़ा है। छोटा संदेश रिकॉर्ड करें।",
@@ -201,6 +225,92 @@ function currency(value) {
   }).format(Number(value) || 0);
 }
 
+function dateKeyForLocalDate(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function localDateFromKey(value) {
+  const [year, month, day] = String(value || "").split("-").map(Number);
+  return year && month && day ? new Date(year, month - 1, day, 12) : null;
+}
+
+function formatLedgerDate(value, language, options = { day: "numeric", month: "short", year: "numeric" }) {
+  const date = localDateFromKey(value);
+  return date ? date.toLocaleDateString(language === "hi" ? "hi-IN" : "en-IN", options) : value;
+}
+
+function makeTrendPeriods(range, ledger, language, currentDateKey = dateKey()) {
+  const parsedToday = localDateFromKey(currentDateKey);
+  const today = parsedToday || localDateFromKey(dateKey());
+  const periods = [];
+  const makePeriod = (from, to, label) => ({
+    from: dateKeyForLocalDate(from),
+    to: dateKeyForLocalDate(to),
+    label,
+  });
+  const labelForDay = (date, options) => date.toLocaleDateString(
+    language === "hi" ? "hi-IN" : "en-IN",
+    options,
+  );
+
+  if (range === "7d") {
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const date = new Date(today);
+      date.setDate(date.getDate() - offset);
+      periods.push(makePeriod(date, date, labelForDay(date, { weekday: "short" })));
+    }
+  } else if (range === "30d") {
+    const start = new Date(today);
+    start.setDate(start.getDate() - 29);
+    for (let index = 0; index < 5; index += 1) {
+      const from = new Date(start);
+      from.setDate(from.getDate() + index * 6);
+      const to = new Date(from);
+      to.setDate(to.getDate() + 5);
+      if (to > today) to.setTime(today.getTime());
+      periods.push(makePeriod(from, to, labelForDay(from, { day: "numeric", month: "short" })));
+    }
+  } else {
+    const dates = ledger.map((entry) => localDateFromKey(entry.date)).filter(Boolean);
+    const earliest = dates.length
+      ? dates.reduce((first, date) => date < first ? date : first)
+      : today;
+    const cursor = new Date(earliest.getFullYear(), earliest.getMonth(), 1, 12);
+    const lastMonth = new Date(today.getFullYear(), today.getMonth(), 1, 12);
+    while (cursor <= lastMonth) {
+      const from = new Date(cursor);
+      const to = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0, 12);
+      periods.push(makePeriod(
+        from,
+        to > today ? today : to,
+        labelForDay(from, { month: "short", year: "2-digit" }),
+      ));
+      cursor.setMonth(cursor.getMonth() + 1);
+    }
+  }
+
+  return periods.map((period) => {
+    const entries = ledger.filter((entry) => entry.date >= period.from && entry.date <= period.to);
+    return {
+      ...period,
+      paid: entries.reduce((sum, entry) =>
+        sum + (entry.kind === "payment" && entry.delta < 0 ? Math.abs(entry.delta) : 0), 0),
+      supplies: entries.reduce((sum, entry) =>
+        sum + (entry.kind === "purchase" ? Math.max(0, entry.delta) : 0), 0),
+    };
+  });
+}
+
+function ledgerDisplayAmount(entry) {
+  const amount = Math.abs(Number(entry.amount ?? entry.delta) || 0);
+  if (entry.kind === "payment" && entry.delta < 0) return `+${currency(amount)}`;
+  if (entry.kind === "purchase" && entry.delta > 0) return `−${currency(amount)}`;
+  return currency(amount);
+}
+
 function StatusBadge({ value, language = "en" }) {
   const status = String(value || "Pending").toLowerCase();
   const label = language === "hi"
@@ -281,6 +391,9 @@ export default function VendorPortal() {
   const [dateTo, setDateTo] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("overview");
+  const [trendRange, setTrendRange] = useState("7d");
+  const [selectedLedgerEntry, setSelectedLedgerEntry] = useState(null);
+  const [todayKey] = useState(() => dateKey());
   const [messages, setMessages] = useState([]);
   const [messageDraft, setMessageDraft] = useState("");
   const [messageSending, setMessageSending] = useState(false);
@@ -363,7 +476,7 @@ export default function VendorPortal() {
 
   const readButton = (text, label) => (
     <button type="button" className="vendor-portal-read-button" aria-label={label}
-      title={label} onClick={() => speakAloud(text)}>{language === "hi" ? "सुनें" : "Listen"}</button>
+      title={label} onClick={() => speakAloud(text)}>🔊</button>
   );
 
   const loadVendor = useCallback(async (user) => {
@@ -907,6 +1020,16 @@ export default function VendorPortal() {
   const pendingStockCount = requirements.filter((item) =>
     ["Requested", "Pending Vendor Approval"].includes(item.status)).length;
   const pendingPaymentCount = paymentRequests.filter((item) => ["Pending", "Requested"].includes(item.status)).length;
+  const activeStockCount = requirements.filter((item) =>
+    !["Received", "Rejected"].includes(getVendorRequirementStatus(item) || item.status)).length;
+  const currentMonthKey = todayKey.slice(0, 7);
+  const paidThisMonth = ledger.reduce((sum, item) =>
+    sum + (item.kind === "payment" && item.delta < 0 && item.date.startsWith(currentMonthKey)
+      ? Math.abs(item.delta)
+      : 0), 0);
+  const trendPoints = makeTrendPeriods(trendRange, ledger, language, todayKey);
+  const maxTrendValue = trendPoints.reduce((maximum, item) =>
+    Math.max(maximum, item.paid, item.supplies), 1);
   const inDateRange = (item) => {
     const date = String(item.date || (item.createdAt ? new Date(item.createdAt).toISOString().slice(0, 10) : ""));
     return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
@@ -933,6 +1056,31 @@ export default function VendorPortal() {
       || (statusFilter === "pending" && item.kind === "payment" && item.paymentStatus === "Awaiting confirmation")
       || (statusFilter === "confirmed" && item.kind === "payment" && item.paymentStatus === "Confirmed")
       || (statusFilter === "disputed" && item.kind === "payment" && item.paymentStatus === "Disputed")));
+  const groupedLedger = filteredLedger.reduce((months, item) => {
+    const monthKey = item.date?.slice(0, 7) || "unknown";
+    let month = months[months.length - 1];
+    if (!month || month.key !== monthKey) {
+      month = {
+        key: monthKey,
+        label: monthKey === "unknown"
+          ? t("dateUnavailable")
+          : formatLedgerDate(`${monthKey}-01`, language, { month: "long", year: "numeric" }),
+        days: [],
+      };
+      months.push(month);
+    }
+    let day = month.days[month.days.length - 1];
+    if (!day || day.key !== (item.date || "")) {
+      day = {
+        key: item.date || "",
+        label: item.date ? formatLedgerDate(item.date, language) : t("dateUnavailable"),
+        entries: [],
+      };
+      month.days.push(day);
+    }
+    day.entries.push(item);
+    return months;
+  }, []);
   const unreadMessageCount = messages.filter((message) =>
     message.senderRole === "admin" && message.readByVendor !== true).length;
   const filteredMessages = messages.filter(inDateRange).filter((message) =>
@@ -942,6 +1090,38 @@ export default function VendorPortal() {
   const selectPortalSection = (section) => {
     setActiveSection(section);
     setDrawerOpen(false);
+  };
+  const receiptText = (item) => [
+    `Eat & Park · ${formatVendorName(vendor?.name || "Vendor")}`,
+    `${t("transactionId")}: ${item.id || "—"}`,
+    `${t("transactionDate")}: ${item.date || t("dateUnavailable")}`,
+    `${t("transactionMode")}: ${item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : t("stockRequests")}`,
+    `${t("amount")}: ${ledgerDisplayAmount(item)}`,
+    `${t("transactionStatus")}: ${item.paymentStatus || getVendorRequirementStatus(item) || item.status || t("received")}`,
+    `${t("balanceAfter")}: ${currency(item.balance)}`,
+  ].join("\n");
+  const shareReceipt = async () => {
+    if (!selectedLedgerEntry) return;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: `${t("viewReceipt")} · ${formatVendorName(vendor?.name || "Vendor")}`,
+          text: receiptText(selectedLedgerEntry),
+        });
+      } catch (shareError) {
+        if (shareError?.name !== "AbortError") setError("Could not share receipt: " + errorText(shareError));
+      }
+      return;
+    }
+    const file = new Blob([receiptText(selectedLedgerEntry)], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `vendor-receipt-${String(selectedLedgerEntry.id || "transaction").replace(/[^a-zA-Z0-9_-]/g, "-")}.txt`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const sendVendorMessage = async (messageText = messageDraft, attachment = messageAttachment) => {
     const body = String(messageText || "").trim()
@@ -982,12 +1162,18 @@ export default function VendorPortal() {
 
   return (
     <main className="attendance-app vendor-portal-shell">
-      <section className="attendance-login vendor-portal-card">
+      <section className={`attendance-login vendor-portal-card${authUser && vendor ? " has-mobile-nav" : ""}`}>
         <header className="vendor-portal-header">
           <button type="button" className="vendor-portal-icon-button" aria-label={t("openMenu")}
             aria-expanded={drawerOpen} aria-controls="vendor-portal-drawer" onClick={() => setDrawerOpen(true)}>☰</button>
           <div className="vendor-portal-header-title">
-            <strong>Eat &amp; Park</strong><small>Vendor</small>
+            {vendor && <span className="vendor-portal-header-avatar" aria-hidden="true">
+              {formatVendorName(vendor.name).split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+            </span>}
+            <div className="vendor-portal-header-identity">
+              <strong>{vendor ? formatVendorName(vendor.name) : "Eat & Park"}</strong>
+              <small>{vendor ? categoryLabel(vendorCategory(vendor)) : t("portal")}</small>
+            </div>
           </div>
           <div className="vendor-portal-header-actions">
             <button type="button" className="vendor-portal-notifications-button" aria-label={`${t("messagesNotifications")}, ${unreadMessageCount} ${t("unread")}`}
@@ -1005,7 +1191,7 @@ export default function VendorPortal() {
           <button type="button" className="vendor-portal-drawer-backdrop" aria-label={t("closeMenu")} onClick={() => setDrawerOpen(false)} />
           <nav id="vendor-portal-drawer" className="vendor-portal-drawer" role="dialog" aria-modal="true" aria-label={t("accountNavigation")}>
             <div className="vendor-portal-drawer-heading">
-              <div><strong>{t("drawerTitle")}</strong><small>{vendor?.name || t("accountNavigation")}</small></div>
+              <div><strong>{t("drawerTitle")}</strong><small>{vendor ? formatVendorName(vendor.name) : t("accountNavigation")}</small></div>
               <button type="button" className="attendance-menu-button" aria-label={t("closeMenu")} onClick={() => setDrawerOpen(false)}>×</button>
             </div>
             <button type="button" className="vendor-portal-drawer-item" aria-current={activeSection === "overview" ? "page" : undefined} disabled={!vendor} onClick={() => selectPortalSection("overview")}>
@@ -1043,20 +1229,66 @@ export default function VendorPortal() {
                   <span className="vendor-status">{categoryLabel(vendorCategory(vendor))}</span>
                 </div>
                 {ledgerError && <div role="alert" className="vendor-portal-alert">{localize(ledgerError)}</div>}
-                <div className="vendor-portal-due-hero">
-                  <div className="vendor-portal-summary-heading"><small>{t("currentDue")}</small>{readButton(`${t("currentDue")}: ${currency(totalDue)}`, t("speakCurrentDue"))}</div>
-                  <strong aria-live="polite">{ledgerLoading ? t("loading") : currency(totalDue)}</strong>
-                  <span>{expectedRequirements.length} {expectedRequirements.length === 1 ? t("approvedOrder") : t("approvedOrders")}</span>
+                <div className="vendor-portal-kpi-strip">
+                  <article className="vendor-portal-kpi-card is-highlight">
+                    <div className="vendor-portal-kpi-heading">
+                      <small>{t("pendingDue")}</small>
+                      {readButton(`${t("pendingDue")}: ${currency(totalDue)}`, t("speakCurrentDue"))}
+                    </div>
+                    <strong className="vendor-portal-kpi-value" aria-live="polite">
+                      {ledgerLoading ? t("loading") : currency(totalDue)}
+                    </strong>
+                    <span>{expectedRequirements.length} {expectedRequirements.length === 1 ? t("approvedOrder") : t("approvedOrders")}</span>
+                  </article>
+                  <article className="vendor-portal-kpi-card">
+                    <div className="vendor-portal-kpi-heading">
+                      <small>{t("paidThisMonth")}</small>
+                      {readButton(`${t("paidThisMonth")}: ${currency(paidThisMonth)}`, t("speakMonthlyPaid"))}
+                    </div>
+                    <strong className="vendor-portal-kpi-value">
+                      {ledgerLoading ? t("loading") : currency(paidThisMonth)}
+                    </strong>
+                    <span>{formatLedgerDate(`${currentMonthKey}-01`, language, { month: "short", year: "numeric" })}</span>
+                  </article>
+                  <article className="vendor-portal-kpi-card">
+                    <div className="vendor-portal-kpi-heading"><small>{t("activeStockRequests")}</small></div>
+                    <strong className="vendor-portal-kpi-value">{ledgerLoading ? t("loading") : activeStockCount}</strong>
+                    <span>{t("stockRequests")}</span>
+                  </article>
                 </div>
-                <div className="vendor-portal-summary-grid">
-                  <div className="vendor-portal-summary-card">
-                    <div className="vendor-portal-summary-heading"><small>{t("approvedStock")}</small>{readButton(`${t("approvedStock")}: ${currency(expectedDue)}`, t("speakApprovedStock"))}</div>
-                    <strong>{ledgerLoading ? t("loading") : currency(expectedDue)}</strong>
-                    <span>{t("receivedStock")}: {ledgerLoading ? t("loading") : currency(receivedStockTotal)}</span>
+                <section className="vendor-portal-trend-card" aria-label={t("trendTitle")}>
+                  <div className="vendor-portal-trend-header">
+                    <h2>{t("trendTitle")}</h2>
+                    <div className="vendor-portal-trend-ranges" aria-label={t("trendTitle")}>
+                      {[["7d", t("trend7d")], ["30d", t("trend30d")], ["all", t("trendAll")]].map(([range, label]) => (
+                        <button key={range} type="button" aria-pressed={trendRange === range}
+                          onClick={() => setTrendRange(range)}>{label}</button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="vendor-portal-summary-card">
-                    <div className="vendor-portal-summary-heading"><small>{t("totalPaid")}</small>{readButton(`${t("totalPaid")}: ${currency(paidTotal)}`, t("speakTotalPaid"))}</div>
-                    <strong>{ledgerLoading ? t("loading") : currency(paidTotal)}</strong>
+                  <div className="vendor-portal-trend-legend">
+                    <span><i className="is-paid" />{t("paidLabel")}</span>
+                    <span><i className="is-supplies" />{t("supplyLabel")}</span>
+                  </div>
+                  {trendPoints.some((point) => point.paid || point.supplies) ? (
+                    <div className="vendor-portal-trend-plot" role="img" aria-label={t("trendTitle")}>
+                      {trendPoints.map((point) => (
+                        <div className="vendor-portal-trend-column" key={`${point.from}-${point.to}`}>
+                          <div className="vendor-portal-trend-bars">
+                            <span className="is-paid" style={{ height: `${point.paid ? Math.max(4, point.paid / maxTrendValue * 100) : 2}%` }} />
+                            <span className="is-supplies" style={{ height: `${point.supplies ? Math.max(4, point.supplies / maxTrendValue * 100) : 2}%` }} />
+                          </div>
+                          <small>{point.label}</small>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <p className="vendor-portal-trend-empty">{t("noTrendData")}</p>}
+                </section>
+                <div className="vendor-portal-financial-strip">
+                  <div><small>{t("expectedDue")}</small><strong>{ledgerLoading ? t("loading") : currency(expectedDue)}</strong></div>
+                  <div><small>{t("receivedStock")}</small><strong>{ledgerLoading ? t("loading") : currency(receivedStockTotal)}</strong></div>
+                  <div><small>{t("totalPaid")}</small><strong>{ledgerLoading ? t("loading") : currency(paidTotal)}</strong>
+                    {readButton(`${t("totalPaid")}: ${currency(paidTotal)}`, t("speakTotalPaid"))}
                   </div>
                 </div>
                 <details className="vendor-portal-due-breakdown">
@@ -1070,6 +1302,14 @@ export default function VendorPortal() {
 
               <form id="vendor-payment-request" className="vendor-portal-section vendor-portal-form" onSubmit={submitPaymentRequest}>
                 <h2 className="vendor-portal-section-title">{t("requestAdvance")}</h2>
+                <div className="vendor-portal-amount-presets" aria-label={t("amount")}>
+                  {[500, 1000, 5000].map((amount) => (
+                    <button key={amount} type="button"
+                      onClick={() => setPaymentRequestForm((current) => ({ ...current, amount: String(amount) }))}>
+                      +₹{amount.toLocaleString("en-IN")}
+                    </button>
+                  ))}
+                </div>
                 <label className="vendor-portal-form-field">
                   <span>{t("amount")}</span>
                   <input className="vendor-portal-field" aria-label={t("amount")} type="number" min="0.01" step="0.01" value={paymentRequestForm.amount}
@@ -1088,8 +1328,12 @@ export default function VendorPortal() {
                     onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, note: event.target.value })}
                     placeholder={t("optionalNote")} maxLength={500} />
                 </label>
+                <div className="vendor-portal-attachment-links">
+                  <button type="button" onClick={() => selectPortalSection("messages")}>▧ {t("attachBillViaMessages")}</button>
+                  <button type="button" onClick={() => selectPortalSection("messages")}>◉ {t("voiceNoteViaMessages")}</button>
+                </div>
                 <button type="submit" className="attendance-primary-button" disabled={requestSending || ledgerLoading}>
-                  <span>{requestSending ? t("sending") : t("submitRequest")}</span><span>→</span>
+                  <span>{requestSending ? t("sending") : t("sendPaymentRequest")}</span><span>→</span>
                 </button>
                 {paymentRequestNotice && <div role="status" className="vendor-portal-notice">
                   {localize(paymentRequestNotice)}
@@ -1242,23 +1486,50 @@ export default function VendorPortal() {
 
               {activeSection === "ledger" && <section id="vendor-passbook" className="vendor-portal-section" aria-label={t("passbook")}>
                 <h2 className="vendor-portal-section-title">{t("passbookTitle")}</h2>
-                <div className="vendor-portal-list">
-                  {filteredLedger.map((item) => (
-                    <article key={`${item.kind}-${item.id}`} className="vendor-portal-ledger-row">
-                      <div>
-                        <strong className="vendor-portal-ledger-description">{item.description}</strong>
-                        <div className="vendor-portal-muted vendor-portal-ledger-meta">
-                          {item.date || t("dateUnavailable")} · {item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : t("stockRequests")}
-                          {item.reference ? ` · ${item.reference}` : ""} {item.rateByVendor && <span className="vendor-status">{t("rateByVendor")}</span>}
+                <div className="vendor-portal-passbook-hero">
+                  <div><small>{t("balance")}</small><StatusBadge value={totalDue <= 0 ? t("settled") : t("dueStatus")} language={language} /></div>
+                  <strong className="vendor-portal-passbook-balance">{currency(totalDue)}</strong>
+                </div>
+                <div className="vendor-portal-month-groups">
+                  {groupedLedger.map((month) => (
+                    <section className="vendor-portal-month-group" key={month.key}>
+                      <h3>{month.label}</h3>
+                      {month.days.map((day) => (
+                        <div className="vendor-portal-day-group" key={`${month.key}-${day.key || "unknown"}`}>
+                          <h4>{day.label}</h4>
+                          {day.entries.map((item) => (
+                            <article key={`${item.kind}-${item.id}`} className="vendor-portal-ledger-row">
+                              <span className={`vendor-portal-ledger-icon ${item.kind === "payment" ? "is-payment" : "is-supply"}`} aria-hidden="true">
+                                {item.kind === "payment" ? "↙" : "▦"}
+                              </span>
+                              <div className="vendor-portal-ledger-content">
+                                <strong className="vendor-portal-ledger-description">{item.description}</strong>
+                                <div className="vendor-portal-muted vendor-portal-ledger-meta">
+                                  {item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : t("stockRequests")}
+                                  {item.reference ? ` · ${item.reference}` : ""}
+                                  {item.rateByVendor ? ` · ${t("rateByVendor")}` : ""}
+                                </div>
+                                <StatusBadge
+                                  value={item.kind === "payment"
+                                    ? item.paymentStatus
+                                    : getVendorRequirementStatus(item) || item.status || "Received"}
+                                  language={language}
+                                />
+                              </div>
+                              <div className="vendor-portal-ledger-side">
+                                <strong className={`vendor-portal-ledger-amount ${item.kind === "payment" && item.delta < 0 ? "is-payment" : item.kind === "purchase" && item.delta > 0 ? "is-supply" : ""}`}>
+                                  {ledgerDisplayAmount(item)}
+                                </strong>
+                                <small>{t("balance")} {currency(item.balance)}</small>
+                                <button type="button" className="vendor-portal-receipt-button"
+                                  aria-label={`${t("viewReceipt")}: ${item.description}`}
+                                  onClick={() => setSelectedLedgerEntry(item)}>↗</button>
+                              </div>
+                            </article>
+                          ))}
                         </div>
-                      </div>
-                      <div className="vendor-portal-ledger-balance">
-                        <strong className={item.delta < 0 ? "is-credit" : "is-debit"}>
-                          {item.delta < 0 ? "−" : "+"}{currency(Math.abs(item.delta))}
-                        </strong>
-                        <small>{t("balance")} {currency(item.balance)}</small>
-                      </div>
-                    </article>
+                      ))}
+                    </section>
                   ))}
                   {!ledgerLoading && filteredLedger.length === 0 && <div className="vendor-portal-empty">{t("noTransactions")}</div>}
                 </div>
@@ -1343,8 +1614,11 @@ export default function VendorPortal() {
             <div id="vendor-phone-recaptcha"></div>
             {!confirmationResult ? <>
               <label>{t("registeredPhoneLabel")}
-                <input className="vendor-portal-field" type="tel" inputMode="tel" autoComplete="tel" maxLength={16}
-                  value={phone} placeholder={t("phonePlaceholder")} onChange={(event) => setPhone(event.target.value)} />
+                <span className="vendor-portal-login-input">
+                  <span aria-hidden="true">☎</span>
+                  <input className="vendor-portal-field" type="tel" inputMode="tel" autoComplete="tel" maxLength={16}
+                    value={phone} placeholder={t("phonePlaceholder")} onChange={(event) => setPhone(event.target.value)} />
+                </span>
               </label>
               <p className="vendor-portal-muted">{t("sendSmsHelp")}</p>
               <button type="button" className="attendance-primary-button" disabled={sendingCode || !normalizeIndianPhone(phone)} onClick={sendSmsCode}>
@@ -1353,8 +1627,11 @@ export default function VendorPortal() {
             </> : <>
               <p className="vendor-portal-muted">{t("enterSms")} +91 {normalizeIndianPhone(phone)}.</p>
               <label>{t("smsCode")}
-                <input className="vendor-portal-field" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                  value={smsCode} placeholder={t("smsCodePlaceholder")} onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+                <span className="vendor-portal-login-input is-code">
+                  <span aria-hidden="true">#</span>
+                  <input className="vendor-portal-field" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                    value={smsCode} placeholder={t("smsCodePlaceholder")} onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+                </span>
               </label>
               <button type="button" className="attendance-primary-button" disabled={verifying || !/^\d{6}$/.test(smsCode)} onClick={verifySmsCode}>
                 <span>{verifying ? t("verifying") : t("verifySignIn")}</span><span>→</span>
@@ -1376,6 +1653,49 @@ export default function VendorPortal() {
           <a href="/" className="vendor-portal-footer-link">{t("returnCustomer")}</a>
         </div>
       </section>
+      {authUser && vendor && <nav className="vendor-portal-bottom-nav" aria-label={t("accountNavigation")}>
+        {[
+          ["overview", t("overviewShort"), "⌂"],
+          ["stock", t("stockRequests"), "▦"],
+          ["payments", t("paymentsShort"), "↗"],
+          ["ledger", t("passbookShort"), "≡"],
+        ].map(([section, label, icon]) => (
+          <button key={section} type="button" aria-current={activeSection === section ? "page" : undefined}
+            onClick={() => selectPortalSection(section)}>
+            <span aria-hidden="true">{icon}</span><small>{label}</small>
+          </button>
+        ))}
+      </nav>}
+      {selectedLedgerEntry && <div className="vendor-portal-receipt-backdrop"
+        onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedLedgerEntry(null); }}>
+        <section className="vendor-portal-receipt-modal" role="dialog" aria-modal="true"
+          aria-labelledby="vendor-receipt-title" onKeyDown={(event) => {
+            if (event.key === "Escape") setSelectedLedgerEntry(null);
+          }}>
+          <div className="vendor-portal-receipt-heading">
+            <div><small>{t("viewReceipt")}</small><h2 id="vendor-receipt-title">{selectedLedgerEntry.description}</h2></div>
+            <button type="button" className="vendor-portal-receipt-close" aria-label={t("closeDialog")}
+              onClick={() => setSelectedLedgerEntry(null)}>×</button>
+          </div>
+          <div className="vendor-portal-receipt-amount">{ledgerDisplayAmount(selectedLedgerEntry)}</div>
+          <dl className="vendor-portal-receipt-details">
+            <div><dt>{t("transactionId")}</dt><dd>{selectedLedgerEntry.id || "—"}</dd></div>
+            <div><dt>{t("transactionDate")}</dt><dd>{selectedLedgerEntry.date || t("dateUnavailable")}</dd></div>
+            <div><dt>{t("transactionMode")}</dt><dd>{selectedLedgerEntry.kind === "payment" ? String(selectedLedgerEntry.mode || "cash").toUpperCase() : t("stockRequests")}</dd></div>
+            <div><dt>{t("transactionStatus")}</dt><dd>
+              <StatusBadge value={selectedLedgerEntry.paymentStatus
+                || getVendorRequirementStatus(selectedLedgerEntry)
+                || selectedLedgerEntry.status || "Received"} language={language} />
+            </dd></div>
+            <div><dt>{t("balanceAfter")}</dt><dd>{currency(selectedLedgerEntry.balance)}</dd></div>
+          </dl>
+          <div className="vendor-portal-receipt-actions">
+            <button type="button" onClick={shareReceipt}>{t("downloadShareReceipt")}</button>
+            <a href={`https://wa.me/?text=${encodeURIComponent(receiptText(selectedLedgerEntry))}`}
+              target="_blank" rel="noreferrer">{t("whatsappReceipt")}</a>
+          </div>
+        </section>
+      </div>}
     </main>
   );
 }
