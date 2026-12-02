@@ -10,6 +10,7 @@ import {
 import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import { vendorCategory } from "./lib/vendorCategories";
+import { formatVendorName } from "./lib/vendorDisplay";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import {
   buildVendorLedger,
@@ -31,6 +32,7 @@ const VENDOR_COPY = {
     filterMessages: "Filter messages", phonePlaceholder: "+91, 0, or 10-digit number", smsCodePlaceholder: "6-digit code",
     loading: "Loading…",
     overviewPayment: "Overview & Payment Request", stockRequests: "Stock Requests",
+    paymentMode: "Payment mode", dueCalculation: "Due calculation",
     paymentRequests: "Payment Requests", passbook: "Passbook · running balance",
     supplierAccount: "Supplier account", registeredPhone: "Registered phone",
     currentDue: "Current Due", approvedStock: "Expected due", receivedStock: "Received stock", totalPaid: "Total Paid",
@@ -85,6 +87,7 @@ const VENDOR_COPY = {
     filterMessages: "संदेश फ़िल्टर करें", phonePlaceholder: "+91, 0 या 10 अंकों का नंबर", smsCodePlaceholder: "6 अंकों का कोड",
     loading: "लोड हो रहा है…",
     overviewPayment: "खाता और भुगतान अनुरोध", stockRequests: "स्टॉक अनुरोध",
+    paymentMode: "भुगतान का तरीका", dueCalculation: "बाकी रकम की गणना",
     paymentRequests: "भुगतान अनुरोध", passbook: "पासबुक · बाकी रकम",
     supplierAccount: "विक्रेता खाता", registeredPhone: "पंजीकृत फोन",
     currentDue: "अभी बाकी", approvedStock: "अनुमानित बाकी", receivedStock: "मिला हुआ सामान", totalPaid: "कुल भुगतान",
@@ -360,7 +363,7 @@ export default function VendorPortal() {
 
   const readButton = (text, label) => (
     <button type="button" className="vendor-portal-read-button" aria-label={label}
-      title={label} onClick={() => speakAloud(text)}>🔊</button>
+      title={label} onClick={() => speakAloud(text)}>{language === "hi" ? "सुनें" : "Listen"}</button>
   );
 
   const loadVendor = useCallback(async (user) => {
@@ -983,14 +986,18 @@ export default function VendorPortal() {
         <header className="vendor-portal-header">
           <button type="button" className="vendor-portal-icon-button" aria-label={t("openMenu")}
             aria-expanded={drawerOpen} aria-controls="vendor-portal-drawer" onClick={() => setDrawerOpen(true)}>☰</button>
-          <div className="vendor-portal-header-title"><strong>Eat &amp; Park</strong><small>{t("portal")}</small></div>
+          <div className="vendor-portal-header-title">
+            <strong>Eat &amp; Park</strong><small>Vendor</small>
+          </div>
           <div className="vendor-portal-header-actions">
             <button type="button" className="vendor-portal-notifications-button" aria-label={`${t("messagesNotifications")}, ${unreadMessageCount} ${t("unread")}`}
               onClick={() => selectPortalSection("messages")} disabled={!vendor}>
               <span aria-hidden="true">🔔</span>{unreadMessageCount > 0 && <b className="vendor-portal-count">{unreadMessageCount}</b>}
             </button>
             <button type="button" className="vendor-portal-language-button" aria-label={t("languageAria")} onClick={toggleLanguage}>{t("languageLabel")}</button>
-            <button type="button" className="vendor-portal-logout" onClick={logout} disabled={!authUser}>{t("logout")}</button>
+            <button type="button" className="vendor-portal-logout" aria-label={t("logout")} title={t("logout")} onClick={logout} disabled={!authUser}>
+              <span className="vendor-portal-logout-icon" aria-hidden="true">↪</span><span className="vendor-portal-logout-text">{t("logout")}</span>
+            </button>
           </div>
         </header>
 
@@ -1028,10 +1035,10 @@ export default function VendorPortal() {
               {activeSection === "overview" && <>
               <section id="vendor-overview" aria-label={t("overviewPayment")}>
                 <div className="vendor-portal-account">
-                  <div>
+                  <div className="vendor-portal-profile">
                     <div className="attendance-eyebrow">{t("supplierAccount")}</div>
-                    <h1>{vendor.name}</h1>
-                    <div className="vendor-portal-muted">{t("registeredPhone")} · +91 {vendor.phone}</div>
+                    <h1>{formatVendorName(vendor.name)}</h1>
+                    <div className="vendor-portal-muted vendor-portal-profile-phone">{t("registeredPhone")} · +91 {vendor.phone}</div>
                   </div>
                   <span className="vendor-status">{categoryLabel(vendorCategory(vendor))}</span>
                 </div>
@@ -1052,23 +1059,35 @@ export default function VendorPortal() {
                     <strong>{ledgerLoading ? t("loading") : currency(paidTotal)}</strong>
                   </div>
                 </div>
-                <div className="vendor-portal-muted vendor-portal-due-breakdown">
-                  {t("openingDue")} {currency(vendor.openingDue)} + {t("legacyCredit")} {currency(purchaseTotal)} + {t("receivedStock").toLowerCase()} {currency(receivedStockTotal)} − {t("payments")} {currency(paidTotal)}
-                  <br />{t("approvedStock")} (not included): {currency(expectedDue)}
-                </div>
+                <details className="vendor-portal-due-breakdown">
+                  <summary>{t("dueCalculation")}</summary>
+                  <div className="vendor-portal-due-breakdown-content">
+                    {t("openingDue")} {currency(vendor.openingDue)} + {t("legacyCredit")} {currency(purchaseTotal)} + {t("receivedStock").toLowerCase()} {currency(receivedStockTotal)} − {t("payments")} {currency(paidTotal)}
+                    <br />{t("approvedStock")} (not included): {currency(expectedDue)}
+                  </div>
+                </details>
               </section>
 
               <form id="vendor-payment-request" className="vendor-portal-section vendor-portal-form" onSubmit={submitPaymentRequest}>
                 <h2 className="vendor-portal-section-title">{t("requestAdvance")}</h2>
-                <input className="vendor-portal-field" aria-label={t("amount")} type="number" min="0.01" step="0.01" value={paymentRequestForm.amount}
-                  onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, amount: event.target.value })} placeholder={t("amount")} required />
-                <select className="vendor-portal-field" aria-label={t("paymentRequests")} value={paymentRequestForm.mode}
-                  onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, mode: event.target.value })}>
-                  <option value="cash">{t("cash")}</option><option value="upi">{t("upi")}</option><option value="bank">{t("bank")}</option>
-                </select>
-                <input className="vendor-portal-field" aria-label={t("optionalNote")} value={paymentRequestForm.note}
-                  onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, note: event.target.value })}
-                  placeholder={t("optionalNote")} maxLength={500} />
+                <label className="vendor-portal-form-field">
+                  <span>{t("amount")}</span>
+                  <input className="vendor-portal-field" aria-label={t("amount")} type="number" min="0.01" step="0.01" value={paymentRequestForm.amount}
+                    onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, amount: event.target.value })} placeholder={t("amount")} required />
+                </label>
+                <label className="vendor-portal-form-field">
+                  <span>{t("paymentMode")}</span>
+                  <select className="vendor-portal-field" aria-label={t("paymentMode")} value={paymentRequestForm.mode}
+                    onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, mode: event.target.value })}>
+                    <option value="cash">{t("cash")}</option><option value="upi">{t("upi")}</option><option value="bank">{t("bank")}</option>
+                  </select>
+                </label>
+                <label className="vendor-portal-form-field">
+                  <span>{t("optionalNote")}</span>
+                  <input className="vendor-portal-field" aria-label={t("optionalNote")} value={paymentRequestForm.note}
+                    onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, note: event.target.value })}
+                    placeholder={t("optionalNote")} maxLength={500} />
+                </label>
                 <button type="submit" className="attendance-primary-button" disabled={requestSending || ledgerLoading}>
                   <span>{requestSending ? t("sending") : t("submitRequest")}</span><span>→</span>
                 </button>
