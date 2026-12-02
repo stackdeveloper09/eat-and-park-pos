@@ -38,6 +38,15 @@ const stampDate = (value) => {
   if (typeof value === "string" && value) return value;
   return value ? new Date(Number(value)).toISOString().slice(0, 10) : todayKey();
 };
+const offsetDateKey = (value, offset) => {
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day + offset);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+const shortDateLabel = (value) => new Date(`${value}T12:00:00`).toLocaleDateString("en-IN", {
+  day: "numeric",
+  month: "short",
+});
 const nowMillis = () => Date.now();
 const whatsappUrl = (phone, message) => {
   const normalizedPhone = normalizeIndianPhone(phone);
@@ -107,6 +116,8 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [ledgerTo, setLedgerTo] = useState("");
   const [ledgerView, setLedgerView] = useState("daily");
   const [expandedLedgerMonth, setExpandedLedgerMonth] = useState(() => todayKey().slice(0, 7));
+  const [managementSearch, setManagementSearch] = useState("");
+  const [analyticsRange, setAnalyticsRange] = useState("7d");
   const [accountOpen, setAccountOpen] = useState(false);
   const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
   const [editingVendor, setEditingVendor] = useState("");
@@ -279,9 +290,44 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     const due = Number(vendor.due) || 0;
     return `${formatVendorName(vendor.name)} · due ${money(displayedDue(due))}${advanceDue(due) > 0 ? ` · Advance ${money(advanceDue(due))}` : ""}`;
   };
+  const vendorLastTransactionDate = (id) => {
+    const dates = [
+      ...expenses.filter((entry) => entry.vendorId === id).map((entry) => stampDate(entry.date || entry.createdAt)),
+      ...requirements.filter((entry) => entry.vendorId === id)
+        .map((entry) => stampDate(entry.receivedDate || entry.date || entry.createdAt)),
+      ...payments.filter((entry) => entry.vendorId === id).map((entry) => stampDate(entry.date || entry.createdAt)),
+    ].sort();
+    return dates[dates.length - 1] || "No transactions yet";
+  };
   const totalLiveDue = vendorRows.reduce((sum, vendor) => sum + (Number(vendor.due) || 0), 0);
   const pendingStockApprovalCount = requirements.filter((entry) =>
     ["requested", "pending", "pending vendor approval"].includes(String(entry.status || "").trim().toLowerCase())).length;
+  const pendingPaymentRequestCount = paymentRequests.filter((entry) =>
+    ["pending", "requested"].includes(String(entry.status || "Pending").trim().toLowerCase())).length;
+  const vendorSearchIndex = useMemo(() => new Map(vendors.map((vendor) => {
+    const vendorExpenses = expenses.filter((entry) => entry.vendorId === vendor.id);
+    const vendorRequirements = requirements.filter((entry) => entry.vendorId === vendor.id);
+    const vendorPayments = payments.filter((entry) => entry.vendorId === vendor.id);
+    const vendorRequests = paymentRequests.filter((entry) => entry.vendorId === vendor.id);
+    const searchable = [
+      vendor.name,
+      vendor.category,
+      vendor.phone,
+      ...vendorExpenses.flatMap((entry) => [entry.note, entry.description, entry.amount, entry.date]),
+      ...vendorRequirements.flatMap((entry) => [
+        entry.note, entry.category, entry.amount, entry.status,
+        ...(entry.items || []).map((item) => item.name),
+      ]),
+      ...vendorPayments.flatMap((entry) => [entry.note, entry.reference, entry.mode, entry.amount, entry.date]),
+      ...vendorRequests.flatMap((entry) => [entry.note, entry.reference, entry.status, entry.amount, entry.date]),
+    ].filter(Boolean).join(" ").toLowerCase();
+    return [vendor.id, searchable];
+  })), [vendors, expenses, requirements, payments, paymentRequests]);
+  const matchesVendorSearch = (id, ...values) => {
+    const needle = managementSearch.trim().toLowerCase();
+    if (!needle) return true;
+    return `${vendorSearchIndex.get(id) || ""} ${values.filter(Boolean).join(" ").toLowerCase()}`.includes(needle);
+  };
   const categorySummary = categories.map((category) => {
     const categoryVendors = vendorRows.filter((vendor) => vendor.category === category);
     return {
@@ -342,7 +388,9 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       setCategoryBusy("");
     }
   };
-  const filteredVendorRows = vendorRows.filter((vendor) => categoryFilter === "all" || vendor.category === categoryFilter);
+  const filteredVendorRows = vendorRows
+    .filter((vendor) => categoryFilter === "all" || vendor.category === categoryFilter)
+    .filter((vendor) => matchesVendorSearch(vendor.id, vendor.due, vendor.expectedDue));
   const getVendorTodayDue = (id, date = todayKey()) => {
     return calculateVendorDue({
       expenses: expenses.filter((entry) => entry.vendorId === id
@@ -360,6 +408,37 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const todayPayments = payments.filter((entry) => stampDate(entry.date || entry.createdAt) === todayDate);
   const todayExpectedDue = calculateVendorExpectedDue(todayStockRequirements);
   const todayPaymentsTotal = getConfirmedVendorPaymentTotal(todayPayments, paymentRequests);
+  const paidTodayMetric = getConfirmedVendorPaymentTotal(
+    payments.filter((entry) => stampDate(entry.date || entry.createdAt) === todayKey()),
+    paymentRequests,
+  );
+  const analyticsDayCount = analyticsRange === "today" ? 1 : analyticsRange === "30d" ? 30 : 7;
+  const analyticsTrend = useMemo(() => {
+    const baseDate = todayKey();
+    return Array.from({ length: analyticsDayCount }, (_, index) => {
+      const key = offsetDateKey(baseDate, index - analyticsDayCount + 1);
+      const dayPayments = payments.filter((entry) => stampDate(entry.date || entry.createdAt) === key);
+      const dayRequirements = requirements.filter((entry) =>
+        stampDate(entry.receivedDate || entry.date || entry.createdAt) === key);
+      const dayExpenses = expenses.filter((entry) => stampDate(entry.date || entry.createdAt) === key);
+      return {
+        key,
+        label: analyticsDayCount === 1 ? "Today" : shortDateLabel(key),
+        payments: getConfirmedVendorPaymentTotal(dayPayments, paymentRequests),
+        supplies: dayExpenses.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0)
+          + calculateVendorReceivedStockTotal(dayRequirements),
+      };
+    });
+  }, [analyticsDayCount, expenses, payments, paymentRequests, requirements]);
+  const analyticsMaxValue = Math.max(1, ...analyticsTrend.flatMap((entry) => [entry.payments, entry.supplies]));
+  const pendingApprovalPreview = requirements
+    .filter((entry) => ["requested", "pending", "pending vendor approval"]
+      .includes(String(entry.status || "").trim().toLowerCase()))
+    .filter((entry) => matchesVendorSearch(
+      entry.vendorId, entry.note, (entry.items || []).map((item) => item.name).join(" "),
+    ))
+    .sort((left, right) => Number(right.createdAt || 0) - Number(left.createdAt || 0))
+    .slice(0, 3);
   const todayDueTotal = calculateVendorDue({
     expenses: todayCreditBills,
     requirements: todayStockRequirements,
@@ -377,7 +456,9 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       status: [...new Set(entries.map((entry) => getVendorRequirementStatus(entry) || "Pending"))].join(", "),
       hasEntries: entries.length > 0,
     };
-  }).filter((entry) => entry.hasEntries);
+  }).filter((entry) => entry.hasEntries && matchesVendorSearch(
+    entry.vendor.id, entry.items.join(" "), entry.amount, entry.status,
+  ));
   const vendorsForRequirement = activeVendors.filter((vendor) => requirement.category
     && vendorCategory(vendor) === requirement.category);
   const requirementCategory = (entry) => entry.category
@@ -386,6 +467,14 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
 
   const allRequirements = requirements
     .filter((entry) => !vendorId || entry.vendorId === vendorId)
+    .filter((entry) => matchesVendorSearch(
+      entry.vendorId,
+      entry.note,
+      entry.category,
+      (entry.items || []).map((item) => item.name).join(" "),
+      entry.amount,
+      entry.status,
+    ))
     .filter((entry) => requirementCategoryFilter === "all" || requirementCategory(entry) === requirementCategoryFilter)
     .filter((entry) => !statusFilter || statusFilter === "all"
       || String(getVendorRequirementStatus(entry) || "Requested").toLowerCase() === statusFilter.toLowerCase())
@@ -396,6 +485,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
   const allPaymentRequests = paymentRequests
     .filter((entry) => !vendorId || entry.vendorId === vendorId)
+    .filter((entry) => matchesVendorSearch(entry.vendorId, entry.note, entry.reference, entry.amount, entry.status))
     .filter((entry) => !statusFilter || statusFilter === "all" || String(entry.status || "Pending").toLowerCase() === statusFilter.toLowerCase())
     .filter((entry) => {
       const date = stampDate(entry.date || entry.createdAt);
@@ -479,6 +569,9 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     });
   const filteredPayments = payments
     .filter((payment) => !vendorId || payment.vendorId === vendorId)
+    .filter((payment) => matchesVendorSearch(
+      payment.vendorId, payment.note, payment.reference, payment.mode, payment.amount, payment.date,
+    ))
     .filter(() => statusFilter === "all" || statusFilter.toLowerCase() === "paid")
     .filter((payment) => (!dateFrom || stampDate(payment.date || payment.createdAt) >= dateFrom)
       && (!dateTo || stampDate(payment.date || payment.createdAt) <= dateTo))
@@ -1260,10 +1353,26 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     setDrawerTab(tab);
     setLedgerVendorId(id);
   };
+  const shareVendorStatement = (vendor, entries) => {
+    const message = [
+      `Vendor statement · ${formatVendorName(vendor.name)}`,
+      ...entries.map((entry) => `${entry.date} · ${entry.description} · ${money(entry.delta)}`),
+      `Current due: ${money(displayedDue(vendor.due))}`,
+      ...(advanceDue(vendor.due) > 0 ? [`Advance: ${money(advanceDue(vendor.due))}`] : []),
+    ].join("\n");
+    const url = whatsappUrl(vendor.phone, message);
+    if (!url) {
+      showNotice("Add a valid vendor phone number before sharing the statement.", "error");
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
   const unmatchedStockRows = stockPasteRows.filter((row) => !row.vendorId);
   const matchedStockVendorIds = [...new Set(stockPasteRows.filter((row) => row.vendorId).map((row) => row.vendorId))];
-  const isVendorSubtab = ["overview", "today", "payments", "ledger"].includes(sectionTab);
-  const activePrimaryTab = isVendorSubtab ? "vendors" : sectionTab === "requirements" ? "stock" : "messages";
+  const navigateVendorSection = (section) => {
+    if (["overview", "today", "payments", "ledger"].includes(section)) setVendorSubtab(section);
+    setSectionTab(section);
+  };
   const openStockWhatsApp = (id, date, items) => {
     const vendor = vendors.find((entry) => entry.id === id);
     if (!vendor) return;
@@ -1333,17 +1442,27 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       <header className="vendor-management-header">
         <div className="vendor-management-heading">
           <div>
-            <div className="vendor-eyebrow">Supplier accounts · Shared Reports ledger</div>
+            <div className="vendor-eyebrow">SUPPLIER OPERATIONS</div>
             <h1>Vendor Management</h1>
           </div>
           <div className="vendor-header-actions">
             {canManageVendorAccess && <button type="button" className={`${button} vendor-header-icon`} aria-label={`Vendor messages and notifications, ${unreadAdminMessageCount} unread`}
-              onClick={() => setSectionTab("messages")} style={{ position: "relative" }}>
+              onClick={() => navigateVendorSection("messages")} style={{ position: "relative" }}>
               🔔{unreadAdminMessageCount > 0 && <span className="vendor-message-unread-badge">{unreadAdminMessageCount}</span>}
             </button>}
-            <button type="button" className={`${button} vendor-header-icon`} aria-label="Toggle vendor settings" aria-expanded={settingsOpen}
+            <button type="button" className={`${button} vendor-header-icon`} aria-label="Toggle vendor settings"
+              aria-expanded={settingsOpen || sectionTab === "settings"}
               onClick={() => setSettingsOpen((open) => !open)}>⚙️</button>
           </div>
+        </div>
+        <div className="vendor-management-tools">
+          <label className="vendor-management-search">
+            <span aria-hidden="true">⌕</span>
+            <input type="search" value={managementSearch} onChange={(event) => setManagementSearch(event.target.value)}
+              placeholder="Search vendor or bill..." aria-label="Search vendor or bill" />
+          </label>
+          <button type="button" className={`${button} primary vendor-record-payment-cta`}
+            onClick={() => navigateVendorSection("payments")}>+ Record Payment</button>
         </div>
         <div className="vendor-header-subtitle">
           <span>Supplier balances and operations</span>
@@ -1354,7 +1473,8 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           Live due = opening balance + legacy credit bills + approved stock − recorded payments. Vendor sign-in uses Firebase SMS verification.
         </p>}
       </header>
-      {settingsOpen && <section className="vendor-card vendor-settings-card" aria-label="Vendor management settings">
+      {(settingsOpen || sectionTab === "settings") && <section className="vendor-card vendor-settings-card" aria-label="Vendor management settings">
+        <h2 className="vendor-section-heading">WhatsApp notification settings</h2>
         <form onSubmit={saveAdminWhatsApp} className="vendor-settings-form">
           <label className="vendor-labeled-field">
             <span>Restaurant WhatsApp for Payment Requests</span>
@@ -1374,39 +1494,101 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       </div>}
       {loadError && <div role="alert" className="vendor-card" style={{ color: "#ffb4a9", marginBottom: 14 }}>Could not load vendor ledger: {loadError}</div>}
       {loading && <div role="status" style={{ color: "#9ba8ba", padding: 18 }}>Loading vendor ledger…</div>}
-      <section className="vendor-summary-strip" aria-label="Vendor operations summary">
-        <article className="vendor-summary-card">
-          <span>Total Live Due</span>
-          <strong>{loading ? "—" : money(totalLiveDue)}</strong>
-        </article>
-        <article className="vendor-summary-card">
-          <span>Pending Stock Approvals</span>
-          <strong>{loading ? "—" : pendingStockApprovalCount}</strong>
-        </article>
-      </section>
       <nav className="vendor-section-tabs" aria-label="Vendor management sections">
-        <button type="button" className={`${button} vendor-section-tab ${activePrimaryTab === "vendors" ? "primary" : ""}`}
-          aria-current={activePrimaryTab === "vendors" ? "page" : undefined}
-          onClick={() => setSectionTab(vendorSubtab)}>Vendors &amp; Payments</button>
-        <button type="button" className={`${button} vendor-section-tab ${activePrimaryTab === "stock" ? "primary" : ""}`}
-          aria-current={activePrimaryTab === "stock" ? "page" : undefined}
-          onClick={() => setSectionTab("requirements")}>Stock Requirements</button>
-        {canManageVendorAccess && <button type="button" className={`${button} vendor-section-tab ${activePrimaryTab === "messages" ? "primary" : ""}`}
-          aria-current={activePrimaryTab === "messages" ? "page" : undefined}
-          onClick={() => setSectionTab("messages")}>
+        {[
+          ["overview", "Overview"],
+          ["payments", "Pay & Requests"],
+          ["ledger", "Ledgers & History"],
+          ["requirements", "Stock & Categories"],
+          ["settings", "Settings"],
+        ].map(([id, label]) => (
+          <button key={id} type="button" className={`${button} vendor-section-tab ${sectionTab === id ? "primary" : ""}`}
+            aria-current={sectionTab === id ? "page" : undefined}
+            onClick={() => navigateVendorSection(id)}>{label}</button>
+        ))}
+        {canManageVendorAccess && <button type="button" className={`${button} vendor-section-tab ${sectionTab === "messages" ? "primary" : ""}`}
+          aria-current={sectionTab === "messages" ? "page" : undefined}
+          onClick={() => navigateVendorSection("messages")}>
           Messages &amp; Notifications{unreadAdminMessageCount > 0 && <span className="vendor-message-nav-badge">{unreadAdminMessageCount}</span>}
         </button>}
       </nav>
-      {isVendorSubtab && <nav className="vendor-section-tabs vendor-subsection-tabs" aria-label="Vendor and payment views">
-        {[["overview", "Vendors"], ["today", "Today"], ["payments", "Payments"], ["ledger", "Ledger"]].map(([id, label]) => (
-          <button key={id} type="button" className={`${button} vendor-section-tab ${sectionTab === id ? "primary" : ""}`}
+
+      <nav className="vendor-mobile-bottom-nav" aria-label={`Quick vendor views · last selected ${vendorSubtab}`}>
+        {[["overview", "Overview"], ["payments", "Pay"], ["ledger", "Ledger"], ["requirements", "Stock"], ["settings", "Settings"]].map(([id, label]) => (
+          <button key={id} type="button" className={sectionTab === id ? "is-active" : ""}
             aria-current={sectionTab === id ? "page" : undefined}
-            onClick={() => {
-              setVendorSubtab(id);
-              setSectionTab(id);
-            }}>{label}</button>
+            onClick={() => navigateVendorSection(id)}>{label}</button>
         ))}
-      </nav>}
+      </nav>
+
+      {sectionTab === "overview" && <section className="vendor-summary-strip" aria-label="Vendor operations summary">
+        <article className="vendor-summary-card vendor-summary-card-primary">
+          <span>Total Vendor Due</span>
+          <strong>{loading ? "—" : money(totalLiveDue)}</strong>
+        </article>
+        <article className="vendor-summary-card">
+          <span>Paid Today</span>
+          <strong>{loading ? "—" : money(paidTodayMetric)}</strong>
+        </article>
+        <article className="vendor-summary-card">
+          <span>Pending Requests</span>
+          <strong>{loading ? "—" : pendingPaymentRequestCount}</strong>
+        </article>
+      </section>}
+
+      {sectionTab === "overview" && <section className="vendor-overview-dashboard" aria-label="Daily vendor overview">
+        <section className="vendor-card vendor-analytics-card">
+          <div className="vendor-overview-card-heading">
+            <div>
+              <span className="vendor-eyebrow">PAYOUTS &amp; SUPPLIES</span>
+              <h2 className="vendor-section-heading">Vendor activity</h2>
+            </div>
+            <div className="vendor-analytics-ranges" role="group" aria-label="Analytics period">
+              {[["today", "Today"], ["7d", "7D"], ["30d", "30D"]].map(([value, label]) => (
+                <button key={value} type="button" className={analyticsRange === value ? "is-active" : ""}
+                  aria-pressed={analyticsRange === value} onClick={() => setAnalyticsRange(value)}>{label}</button>
+              ))}
+            </div>
+          </div>
+          <div className="vendor-analytics-legend">
+            <span><i className="is-payment" />Vendor payouts</span>
+            <span><i className="is-supply" />Billed supplies</span>
+          </div>
+          <div className="vendor-analytics-chart" role="img" aria-label={`${analyticsRange} vendor payouts and billed supplies`}>
+            {analyticsTrend.map((day) => (
+              <div className="vendor-analytics-day" key={day.key} title={`${day.key} · Payouts ${money(day.payments)} · Supplies ${money(day.supplies)}`}>
+                <div className="vendor-analytics-bars">
+                  <span className="is-payment" style={{ height: `${Math.max(3, (day.payments / analyticsMaxValue) * 100)}%` }} />
+                  <span className="is-supply" style={{ height: `${Math.max(3, (day.supplies / analyticsMaxValue) * 100)}%` }} />
+                </div>
+                <small>{day.label}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section className="vendor-card vendor-approval-preview">
+          <div className="vendor-overview-card-heading">
+            <div>
+              <span className="vendor-eyebrow">NEEDS ATTENTION</span>
+              <h2 className="vendor-section-heading">Pending stock approvals</h2>
+            </div>
+            <strong className="vendor-approval-count">{pendingStockApprovalCount}</strong>
+          </div>
+          {pendingApprovalPreview.map((entry) => (
+            <button type="button" className="vendor-approval-preview-row" key={entry.id}
+              onClick={() => navigateVendorSection("requirements")}>
+              <span><strong>{selectedVendor(entry.vendorId)}</strong><small>{(entry.items || []).map((item) => item.name).join(", ") || "Stock request"}</small></span>
+              <span>{entry.date || stampDate(entry.createdAt)} <b>›</b></span>
+            </button>
+          ))}
+          {!pendingApprovalPreview.length && <p className="vendor-approval-empty">No stock approvals are waiting.</p>}
+          {pendingStockApprovalCount > pendingApprovalPreview.length && (
+            <button type="button" className="vendor-approval-view-all" onClick={() => navigateVendorSection("requirements")}>
+              View all {pendingStockApprovalCount} requests
+            </button>
+          )}
+        </section>
+      </section>}
 
       {sectionTab === "messages" && canManageVendorAccess && <section className="vendor-card vendor-message-admin" aria-label="Vendor messages and notifications">
         <h2 style={{ fontSize: 17, marginBottom: 6 }}>Vendor Messages / Notifications</h2>
@@ -1473,46 +1655,15 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         </form>
       </section>}
 
-      {sectionTab === "overview" && <>
+      {sectionTab === "ledger" && <>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 17 }}>Accounts by category</h2>
+        <h2 className="vendor-section-heading">Vendor directory</h2>
         <button type="button" className={`${button} primary`} onClick={() => {
           setEditingVendor("");
           setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
           setAccountOpen(true);
         }}>+ Add vendor account</button>
       </div>
-      <section className="vendor-card" aria-label="Manage vendor categories" style={{ marginBottom: 14 }}>
-        <h3 style={{ margin: "0 0 10px", fontSize: 14 }}>Manage custom categories</h3>
-        <form onSubmit={addVendorCategory} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-          <input className={field} aria-label="New vendor category" maxLength={80} value={categoryDraft}
-            onChange={(event) => setCategoryDraft(event.target.value)} placeholder="New category name" />
-          <button type="submit" className={`${button} primary`} disabled={Boolean(categoryBusy)}>
-            {categoryBusy === "__adding__" ? "Adding…" : "Add category"}
-          </button>
-        </form>
-        <div className="vendor-category-list">
-          {categories.filter((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category)).map((category) => {
-            const assignedCount = vendorRows.filter((vendor) => vendor.category === category).length;
-            return (
-              <div key={category} className="vendor-category-row">
-                <span className="vendor-category-label">
-                  <strong title={formatVendorName(category)}>{formatVendorName(category)}</strong>
-                  <small>· {assignedCount} vendor{assignedCount === 1 ? "" : "s"}</small>
-                </span>
-                <button type="button" className={`${button} danger`} aria-label={`Delete ${category} category`}
-                  title={assignedCount ? "Reassign its vendors before deleting" : "Delete unused category"}
-                  disabled={Boolean(categoryBusy) || assignedCount > 0}
-                  onClick={() => deleteVendorCategory(category)}>
-                  {categoryBusy === category ? "Deleting…" : "Delete"}
-                </button>
-              </div>
-            );
-          })}
-          {!categories.some((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category))
-            && <span style={{ color: "#9ba8ba", fontSize: 12 }}>No custom categories yet.</span>}
-        </div>
-      </section>
       <div aria-label="Filter vendor accounts by category" style={{ display: "flex", gap: 8, overflowX: "auto", marginBottom: 14, paddingBottom: 4 }}>
         {[{
           category: "all",
@@ -1525,7 +1676,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           const label = summary.category === "all" ? "All" : summary.category;
           return (
             <button key={summary.category} type="button" className={button} aria-pressed={selected} onClick={() => setCategoryFilter(summary.category)}
-              style={{ display: "grid", gap: 3, minWidth: "max-content", borderColor: selected ? "#f26522" : undefined, color: selected ? "#fff" : undefined, background: selected ? "#f26522" : undefined }}>
+              style={{ display: "grid", gap: 3, minWidth: "max-content", borderColor: selected ? "#F97316" : undefined, color: selected ? "#fff" : undefined, background: selected ? "#F97316" : undefined }}>
               <span>{label} · {summary.count}</span>
               <small style={{ fontSize: 10, opacity: 0.8 }}>Due {money(summary.due)}</small>
               {summary.expectedDue > 0 && <small style={{ fontSize: 10, opacity: 0.8 }}>Expected due {money(summary.expectedDue)}</small>}
@@ -1548,9 +1699,14 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           >
             <div className="vendor-account-heading">
               <div className="vendor-account-identity">
-                <strong>{formatVendorName(vendor.name)}</strong>
-                <span>{vendor.category}</span>
-                <small>{vendor.phone ? `+91 ${vendor.phone}` : "No login phone"}</small>
+                <span className="vendor-account-avatar" aria-hidden="true">
+                  {formatVendorName(vendor.name).split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+                </span>
+                <div className="vendor-account-copy">
+                  <strong>{formatVendorName(vendor.name)}</strong>
+                  <small>{vendor.phone ? `+91 ${vendor.phone}` : "No login phone"}</small>
+                </div>
+                <span className="vendor-account-category">{vendor.category}</span>
               </div>
               <div className="vendor-account-badges">
                 <button type="button" className="vendor-account-badge" onClick={(event) => {
@@ -1567,12 +1723,13 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                 </button>
               </div>
             </div>
+            <div className="vendor-account-last-transaction">Last transaction · {vendorLastTransactionDate(vendor.id)}</div>
             <div className="vendor-account-metrics">
               <button type="button" onClick={(event) => {
                 event.stopPropagation();
                 openVendorDrawer(vendor.id, "Ledger");
               }}>
-                <span>Current Due</span><strong>{money(displayedDue(vendor.due))}</strong>
+                <span>Current Due · {vendor.due > 0 ? "Due" : vendor.due < 0 ? "Advance" : "Settled"}</span><strong>{money(displayedDue(vendor.due))}</strong>
                 {advanceDue(vendor.due) > 0 && <small style={{ display: "block", color: "#ffd09b", fontSize: 9, marginTop: 2 }}>Advance {money(advanceDue(vendor.due))}</small>}
                 {vendor.expectedDue > 0 && <small style={{ display: "block", color: "#ffd09b", fontSize: 9, marginTop: 2 }}>Expected due {money(vendor.expectedDue)}</small>}
               </button>
@@ -1589,7 +1746,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       </section>
       </>}
 
-      {sectionTab === "today" && <section className="vendor-card vendor-today-section">
+      {(sectionTab === "today" || sectionTab === "overview") && <section className="vendor-card vendor-today-section">
         <div className="vendor-today-heading">
           <h2>Today</h2>
           <label className="vendor-today-date">Date
@@ -1616,6 +1773,43 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           ))}
           {!todayVendorRows.length && <div className="vendor-today-empty">No stock requirements for this date.</div>}
         </div>
+      </section>}
+
+      {sectionTab === "requirements" && <section className="vendor-card vendor-custom-categories">
+          <div className="vendor-overview-card-heading">
+            <div>
+              <span className="vendor-eyebrow">ORGANIZE SUPPLIERS</span>
+              <h2 className="vendor-section-heading">Custom categories</h2>
+            </div>
+          </div>
+          <form onSubmit={addVendorCategory} className="vendor-category-form">
+            <input className={field} aria-label="New vendor category" maxLength={80} value={categoryDraft}
+              onChange={(event) => setCategoryDraft(event.target.value)} placeholder="New category name" />
+            <button type="submit" className={`${button} primary`} disabled={Boolean(categoryBusy)}>
+              {categoryBusy === "__adding__" ? "Adding…" : "+ Add Category"}
+            </button>
+          </form>
+          <div className="vendor-category-list">
+            {categories.filter((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category)).map((category) => {
+              const assignedCount = vendorRows.filter((vendor) => vendor.category === category).length;
+              return (
+                <div key={category} className="vendor-category-row">
+                  <span className="vendor-category-label">
+                    <strong title={formatVendorName(category)}>{formatVendorName(category)}</strong>
+                    <small>· {assignedCount} vendor{assignedCount === 1 ? "" : "s"}</small>
+                  </span>
+                  <button type="button" className={`${button} danger`} aria-label={`Delete ${category} category`}
+                    title={assignedCount ? "Reassign its vendors before deleting" : "Delete unused category"}
+                    disabled={Boolean(categoryBusy) || assignedCount > 0}
+                    onClick={() => deleteVendorCategory(category)}>
+                    {categoryBusy === category ? "Deleting…" : "Delete"}
+                  </button>
+                </div>
+              );
+            })}
+            {!categories.some((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category))
+              && <span className="vendor-category-empty">No custom categories yet.</span>}
+          </div>
       </section>}
 
       <div className="vendor-grid" style={{ alignItems: "start" }}>
@@ -1734,20 +1928,35 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       </div>
 
       {sectionTab === "payments" && <section className="vendor-card vendor-payment-card" style={{ marginTop: 14 }}>
-        <h2 style={{ fontSize: 16, marginBottom: 12 }}>Record vendor payment</h2>
+        <div className="vendor-overview-card-heading">
+          <div>
+            <span className="vendor-eyebrow">PAYMENT ENTRY</span>
+            <h2 className="vendor-section-heading">Record vendor payment</h2>
+          </div>
+        </div>
         <form onSubmit={recordPayment} className="vendor-grid vendor-payment-form">
           <label className="vendor-labeled-field">Vendor
             <select className={field} value={paymentForm.vendorId} onChange={(event) => setPaymentForm({ ...paymentForm, vendorId: event.target.value })} required disabled={loading}>
               <option value="">{loading ? "Loading live vendor balances…" : "Choose vendor"}</option>
               {activeVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}
             </select>
+            {paymentForm.vendorId && <span className="vendor-payment-category">
+              {vendorRows.find((vendor) => vendor.id === paymentForm.vendorId)?.category || ""}
+            </span>}
           </label>
           <label className="vendor-labeled-field">Amount
-            <input className={field} type="number" min="0.01" step="0.01" value={paymentForm.amount} onChange={(event) => setPaymentForm({ ...paymentForm, amount: event.target.value })} placeholder="Amount (₹)" required />
+            <input className={`${field} vendor-payment-amount-input`} type="number" min="0.01" step="0.01" value={paymentForm.amount} onChange={(event) => setPaymentForm({ ...paymentForm, amount: event.target.value })} placeholder="₹ 0.00" required />
           </label>
-          <label className="vendor-labeled-field">Payment mode
-            <select className={field} value={paymentForm.mode} onChange={(event) => setPaymentForm({ ...paymentForm, mode: event.target.value })}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select>
-          </label>
+          <div className="vendor-labeled-field">
+            <span>Payment mode</span>
+            <div className="vendor-payment-mode-chips" role="group" aria-label="Payment mode">
+              {[["upi", "UPI"], ["cash", "Cash"], ["bank", "Bank"]].map(([value, label]) => (
+                <button key={value} type="button" className={paymentForm.mode === value ? "is-active" : ""}
+                  aria-pressed={paymentForm.mode === value}
+                  onClick={() => setPaymentForm({ ...paymentForm, mode: value })}>{label}</button>
+              ))}
+            </div>
+          </div>
           <label className="vendor-labeled-field">Payment date
             <input className={field} type="date" value={paymentForm.date} max={todayKey()} onChange={(event) => setPaymentForm({ ...paymentForm, date: event.target.value })} required />
           </label>
@@ -1757,7 +1966,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           <label className="vendor-labeled-field">Reference / UTR
             <input className={field} maxLength={200} value={paymentForm.reference} onChange={(event) => setPaymentForm({ ...paymentForm, reference: event.target.value })} placeholder="Reference / UTR" />
           </label>
-          <button type="submit" className={`${button} primary`} disabled={saving}>{saving ? "Saving…" : "Record payment"}</button>
+          <button type="submit" className={`${button} primary`} disabled={saving}>{saving ? "Saving…" : "Save Payment"}</button>
         </form>
       </section>}
 
@@ -1776,7 +1985,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         {sectionTab === "requirements" && <>
         <div aria-label="Filter requirements by category" style={{ display: "flex", gap: 7, overflowX: "auto", padding: "0 0 10px" }}>
           {["all", ...categories].map((category) => <button key={category} type="button" className={button} aria-pressed={requirementCategoryFilter === category}
-            style={{ minWidth: "max-content", borderColor: requirementCategoryFilter === category ? "#f26522" : undefined, color: requirementCategoryFilter === category ? "#fff" : undefined, background: requirementCategoryFilter === category ? "#f26522" : undefined }}
+            style={{ minWidth: "max-content", borderColor: requirementCategoryFilter === category ? "#F97316" : undefined, color: requirementCategoryFilter === category ? "#fff" : undefined, background: requirementCategoryFilter === category ? "#F97316" : undefined }}
             onClick={() => setRequirementCategoryFilter(category)}>{category === "all" ? "All categories" : category}</button>)}
         </div>
         <h3 style={{ fontSize: 13, color: "#c4ccda", margin: "14px 0 8px" }}>Stock requirements</h3>
@@ -1847,9 +2056,17 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         {sectionTab === "payments" && <>
         <h3 style={{ fontSize: 13, color: "#c4ccda", margin: "18px 0 8px" }}>Incoming small / advance payment requests</h3>
         {allPaymentRequests.map((entry) => (
-          <article key={entry.id} style={{ padding: "12px 0", borderTop: "1px solid #293448", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <div><strong>{selectedVendor(entry.vendorId)}</strong><div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>{entry.date || stampDate(entry.createdAt)} · requested {money(entry.amount)}{entry.note ? ` · ${entry.note}` : ""}</div>{entry.approvedAmount != null && <div style={{ color: "#9ba8ba", fontSize: 11, marginTop: 4 }}>Approved {money(entry.approvedAmount)} via {entry.approvedMode || entry.mode || "cash"}{entry.reference ? ` · Ref / UTR ${entry.reference}` : ""}{entry.confirmationRequired === true ? ` · ${entry.status === "Approved" ? "awaiting vendor confirmation" : entry.status}` : ""}</div>}{entry.rejectionReason && <div style={{ color: "#ffb4a9", fontSize: 11, marginTop: 4 }}>Reason: {entry.rejectionReason}</div>}</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+          <article key={entry.id} className="vendor-payment-request-card">
+            <div className="vendor-payment-request-details">
+              <div className="vendor-payment-request-heading">
+                <strong>{selectedVendor(entry.vendorId)}</strong>
+                <span className="vendor-request-category">{vendorRows.find((vendor) => vendor.id === entry.vendorId)?.category || "Vendor"}</span>
+              </div>
+              <div className="vendor-payment-request-meta">{entry.date || stampDate(entry.createdAt)} · requested {money(entry.amount)}{entry.note ? ` · ${entry.note}` : ""}</div>
+              {entry.approvedAmount != null && <div className="vendor-payment-request-meta">Approved {money(entry.approvedAmount)} via {entry.approvedMode || entry.mode || "cash"}{entry.reference ? ` · Ref / UTR ${entry.reference}` : ""}{entry.confirmationRequired === true ? ` · ${entry.status === "Approved" ? "awaiting vendor confirmation" : entry.status}` : ""}</div>}
+              {entry.rejectionReason && <div className="vendor-payment-request-reason">Reason: {entry.rejectionReason}</div>}
+            </div>
+            <div className="vendor-payment-request-actions">
               {["Pending", "Requested"].includes(entry.status) ? <>
                 <input className={field} aria-label="Approved payment amount" type="number" min="0.01" max={entry.amount} step="0.01" style={{ width: 120 }} value={requestAmounts[entry.id] ?? entry.amount} onChange={(event) => setRequestAmounts({ ...requestAmounts, [entry.id]: event.target.value })} />
                 <select
@@ -1876,7 +2093,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                     [entry.id]: { ...current[entry.id], reference: event.target.value },
                   }))}
                 />
-                <button type="button" className={`${button} primary`} onClick={() => decidePaymentRequest(entry, true)}>Approve</button>
+                <button type="button" className={`${button} primary`} onClick={() => decidePaymentRequest(entry, true)}>Approve &amp; Pay</button>
                 <button type="button" className={`${button} danger`} onClick={() => decidePaymentRequest(entry, false)}>Reject</button>
               </> : <><strong>{money(entry.approvedAmount ?? entry.amount)}</strong><Status value={entry.status} /></>}
             </div>
@@ -1966,7 +2183,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         ) : <div style={{ color: "#8592a7", padding: "14px 0", fontSize: 12 }}>Choose a vendor to view monthly balances.</div>)}
       </section>}
 
-      {sectionTab === "payments" && <section className="vendor-card" style={{ marginTop: 14 }}>
+      {sectionTab === "ledger" && <section className="vendor-card vendor-history-section" style={{ marginTop: 14 }}>
         <h2 style={{ fontSize: 16, marginBottom: 8 }}>Payment history</h2>
         <div className="vendor-payment-history-mobile">
           {filteredPayments.map((payment) => (
@@ -2037,7 +2254,11 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                   <button type="button" onClick={() => { setVendorId(drawerVendor.id); setSectionTab("payments"); setDrawerVendorId(""); }}><span>Payments</span><strong>{money(drawerVendor.paid)}</strong></button>
                 </div>
                 <div className="vendor-drawer-list">
-                  <h3>Ledger</h3>
+                  <div className="vendor-drawer-list-heading">
+                    <h3>Ledger</h3>
+                    <button type="button" className={`${button} vendor-whatsapp-statement`}
+                      onClick={() => shareVendorStatement(drawerVendor, drawerLedger)}>WhatsApp Statement</button>
+                  </div>
                   {drawerLedger.filter((entry) => (!dateFrom || entry.date >= dateFrom) && (!dateTo || entry.date <= dateTo)).map((entry) => (
                     <div className="vendor-drawer-list-row" key={`${entry.kind}-${entry.id}`}>
                       <div><strong>{entry.description}</strong><small>{entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}{entry.note ? ` · ${entry.note}` : ""}</small></div>
