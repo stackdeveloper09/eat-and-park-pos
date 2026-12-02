@@ -31,7 +31,7 @@ const VENDOR_COPY = {
     drawerTitle: "Vendor Portal", accountNavigation: "Account navigation", filterStatus: "Filter active section by status",
     filterMessages: "Filter messages", phonePlaceholder: "+91, 0, or 10-digit number", smsCodePlaceholder: "6-digit code",
     loading: "Loading…",
-    overviewPayment: "Overview & Payment Request", stockRequests: "Stock Requests",
+    overviewPayment: "Overview", stockRequests: "Stock Requests",
     paymentMode: "Payment mode", dueCalculation: "Due calculation",
     overviewShort: "Overview", paymentsShort: "Payments", passbookShort: "Passbook",
     pendingDue: "Pending due", paidThisMonth: "Paid this month", activeStockRequests: "Active stock",
@@ -43,7 +43,7 @@ const VENDOR_COPY = {
     downloadShareReceipt: "Download / share receipt", whatsappReceipt: "WhatsApp",
     closeDialog: "Close details", noTrendData: "No payment or supply activity yet.",
     attachBillViaMessages: "Add bill photo in Messages", voiceNoteViaMessages: "Record voice note in Messages",
-    paymentRequests: "Payment Requests", passbook: "Passbook · running balance",
+    paymentRequests: "Payments · requests & history", passbook: "Passbook · running balance",
     supplierAccount: "Supplier account", registeredPhone: "Registered phone",
     currentDue: "Current Due", approvedStock: "Expected due", receivedStock: "Received stock", totalPaid: "Total Paid",
     approvedOrder: "approved stock order", approvedOrders: "approved stock orders",
@@ -87,9 +87,9 @@ const VENDOR_COPY = {
     smsCode: "SMS verification code", verifySignIn: "Verify and sign in", verifying: "Verifying…",
     changePhone: "Change phone number", returnCustomer: "Return to customer ordering",
     useAnotherPhone: "Use another phone", phoneUnlinked: "This phone is not linked to an active vendor account. Contact the restaurant administrator.",
-    checkingAccount: "Checking vendor account…", openingHelp: "View account overview, current due, and request a payment.",
+    checkingAccount: "Checking vendor account…", openingHelp: "View your account overview and current due.",
     stockHelp: "Review stock requests and submit delivered quantities and rates.",
-    paymentHelp: "View payment requests and their approval status.", passbookHelp: "Review your date-wise ledger and running balance.",
+    paymentHelp: "Request a payment and review its status and history.", passbookHelp: "Review your date-wise ledger and running balance.",
     languageSwitchFailed: "Could not save your language preference.",
   },
   hi: {
@@ -98,7 +98,7 @@ const VENDOR_COPY = {
     drawerTitle: "विक्रेता पोर्टल", accountNavigation: "खाता मेनू", filterStatus: "स्थिति के अनुसार फ़िल्टर करें",
     filterMessages: "संदेश फ़िल्टर करें", phonePlaceholder: "+91, 0 या 10 अंकों का नंबर", smsCodePlaceholder: "6 अंकों का कोड",
     loading: "लोड हो रहा है…",
-    overviewPayment: "खाता और भुगतान अनुरोध", stockRequests: "स्टॉक अनुरोध",
+    overviewPayment: "खाता", stockRequests: "स्टॉक अनुरोध",
     paymentMode: "भुगतान का तरीका", dueCalculation: "बाकी रकम की गणना",
     overviewShort: "खाता", paymentsShort: "भुगतान", passbookShort: "पासबुक",
     pendingDue: "बाकी राशि", paidThisMonth: "इस महीने दिया", activeStockRequests: "चालू स्टॉक",
@@ -110,7 +110,7 @@ const VENDOR_COPY = {
     downloadShareReceipt: "रसीद डाउनलोड / साझा करें", whatsappReceipt: "WhatsApp",
     closeDialog: "विवरण बंद करें", noTrendData: "अभी भुगतान या सामान की गतिविधि नहीं है।",
     attachBillViaMessages: "संदेश में बिल की फोटो जोड़ें", voiceNoteViaMessages: "संदेश में आवाज़ रिकॉर्ड करें",
-    paymentRequests: "भुगतान अनुरोध", passbook: "पासबुक · बाकी रकम",
+    paymentRequests: "भुगतान · अनुरोध और इतिहास", passbook: "पासबुक · बाकी रकम",
     supplierAccount: "विक्रेता खाता", registeredPhone: "पंजीकृत फोन",
     currentDue: "अभी बाकी", approvedStock: "अनुमानित बाकी", receivedStock: "मिला हुआ सामान", totalPaid: "कुल भुगतान",
     approvedOrder: "स्वीकृत स्टॉक ऑर्डर", approvedOrders: "स्वीकृत स्टॉक ऑर्डर",
@@ -154,9 +154,9 @@ const VENDOR_COPY = {
     smsCode: "SMS पुष्टि कोड", verifySignIn: "पुष्टि करके लॉग इन करें", verifying: "पुष्टि हो रही है…",
     changePhone: "फोन नंबर बदलें", returnCustomer: "ग्राहक ऑर्डर पर लौटें",
     useAnotherPhone: "दूसरा फोन इस्तेमाल करें", phoneUnlinked: "यह फोन सक्रिय विक्रेता खाते से जुड़ा नहीं है। रेस्टोरेंट से संपर्क करें।",
-    checkingAccount: "विक्रेता खाता जाँच रहे हैं…", openingHelp: "खाते की जानकारी, बाकी रकम और भुगतान अनुरोध देखें।",
+    checkingAccount: "विक्रेता खाता जाँच रहे हैं…", openingHelp: "खाते की जानकारी और बाकी रकम देखें।",
     stockHelp: "स्टॉक अनुरोध देखें और दी गई मात्रा व कीमत भेजें।",
-    paymentHelp: "भुगतान अनुरोध और उनकी मंजूरी की स्थिति देखें.", passbookHelp: "तारीख के अनुसार लेन-देन और बाकी रकम देखें।",
+    paymentHelp: "भुगतान अनुरोध करें और उनकी स्थिति व इतिहास देखें।", passbookHelp: "तारीख के अनुसार लेन-देन और बाकी रकम देखें।",
     languageSwitchFailed: "भाषा की पसंद सेव नहीं हो सकी।",
   },
 };
@@ -1159,6 +1159,20 @@ export default function VendorPortal() {
     event.preventDefault();
     return sendVendorMessage();
   };
+  const portalFilters = (
+    <div className="vendor-portal-filters">
+      <div className="vendor-portal-status-filters" aria-label={t("filterStatus")}>
+        {[["all", t("all")], ["pending", t("pending")], ["approved", t("approved")], ["received", t("received")], ["partial", t("partial")], ["confirmed", t("confirmed")], ["disputed", t("disputed")], ["rejected", t("rejected")]].map(([value, label]) => (
+          <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={statusFilter === value}
+            onClick={() => setStatusFilter(value)}>{label}</button>
+        ))}
+      </div>
+      <div className="vendor-portal-date-filters">
+        <label>{t("fromDate")}<input className="vendor-portal-field" aria-label={t("fromDate")} type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
+        <label>{t("toDate")}<input className="vendor-portal-field" aria-label={t("toDate")} type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
+      </div>
+    </div>
+  );
 
   return (
     <main className="attendance-app vendor-portal-shell">
@@ -1300,63 +1314,9 @@ export default function VendorPortal() {
                 </details>
               </section>
 
-              <form id="vendor-payment-request" className="vendor-portal-section vendor-portal-form" onSubmit={submitPaymentRequest}>
-                <h2 className="vendor-portal-section-title">{t("requestAdvance")}</h2>
-                <div className="vendor-portal-amount-presets" aria-label={t("amount")}>
-                  {[500, 1000, 5000].map((amount) => (
-                    <button key={amount} type="button"
-                      onClick={() => setPaymentRequestForm((current) => ({ ...current, amount: String(amount) }))}>
-                      +₹{amount.toLocaleString("en-IN")}
-                    </button>
-                  ))}
-                </div>
-                <label className="vendor-portal-form-field">
-                  <span>{t("amount")}</span>
-                  <input className="vendor-portal-field" aria-label={t("amount")} type="number" min="0.01" step="0.01" value={paymentRequestForm.amount}
-                    onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, amount: event.target.value })} placeholder={t("amount")} required />
-                </label>
-                <label className="vendor-portal-form-field">
-                  <span>{t("paymentMode")}</span>
-                  <select className="vendor-portal-field" aria-label={t("paymentMode")} value={paymentRequestForm.mode}
-                    onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, mode: event.target.value })}>
-                    <option value="cash">{t("cash")}</option><option value="upi">{t("upi")}</option><option value="bank">{t("bank")}</option>
-                  </select>
-                </label>
-                <label className="vendor-portal-form-field">
-                  <span>{t("optionalNote")}</span>
-                  <input className="vendor-portal-field" aria-label={t("optionalNote")} value={paymentRequestForm.note}
-                    onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, note: event.target.value })}
-                    placeholder={t("optionalNote")} maxLength={500} />
-                </label>
-                <div className="vendor-portal-attachment-links">
-                  <button type="button" onClick={() => selectPortalSection("messages")}>▧ {t("attachBillViaMessages")}</button>
-                  <button type="button" onClick={() => selectPortalSection("messages")}>◉ {t("voiceNoteViaMessages")}</button>
-                </div>
-                <button type="submit" className="attendance-primary-button" disabled={requestSending || ledgerLoading}>
-                  <span>{requestSending ? t("sending") : t("sendPaymentRequest")}</span><span>→</span>
-                </button>
-                {paymentRequestNotice && <div role="status" className="vendor-portal-notice">
-                  {localize(paymentRequestNotice)}
-                  <div className="vendor-portal-payment-share">
-                    {paymentRequestShareUrl && <a href={paymentRequestShareUrl} target="_blank" rel="noreferrer" className="attendance-primary-button">{t("sendWhatsApp")}</a>}
-                    <button type="button" className="vendor-portal-text-button" onClick={() => { setPaymentRequestNotice(""); setPaymentRequestShareUrl(""); }}>{t("dismiss")}</button>
-                  </div>
-                </div>}
-              </form>
               </>}
 
-              {["stock", "payments", "ledger"].includes(activeSection) && <div className="vendor-portal-filters">
-                <div className="vendor-portal-status-filters" aria-label={t("filterStatus")}>
-                  {[["all", t("all")], ["pending", t("pending")], ["approved", t("approved")], ["received", t("received")], ["partial", t("partial")], ["confirmed", t("confirmed")], ["disputed", t("disputed")], ["rejected", t("rejected")]].map(([value, label]) => (
-                    <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={statusFilter === value}
-                      onClick={() => setStatusFilter(value)}>{label}</button>
-                  ))}
-                </div>
-                <div className="vendor-portal-date-filters">
-                  <label>{t("fromDate")}<input className="vendor-portal-field" aria-label={t("fromDate")} type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
-                  <label>{t("toDate")}<input className="vendor-portal-field" aria-label={t("toDate")} type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
-                </div>
-              </div>}
+              {["stock", "ledger"].includes(activeSection) && portalFilters}
 
               {activeSection === "stock" && <section id="vendor-stock-requests" className="vendor-portal-section" aria-label={t("stockRequests")}>
                 <h2 className="vendor-portal-section-title">{t("stockRequests")}</h2>
@@ -1437,8 +1397,53 @@ export default function VendorPortal() {
                 </div>
               </section>}
 
-              {activeSection === "payments" && <section className="vendor-portal-section" aria-label={t("paymentRequests")}>
+              {activeSection === "payments" && <>
+                <form id="vendor-payment-request" className="vendor-portal-section vendor-portal-form" onSubmit={submitPaymentRequest}>
+                  <h2 className="vendor-portal-section-title">{t("requestAdvance")}</h2>
+                  <div className="vendor-portal-amount-presets" aria-label={t("amount")}>
+                    {[500, 1000, 5000].map((amount) => (
+                      <button key={amount} type="button"
+                        onClick={() => setPaymentRequestForm((current) => ({ ...current, amount: String(amount) }))}>
+                        +₹{amount.toLocaleString("en-IN")}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="vendor-portal-form-field">
+                    <span>{t("amount")}</span>
+                    <input className="vendor-portal-field" aria-label={t("amount")} type="number" min="0.01" step="0.01" value={paymentRequestForm.amount}
+                      onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, amount: event.target.value })} placeholder={t("amount")} required />
+                  </label>
+                  <label className="vendor-portal-form-field">
+                    <span>{t("paymentMode")}</span>
+                    <select className="vendor-portal-field" aria-label={t("paymentMode")} value={paymentRequestForm.mode}
+                      onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, mode: event.target.value })}>
+                      <option value="cash">{t("cash")}</option><option value="upi">{t("upi")}</option><option value="bank">{t("bank")}</option>
+                    </select>
+                  </label>
+                  <label className="vendor-portal-form-field">
+                    <span>{t("optionalNote")}</span>
+                    <input className="vendor-portal-field" aria-label={t("optionalNote")} value={paymentRequestForm.note}
+                      onChange={(event) => setPaymentRequestForm({ ...paymentRequestForm, note: event.target.value })}
+                      placeholder={t("optionalNote")} maxLength={500} />
+                  </label>
+                  <div className="vendor-portal-attachment-links">
+                    <button type="button" onClick={() => selectPortalSection("messages")}>▧ {t("attachBillViaMessages")}</button>
+                    <button type="button" onClick={() => selectPortalSection("messages")}>◉ {t("voiceNoteViaMessages")}</button>
+                  </div>
+                  <button type="submit" className="attendance-primary-button" disabled={requestSending || ledgerLoading}>
+                    <span>{requestSending ? t("sending") : t("sendPaymentRequest")}</span><span>→</span>
+                  </button>
+                  {paymentRequestNotice && <div role="status" className="vendor-portal-notice">
+                    {localize(paymentRequestNotice)}
+                    <div className="vendor-portal-payment-share">
+                      {paymentRequestShareUrl && <a href={paymentRequestShareUrl} target="_blank" rel="noreferrer" className="attendance-primary-button">{t("sendWhatsApp")}</a>}
+                      <button type="button" className="vendor-portal-text-button" onClick={() => { setPaymentRequestNotice(""); setPaymentRequestShareUrl(""); }}>{t("dismiss")}</button>
+                    </div>
+                  </div>}
+                </form>
+                <section className="vendor-portal-section" aria-label={t("paymentRequests")}>
                 <h2 className="vendor-portal-section-title">{t("paymentRequests")}</h2>
+                {portalFilters}
                 <div className="vendor-portal-list">
                   {filteredPaymentRequests.map((item) => (
                     <article key={item.id} className="vendor-portal-payment-row">
@@ -1482,7 +1487,8 @@ export default function VendorPortal() {
                   ))}
                   {!ledgerLoading && filteredPaymentRequests.length === 0 && <div className="vendor-portal-empty">{t("noPaymentRequests")}</div>}
                 </div>
-              </section>}
+                </section>
+              </>}
 
               {activeSection === "ledger" && <section id="vendor-passbook" className="vendor-portal-section" aria-label={t("passbook")}>
                 <h2 className="vendor-portal-section-title">{t("passbookTitle")}</h2>
