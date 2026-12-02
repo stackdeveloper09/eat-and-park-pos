@@ -58,6 +58,10 @@ function dateOf(entry) {
   return timestamp ? new Date(timestamp).toISOString().slice(0, 10) : "";
 }
 
+function requirementDateOf(requirement) {
+  return requirement.receivedDate || dateOf(requirement);
+}
+
 export function getConfirmedVendorPayments(payments = [], paymentRequests = []) {
   const requestsById = paymentRequestMap(paymentRequests);
   return payments.filter((payment) => isConfirmedPayment(payment, requestsById));
@@ -100,6 +104,38 @@ export function calculateVendorDue({
   const receivedStock = calculateVendorReceivedStockTotal(requirements);
   const paid = getConfirmedVendorPaymentTotal(payments, paymentRequests);
   return (Number(openingDue) || 0) + legacyPurchases + receivedStock - paid;
+}
+
+export function calculateVendorLedgerSummary({
+  openingDue = 0,
+  expenses = [],
+  requirements = [],
+  payments = [],
+  paymentRequests = [],
+  from = "",
+  to = "",
+} = {}) {
+  const inRange = (date) => (!from || date >= from) && (!to || date <= to);
+  const throughEnd = (date) => !to || !date || date <= to;
+  const rangeRequirements = requirements.filter((entry) => inRange(requirementDateOf(entry)));
+  const rangePayments = getConfirmedVendorPayments(payments, paymentRequests)
+    .filter((entry) => inRange(dateOf(entry)));
+  const periodExpenses = expenses.filter((entry) => throughEnd(dateOf(entry)));
+  const periodRequirements = requirements.filter((entry) => throughEnd(requirementDateOf(entry)));
+  const periodPayments = getConfirmedVendorPayments(payments, paymentRequests)
+    .filter((entry) => throughEnd(dateOf(entry)));
+
+  return {
+    received: calculateVendorReceivedStockTotal(rangeRequirements),
+    paid: rangePayments.reduce((sum, entry) => sum + amountOf(entry), 0),
+    due: calculateVendorDue({
+      openingDue,
+      expenses: periodExpenses,
+      requirements: periodRequirements,
+      payments: periodPayments,
+      paymentRequests,
+    }),
+  };
 }
 
 export function buildVendorLedger({

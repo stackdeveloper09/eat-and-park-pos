@@ -54,6 +54,81 @@ service cloud.firestore {
         && photo.mimeType == 'image/jpeg'
         && photo.name is string && photo.name.size() <= 100;
     }
+    function matchesVendorPaymentExpense(id, expense, payment) {
+      return expense.category == 'Vendor Payment'
+        && expense.sourceId is string
+        && id == 'vendor-payment-' + expense.sourceId
+        && expense.vendorId == payment.vendorId
+        && expense.vendorName == get(/databases/$(db)/documents/vendors/$(payment.vendorId)).data.name
+        && expense.amount == payment.amount
+        && expense.mode == payment.get('mode', 'cash')
+        && expense.date == payment.get('date', expense.date)
+        && expense.reference == payment.get('reference', payment.get('utr', ''))
+        && expense.utr == payment.get('reference', payment.get('utr', ''));
+    }
+    function canVendorSyncConfirmedPaymentExpense(id) {
+      let rawSourceId = request.resource.data.get('sourceId', '');
+      let sourceId = rawSourceId is string && rawSourceId.size() > 0 ? rawSourceId : '__invalid__';
+      let paymentPath = /databases/$(db)/documents/vendorPayments/$(sourceId);
+      let payment = existsAfter(paymentPath) ? getAfter(paymentPath).data : {};
+      let requestId = payment.get('paymentRequestId', '');
+      let safeRequestId = requestId is string && requestId.size() > 0 ? requestId : '__invalid__';
+      let requestPath = /databases/$(db)/documents/vendorPaymentRequests/$(safeRequestId);
+      return request.resource.data.keys().hasOnly([
+          'date', 'amount', 'category', 'vendorId', 'vendorName', 'mode', 'note',
+          'reference', 'utr', 'sourceId', 'by', 'createdAt'
+        ])
+        && rawSourceId is string
+        && id == 'vendor-payment-' + sourceId
+        && vendorOwns(request.resource.data.vendorId)
+        && existsAfter(paymentPath)
+        && requestId is string
+        && requestId.size() > 0
+        && existsAfter(requestPath)
+        && getAfter(requestPath).data.status == 'Confirmed'
+        && getAfter(requestPath).data.paymentId == sourceId
+        && getAfter(requestPath).data.vendorId == request.resource.data.vendorId
+        && matchesVendorPaymentExpense(id, request.resource.data, payment);
+    }
+    function canUpdateVendorPaymentExpense(id) {
+      let rawSourceId = resource.data.get('sourceId', '');
+      let sourceId = rawSourceId is string && rawSourceId.size() > 0 ? rawSourceId : '__invalid__';
+      let paymentPath = /databases/$(db)/documents/vendorPayments/$(sourceId);
+      return isStaff()
+        && resource.data.category == 'Vendor Payment'
+        && request.resource.data.keys().hasOnly([
+          'date', 'amount', 'category', 'vendorId', 'vendorName', 'mode', 'note',
+          'reference', 'utr', 'sourceId', 'by', 'createdAt'
+        ])
+        && rawSourceId is string
+        && id == 'vendor-payment-' + sourceId
+        && existsAfter(paymentPath)
+        && matchesVendorPaymentExpense(id, request.resource.data, getAfter(paymentPath).data);
+    }
+    function canDeleteVendorPaymentExpense(id) {
+      let rawSourceId = resource.data.get('sourceId', '');
+      let sourceId = rawSourceId is string && rawSourceId.size() > 0 ? rawSourceId : '__invalid__';
+      let paymentPath = /databases/$(db)/documents/vendorPayments/$(sourceId);
+      let payment = existsAfter(paymentPath) ? getAfter(paymentPath).data : {};
+      let requestId = payment.get('paymentRequestId', '');
+      let safeRequestId = requestId is string && requestId.size() > 0 ? requestId : '__invalid__';
+      let requestPath = /databases/$(db)/documents/vendorPaymentRequests/$(safeRequestId);
+      let deleted = !existsAfter(paymentPath);
+      let unconfirmed = existsAfter(paymentPath)
+        && ((requestId is string && requestId.size() > 0
+            && (!existsAfter(requestPath)
+              || getAfter(requestPath).data.status != 'Confirmed'))
+          || (requestId == ''
+            && payment.get('status', '') in [
+              'Disputed', 'Rejected', 'Pending', 'Awaiting Vendor Confirmation'
+            ]));
+      return isStaff()
+        && resource.data.category == 'Vendor Payment'
+        && rawSourceId is string
+        && id == 'vendor-payment-' + sourceId
+        && exists(paymentPath)
+        && (deleted || unconfirmed);
+    }
     function validVendorMessageMedia(media) {
       return media is map
         && media.keys().hasOnly(['kind', 'dataUrl', 'mimeType', 'name'])
@@ -737,10 +812,14 @@ service cloud.firestore {
 
     match /expenses/{id} {
       allow read: if isStaff() || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
-      allow create: if isStaff();
+      allow create: if isStaff() || canVendorSyncConfirmedPaymentExpense(id);
       allow update: if isAdmin()
+        || canVendorSyncConfirmedPaymentExpense(id)
+        || canUpdateVendorPaymentExpense(id)
         || (isStaff() && resource.data.mode == 'credit' && request.resource.data.mode == 'credit');
-      allow delete: if isAdmin() || (isStaff() && resource.data.mode == 'credit');
+      allow delete: if isAdmin()
+        || canDeleteVendorPaymentExpense(id)
+        || (isStaff() && resource.data.mode == 'credit');
     }
     match /vendors/{id} {
       allow read: if isStaff()

@@ -3,6 +3,7 @@ import {
   buildVendorLedger,
   calculateVendorDue,
   calculateVendorExpectedDue,
+  calculateVendorLedgerSummary,
 } from "./vendorLedger";
 
 describe("vendor ledger", () => {
@@ -143,5 +144,28 @@ describe("vendor ledger", () => {
     expect(calculateVendorExpectedDue([
       { status: "Approved", amount: 200 },
     ])).toBe(0);
+  });
+
+  test("ledger range totals received stock and confirmed payments with due at range end", () => {
+    const summary = calculateVendorLedgerSummary({
+      openingDue: 100,
+      expenses: [
+        { mode: "credit", amount: 50, date: "2026-10-31" },
+        { mode: "credit", amount: 25, date: "2026-11-10" },
+      ],
+      requirements: [
+        { status: "Received", receivedAmount: 80, receivedDate: "2026-11-12" },
+        { status: "Received", receivedAmount: 40, receivedDate: "2026-12-01" },
+      ],
+      payments: [
+        { amount: 30, date: "2026-11-15" },
+        { amount: 20, date: "2026-11-16", paymentRequestId: "pending" },
+      ],
+      paymentRequests: [{ id: "pending", confirmationRequired: true, status: "Approved" }],
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+
+    expect(summary).toEqual({ received: 80, paid: 30, due: 225 });
   });
 });

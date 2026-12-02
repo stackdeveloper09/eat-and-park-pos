@@ -13,6 +13,7 @@ import {
   calculateVendorDue,
   calculateVendorExpectedDue,
   calculateVendorReceivedStockTotal,
+  getConfirmedVendorPayments,
   getConfirmedVendorPaymentTotal,
 } from "./lib/vendorLedger";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
@@ -5597,6 +5598,10 @@ function ExpensesView({ C, isMobile, isOwner, waiterName }) {
 
 
   const remove = async (e) => {
+    if (e.category === "Vendor Payment" && e.sourceId) {
+      toast("Vendor payments must be changed from Vendor Ledger.", "warning");
+      return;
+    }
     if (!isOwner) { toast("Sirf owner kharcha delete kar sakta hai", "warning"); return; }
     if (!window.confirm(e.category + " - " + inr(e.amount) + " delete karein?")) return;
     try {
@@ -5795,11 +5800,16 @@ function ExpensesView({ C, isMobile, isOwner, waiterName }) {
         {list.map((e) => (
           <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 10, background: C.card, border: "1px solid " + C.line, borderRadius: 10, padding: "10px 12px" }}>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 800, fontSize: 13, color: C.ink }}>{e.category}{e.note ? <span style={{ color: C.gray, fontWeight: 600 }}> - {e.note}</span> : ""}</div>
-              <div style={{ fontSize: 11, color: C.gray, marginTop: 2 }}>{e.date} - {String(e.mode || "cash").toUpperCase()}{e.by ? " - " + e.by : ""}</div>
+              <div style={{ fontWeight: 800, fontSize: 13, color: C.ink }}>
+                {e.category}
+                {e.category === "Vendor Payment" && e.sourceId && <span style={{ marginLeft: 6, padding: "2px 6px", borderRadius: 8, background: C.blueLight, color: C.blue, fontSize: 9 }}>Vendor</span>}
+                {e.vendorName && <span style={{ color: C.gray, fontWeight: 600 }}> - {e.vendorName}</span>}
+                {e.note ? <span style={{ color: C.gray, fontWeight: 600 }}> - {e.note}</span> : ""}
+              </div>
+              <div style={{ fontSize: 11, color: C.gray, marginTop: 2 }}>{e.date} - {String(e.mode || "cash").toUpperCase()}{e.by ? " - " + e.by : ""}{e.utr ? " - UTR " + e.utr : ""}</div>
             </div>
             <div style={{ fontWeight: 900, color: C.red, fontFamily: "monospace", fontSize: 15, flexShrink: 0 }}>{inr(e.amount)}</div>
-            {isOwner && <button onClick={() => remove(e)} style={{ border: "none", background: "transparent", color: C.gray, fontSize: 16, cursor: "pointer", padding: 4 }}>x</button>}
+            {isOwner && !(e.category === "Vendor Payment" && e.sourceId) && <button onClick={() => remove(e)} style={{ border: "none", background: "transparent", color: C.gray, fontSize: 16, cursor: "pointer", padding: 4 }}>x</button>}
           </div>
         ))}
       </div>
@@ -6183,11 +6193,20 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
       const [fo, fe] = await Promise.all([loadOrdersRange(todayKey, todayKey), loadExpensesRange(todayKey, todayKey)]);
       s = calcStats(fo, fe, menu); freshExp = fe;
     } catch (e) { toast("Fresh data load nahi hua, Day Close roka gaya: " + e.message, "error"); return; }
-    const cashExp = freshExp.filter((e) => (e.mode || "cash") === "cash").reduce((t, e) => t + (Number(e.amount) || 0), 0);
+    const cashExp = freshExp.filter((e) => (e.mode || "cash") === "cash"
+      && !(e.category === "Vendor Payment" && e.sourceId))
+      .reduce((t, e) => t + (Number(e.amount) || 0), 0);
     let cashVendorPay = 0;
     try {
-      const pSnap = await getDocs(query(collection(db, "vendorPayments"), where("date", "==", todayKey), where("mode", "==", "cash")));
-      cashVendorPay = pSnap.docs.reduce((t, d) => t + (Number(d.data().amount) || 0), 0);
+      const [pSnap, requestSnap] = await Promise.all([
+        getDocs(query(collection(db, "vendorPayments"), where("date", "==", todayKey), where("mode", "==", "cash"))),
+        getDocs(collection(db, "vendorPaymentRequests")),
+      ]);
+      const confirmedPayments = getConfirmedVendorPayments(
+        pSnap.docs.map((payment) => ({ id: payment.id, ...payment.data() })),
+        requestSnap.docs.map((request) => ({ id: request.id, ...request.data() })),
+      );
+      cashVendorPay = confirmedPayments.reduce((total, payment) => total + (Number(payment.amount) || 0), 0);
     } catch (e) { toast("Vendor payments load nahi hue, Day Close roka gaya: " + e.message, "error"); return; }
     // Aaj drawer me jo cash AAYA (paidAt aaj) - order kisi bhi din ka ho (jaise kal ka due aaj settle hua)
     let paymentsToday = [];

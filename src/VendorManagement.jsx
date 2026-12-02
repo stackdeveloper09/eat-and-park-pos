@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, query, runTransaction, setDoc,
+  addDoc, arrayRemove, arrayUnion, collection, deleteField, doc, getDocs, onSnapshot, query, runTransaction, setDoc,
   updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "./firebase";
 import {
   buildVendorLedger,
   calculateVendorExpectedDue,
+  calculateVendorLedgerSummary,
   calculateVendorReceivedStockTotal,
   calculateVendorDue,
   getVendorRequirementStatus,
@@ -17,6 +18,7 @@ import {
 import {
   collectVendorCategories, DEFAULT_VENDOR_CATEGORIES, vendorCategory, VENDOR_ITEM_TEMPLATES,
 } from "./lib/vendorCategories";
+import { vendorPaymentExpenseData, vendorPaymentExpenseId } from "./lib/vendorPaymentExpenses";
 import { compressVendorPhoto } from "./lib/vendorMedia";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { matchVendor, parseStockList, rememberVendor } from "./lib/parseStockList";
@@ -96,6 +98,11 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [ledgerVendorId, setLedgerVendorId] = useState("");
+  const [ledgerMonth, setLedgerMonth] = useState(() => todayKey().slice(0, 7));
+  const [ledgerFrom, setLedgerFrom] = useState("");
+  const [ledgerTo, setLedgerTo] = useState("");
+  const [ledgerView, setLedgerView] = useState("daily");
+  const [expandedLedgerMonth, setExpandedLedgerMonth] = useState(() => todayKey().slice(0, 7));
   const [accountOpen, setAccountOpen] = useState(false);
   const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
   const [editingVendor, setEditingVendor] = useState("");
@@ -184,6 +191,37 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     }
   };
   useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
+  useEffect(() => {
+    const confirmedIds = new Set(getConfirmedVendorPayments(payments, paymentRequests)
+      .map((payment) => payment.id));
+    payments.forEach((payment) => {
+      if (!payment.id || !payment.vendorId) return;
+      const vendorName = vendors.find((vendor) => vendor.id === payment.vendorId)?.name || "Vendor";
+      const expenseRef = doc(db, "expenses", vendorPaymentExpenseId(payment.id));
+      const expenseData = vendorPaymentExpenseData(payment, vendorName);
+      runTransaction(db, async (transaction) => {
+        const expenseSnapshot = await transaction.get(expenseRef);
+        const currentExpense = expenseSnapshot.exists() ? expenseSnapshot.data() : null;
+        if (currentExpense && currentExpense.sourceId !== payment.id) {
+          throw new Error(`Vendor payment expense ID collision for ${payment.id}.`);
+        }
+        if (!confirmedIds.has(payment.id)) {
+          if (currentExpense) transaction.delete(expenseRef);
+          return;
+        }
+        const unchanged = currentExpense
+          && Object.entries(expenseData).every(([key, value]) => currentExpense[key] === value);
+        if (!unchanged) {
+          if (currentExpense) transaction.update(expenseRef, expenseData);
+          else transaction.set(expenseRef, expenseData);
+        }
+      }).catch((error) => {
+        console.error("Vendor payment expense sync failed:", payment.id, error);
+        showNotice(`Could not sync vendor payment expense: ${error.message}`, "error");
+      });
+    });
+  }, [payments, paymentRequests, vendors]);
+
   const saveAdminWhatsApp = async (event) => {
     event.preventDefault();
     const phone = normalizeIndianPhone(adminWhatsAppNumber);
@@ -372,13 +410,62 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     payments: payments.filter((entry) => entry.vendorId === drawerVendor.id),
     paymentRequests: paymentRequests.filter((entry) => entry.vendorId === drawerVendor.id),
   }) : [];
-  const ledgerData = ledgerVendor ? buildVendorLedger({
+  const ledgerVendorExpenses = expenses.filter((entry) => entry.vendorId === ledgerVendor?.id);
+  const ledgerVendorRequirements = requirements.filter((entry) => entry.vendorId === ledgerVendor?.id);
+  const ledgerVendorPayments = payments.filter((entry) => entry.vendorId === ledgerVendor?.id);
+  const ledgerVendorPaymentRequests = paymentRequests.filter((entry) => entry.vendorId === ledgerVendor?.id);
+  const ledgerRows = ledgerVendor ? buildVendorLedger({
     openingDue: ledgerVendor.openingDue,
-    expenses: expenses.filter((entry) => entry.vendorId === ledgerVendor.id),
-    requirements: requirements.filter((entry) => entry.vendorId === ledgerVendor.id),
-    payments: payments.filter((entry) => entry.vendorId === ledgerVendor.id),
-    paymentRequests: paymentRequests.filter((entry) => entry.vendorId === ledgerVendor.id),
-  }).filter((entry) => (!dateFrom || entry.date >= dateFrom) && (!dateTo || entry.date <= dateTo)) : [];
+    expenses: ledgerVendorExpenses,
+    requirements: ledgerVendorRequirements,
+    payments: ledgerVendorPayments,
+    paymentRequests: ledgerVendorPaymentRequests,
+  }) : [];
+  const monthStart = `${ledgerMonth}-01`;
+  const monthEnd = `${ledgerMonth}-${String(new Date(
+    Number(ledgerMonth.slice(0, 4)),
+    Number(ledgerMonth.slice(5, 7)),
+    0,
+  ).getDate()).padStart(2, "0")}`;
+  const rangeFrom = ledgerFrom || (ledgerTo ? `${ledgerTo.slice(0, 7)}-01` : monthStart);
+  const rangeTo = ledgerTo || (ledgerFrom ? todayKey() : monthEnd);
+  const periodFrom = rangeFrom <= rangeTo ? rangeFrom : rangeTo;
+  const periodTo = rangeFrom <= rangeTo ? rangeTo : rangeFrom;
+  const ledgerData = ledgerRows.filter((entry) => entry.date >= periodFrom && entry.date <= periodTo);
+  const ledgerSummary = calculateVendorLedgerSummary({
+    openingDue: ledgerVendor?.openingDue,
+    expenses: ledgerVendorExpenses,
+    requirements: ledgerVendorRequirements,
+    payments: ledgerVendorPayments,
+    paymentRequests: ledgerVendorPaymentRequests,
+    from: periodFrom,
+    to: periodTo,
+  });
+  const ledgerMonths = [...new Set([todayKey().slice(0, 7), ledgerMonth, ...ledgerRows
+    .map((entry) => entry.date.slice(0, 7)).filter((month) => /^\d{4}-\d{2}$/.test(month))])]
+    .sort((left, right) => right.localeCompare(left));
+  const monthlyLedgerRows = ledgerMonths
+    .filter((month) => !ledgerFrom && !ledgerTo
+      || `${month}-31` >= periodFrom && `${month}-01` <= periodTo)
+    .map((month) => {
+      const start = `${month}-01`;
+      const lastDay = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+      const end = `${month}-${String(lastDay).padStart(2, "0")}`;
+      const from = ledgerFrom || ledgerTo ? (start < periodFrom ? periodFrom : start) : start;
+      const to = ledgerFrom || ledgerTo ? (end > periodTo ? periodTo : end) : end;
+      return {
+        month,
+        ...calculateVendorLedgerSummary({
+          openingDue: ledgerVendor?.openingDue,
+          expenses: ledgerVendorExpenses,
+          requirements: ledgerVendorRequirements,
+          payments: ledgerVendorPayments,
+          paymentRequests: ledgerVendorPaymentRequests,
+          from,
+          to,
+        }),
+      };
+    });
   const filteredPayments = payments
     .filter((payment) => !vendorId || payment.vendorId === vendorId)
     .filter(() => statusFilter === "all" || statusFilter.toLowerCase() === "paid")
@@ -1005,10 +1092,21 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     }
     setSaving(true);
     try {
-      await addDoc(collection(db, "vendorPayments"), {
-        ...paymentForm, amount, note: paymentForm.note.trim(),
-        by: waiterName || "Staff", createdAt: Date.now(),
-      });
+      const paymentRef = doc(collection(db, "vendorPayments"));
+      const createdAt = nowMillis();
+      const payment = {
+        ...paymentForm, amount,
+        note: paymentForm.note.trim(),
+        reference: String(paymentForm.reference || "").trim(),
+        by: waiterName || "Staff", createdAt,
+      };
+      const batch = writeBatch(db);
+      batch.set(paymentRef, payment);
+      batch.set(doc(db, "expenses", vendorPaymentExpenseId(paymentRef.id)), vendorPaymentExpenseData({
+        ...payment,
+        id: paymentRef.id,
+      }, selectedVendor(payment.vendorId)));
+      await batch.commit();
       setPaymentForm({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "" });
       showNotice("Vendor payment recorded; the balance has been recalculated.");
     } catch (error) { showNotice(`Could not record payment: ${error.message}`, "error"); }
@@ -1030,22 +1128,44 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     try {
       const { id, ...changes } = paymentEditor;
       const paymentRef = doc(db, "vendorPayments", id);
-      if (paymentEditor.paymentRequestId) {
-        await runTransaction(db, async (transaction) => {
-          const requestRef = doc(db, "vendorPaymentRequests", paymentEditor.paymentRequestId);
-          const requestSnapshot = await transaction.get(requestRef);
-          transaction.update(paymentRef, { ...changes, amount, updatedAt: Date.now(), updatedBy: auth.currentUser?.uid || "" });
-          if (requestSnapshot.exists() && requestSnapshot.data().paymentId === id) {
-            transaction.update(requestRef, {
-              approvedAmount: amount,
-              approvedMode: changes.mode,
-              reference: String(changes.reference || "").trim(),
-            });
-          }
-        });
-      } else {
-        await updateDoc(paymentRef, { ...changes, amount, updatedAt: Date.now(), updatedBy: auth.currentUser?.uid || "" });
-      }
+      const requestRef = paymentEditor.paymentRequestId
+        ? doc(db, "vendorPaymentRequests", paymentEditor.paymentRequestId)
+        : null;
+      const expenseRef = doc(db, "expenses", vendorPaymentExpenseId(id));
+      const updatedPayment = {
+        ...changes,
+        amount,
+        reference: String(changes.reference || "").trim(),
+        updatedAt: nowMillis(),
+        updatedBy: auth.currentUser?.uid || "",
+      };
+      await runTransaction(db, async (transaction) => {
+        const [requestSnapshot, expenseSnapshot] = await Promise.all([
+          requestRef ? transaction.get(requestRef) : Promise.resolve(null),
+          transaction.get(expenseRef),
+        ]);
+        if (expenseSnapshot.exists() && expenseSnapshot.data().sourceId !== id) {
+          throw new Error(`Vendor payment expense ID collision for ${id}.`);
+        }
+        transaction.update(paymentRef, updatedPayment);
+        if (requestSnapshot?.exists() && requestSnapshot.data().paymentId === id) {
+          transaction.update(requestRef, {
+            approvedAmount: amount,
+            approvedMode: changes.mode,
+            reference: String(changes.reference || "").trim(),
+          });
+        }
+        if (confirmedPaymentIds.has(id)) {
+          transaction.set(expenseRef, vendorPaymentExpenseData({
+            ...updatedPayment,
+            id,
+            vendorId: paymentEditor.vendorId,
+            createdAt: paymentEditor.createdAt,
+          }, selectedVendor(paymentEditor.vendorId)));
+        } else if (expenseSnapshot.exists()) {
+          transaction.delete(expenseRef);
+        }
+      });
       setPaymentEditor(null);
       showNotice("Payment updated; the vendor balance has been recalculated.");
     } catch (error) { showNotice(`Could not update payment: ${error.message}`, "error"); }
@@ -1055,27 +1175,32 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     if (!window.confirm(`Delete this ${money(payment.amount)} payment? The vendor due and Reports balance will increase.`)) return;
     try {
       const paymentRef = doc(db, "vendorPayments", payment.id);
-      if (payment.paymentRequestId) {
-        await runTransaction(db, async (transaction) => {
-          const requestRef = doc(db, "vendorPaymentRequests", payment.paymentRequestId);
-          const requestSnapshot = await transaction.get(requestRef);
-          if (requestSnapshot.exists() && requestSnapshot.data().paymentId === payment.id) {
-            transaction.update(requestRef, {
-              status: "Requested",
-              approvedAmount: deleteField(),
-              approvedMode: deleteField(),
-              reference: deleteField(),
-              confirmationRequired: deleteField(),
-              decidedAt: deleteField(),
-              decidedBy: deleteField(),
-              paymentId: deleteField(),
-            });
-          }
-          transaction.delete(paymentRef);
-        });
-      } else {
-        await deleteDoc(paymentRef);
-      }
+      const requestRef = payment.paymentRequestId
+        ? doc(db, "vendorPaymentRequests", payment.paymentRequestId)
+        : null;
+      const expenseRef = doc(db, "expenses", vendorPaymentExpenseId(payment.id));
+      await runTransaction(db, async (transaction) => {
+        const [requestSnapshot, expenseSnapshot] = await Promise.all([
+          requestRef ? transaction.get(requestRef) : Promise.resolve(null),
+          transaction.get(expenseRef),
+        ]);
+        if (requestSnapshot?.exists() && requestSnapshot.data().paymentId === payment.id) {
+          transaction.update(requestRef, {
+            status: "Requested",
+            approvedAmount: deleteField(),
+            approvedMode: deleteField(),
+            reference: deleteField(),
+            confirmationRequired: deleteField(),
+            decidedAt: deleteField(),
+            decidedBy: deleteField(),
+            paymentId: deleteField(),
+          });
+        }
+        transaction.delete(paymentRef);
+        if (expenseSnapshot.exists() && expenseSnapshot.data().sourceId === payment.id) {
+          transaction.delete(expenseRef);
+        }
+      });
       showNotice("Payment deleted; the vendor balance has been recalculated.");
     } catch (error) { showNotice(`Could not delete payment: ${error.message}`, "error"); }
   };
@@ -1083,6 +1208,41 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const field = "vendor-field";
   const button = "vendor-button";
   const selectedVendor = (id) => vendors.find((vendor) => vendor.id === id)?.name || "Vendor";
+  const ledgerStatusMatches = (entry) => statusFilter === "all"
+    || (statusFilter === "Paid" && entry.kind === "payment" && entry.paymentStatus === "Confirmed")
+    || (["Received", "Partial", "Approved"].includes(statusFilter)
+      && entry.kind === "purchase" && entry.status === statusFilter);
+  const renderLedgerEntries = (entries) => {
+    const visibleEntries = entries.filter(ledgerStatusMatches);
+    if (!visibleEntries.length) {
+      return <div style={{ color: "#8592a7", padding: "14px 0", fontSize: 12 }}>No transactions match the filters.</div>;
+    }
+    return visibleEntries.map((entry) => (
+      <div key={`${entry.kind}-${entry.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "11px 0", borderTop: "1px solid #293448" }}>
+        <div>
+          <div style={{ fontWeight: 750, fontSize: 12 }}>
+            {entry.description} <Status value={entry.kind === "payment" ? entry.paymentStatus : getVendorRequirementStatus(entry)} />
+            {entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
+          </div>
+          <div style={{ color: "#8592a7", fontSize: 10, marginTop: 4 }}>
+            {entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}
+            {entry.note ? ` · ${entry.note}` : ""}{entry.reference ? ` · Ref ${entry.reference}` : ""}
+          </div>
+        </div>
+        <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+          <div style={{ color: entry.delta < 0 ? "#80d6ad" : "#ffd09b", fontFamily: "monospace", fontWeight: 850 }}>
+            {entry.delta < 0 ? "−" : "+"}{money(Math.abs(entry.delta))}
+          </div>
+          <div style={{ color: "#9ba8ba", fontSize: 10 }}>Balance {money(entry.balance)}</div>
+        </div>
+      </div>
+    ));
+  };
+  const ledgerMonthLabel = (month) => new Date(
+    Number(month.slice(0, 4)),
+    Number(month.slice(5, 7)) - 1,
+    1,
+  ).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
   const openVendorDrawer = (id, tab = "Ledger") => {
     setDrawerVendorId(id);
     setDrawerTab(tab);
@@ -1188,7 +1348,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       {loadError && <div role="alert" className="vendor-card" style={{ color: "#ffb4a9", marginBottom: 14 }}>Could not load vendor ledger: {loadError}</div>}
       {loading && <div role="status" style={{ color: "#9ba8ba", padding: 18 }}>Loading vendor ledger…</div>}
       <nav aria-label="Vendor management sections" style={{ display: "flex", gap: 7, overflowX: "auto", margin: "14px 0", paddingBottom: 4 }}>
-        {[["overview", "Accounts"], ["today", "Today"], ["requirements", "Stock requirements"], ["payments", "Payments"], ["ledger", "Passbook"],
+        {[["overview", "Accounts"], ["today", "Today"], ["requirements", "Stock requirements"], ["payments", "Payments"], ["ledger", "Ledger"],
           ...(canManageVendorAccess ? [["messages", "Messages & Notifications"]] : [])].map(([id, label]) => (
           <button key={id} type="button" className={`${button} ${sectionTab === id ? "primary" : ""}`} aria-current={sectionTab === id ? "page" : undefined} onClick={() => setSectionTab(id)}>
             {label}{id === "messages" && unreadAdminMessageCount > 0 && <span className="vendor-message-nav-badge">{unreadAdminMessageCount}</span>}
@@ -1657,30 +1817,72 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
 
       {sectionTab === "ledger" && <section className="vendor-card" style={{ marginTop: 14 }}>
         <div className="vendor-grid" style={{ alignItems: "center" }}>
-          <h2 style={{ fontSize: 16, margin: 0 }}>Vendor passbook</h2>
-          <select className={field} aria-label="Passbook vendor" value={ledgerVendorId} onChange={(event) => setLedgerVendorId(event.target.value)}><option value="">Choose vendor</option>{vendorRows.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}</select>
-          <input className={field} aria-label="Passbook from date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
-          <input className={field} aria-label="Passbook to date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
-          <select className={field} aria-label="Passbook status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Received">Received stock</option><option value="Partial">Partial stock</option><option value="Approved">Legacy received stock</option><option value="Paid">Confirmed payments</option></select>
+          <h2 style={{ fontSize: 16, margin: 0 }}>Vendor Ledger</h2>
+          <select className={field} aria-label="Ledger vendor" value={ledgerVendorId} onChange={(event) => setLedgerVendorId(event.target.value)}>
+            <option value="">Choose vendor</option>{vendorRows.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
+          </select>
+          <select className={field} aria-label="Ledger month" value={ledgerMonth} onChange={(event) => {
+            setLedgerMonth(event.target.value);
+            setExpandedLedgerMonth(event.target.value);
+            setLedgerFrom("");
+            setLedgerTo("");
+          }}>
+            {ledgerMonths.map((month) => <option key={month} value={month}>{ledgerMonthLabel(month)}</option>)}
+          </select>
+          <input className={field} aria-label="Ledger from date" type="date" value={ledgerFrom} onChange={(event) => setLedgerFrom(event.target.value)} />
+          <input className={field} aria-label="Ledger to date" type="date" value={ledgerTo} onChange={(event) => setLedgerTo(event.target.value)} />
+          <select className={field} aria-label="Ledger status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="all">All statuses</option><option value="Received">Received stock</option>
+            <option value="Partial">Partial stock</option><option value="Approved">Legacy received stock</option>
+            <option value="Paid">Confirmed payments</option>
+          </select>
         </div>
-        {ledgerVendor && <div style={{ color: "#9ba8ba", fontSize: 11, margin: "10px 0" }}>
-          Opening due {money(ledgerVendor.openingDue)} · Current due {money(displayedDue(ledgerVendor.due))}
-          {ledgerVendor.expectedDue > 0 && <small style={{ display: "block", color: "#ffd09b", fontSize: 10, marginTop: 2 }}>Expected due (excluded) {money(ledgerVendor.expectedDue)}</small>}
-          {advanceDue(ledgerVendor.due) > 0 && <small style={{ display: "block", color: "#ffd09b", fontSize: 9, marginTop: 2 }}>Advance {money(advanceDue(ledgerVendor.due))}</small>}
-        </div>}
-        {ledgerData.filter((entry) => statusFilter === "all"
-          || (statusFilter === "Paid" && entry.kind === "payment" && entry.paymentStatus === "Confirmed")
-          || (["Received", "Partial", "Approved"].includes(statusFilter)
-            && entry.kind === "purchase" && entry.status === statusFilter)).map((entry) => (
-          <div key={`${entry.kind}-${entry.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "11px 0", borderTop: "1px solid #293448" }}>
-            <div><div style={{ fontWeight: 750, fontSize: 12 }}>{entry.description} <Status value={entry.kind === "payment" ? entry.paymentStatus : getVendorRequirementStatus(entry)} />{entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}</div><div style={{ color: "#8592a7", fontSize: 10, marginTop: 4 }}>{entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}{entry.note ? ` · ${entry.note}` : ""}{entry.reference ? ` · Ref ${entry.reference}` : ""}</div></div>
-            <div style={{ textAlign: "right", whiteSpace: "nowrap" }}><div style={{ color: entry.delta < 0 ? "#80d6ad" : "#ffd09b", fontFamily: "monospace", fontWeight: 850 }}>{entry.delta < 0 ? "−" : "+"}{money(Math.abs(entry.delta))}</div><div style={{ color: "#9ba8ba", fontSize: 10 }}>Balance {money(entry.balance)}</div></div>
+        <div style={{ display: "flex", gap: 7, margin: "12px 0" }}>
+          {[["daily", "Date-wise"], ["monthly", "Month-wise"]].map(([value, label]) => (
+            <button key={value} type="button" className={button} aria-pressed={ledgerView === value}
+              onClick={() => setLedgerView(value)}>{label}</button>
+          ))}
+        </div>
+        <div className="vendor-account-metrics" aria-label="Ledger period summary">
+          <div><span>Total Liya</span><strong>{money(ledgerSummary.received)}</strong></div>
+          <div><span>Total Diya</span><strong>{money(ledgerSummary.paid)}</strong></div>
+          <div>
+            <span>Current Due</span><strong>{money(displayedDue(ledgerSummary.due))}</strong>
+            {advanceDue(ledgerSummary.due) > 0 && <small>Advance {money(advanceDue(ledgerSummary.due))}</small>}
           </div>
-        ))}
-        {ledgerVendor && !ledgerData.some((entry) => statusFilter === "all"
-          || (statusFilter === "Paid" && entry.kind === "payment" && entry.paymentStatus === "Confirmed")
-          || (["Received", "Partial", "Approved"].includes(statusFilter)
-            && entry.kind === "purchase" && entry.status === statusFilter)) && <div style={{ color: "#8592a7", padding: "14px 0", fontSize: 12 }}>No transactions match the filters.</div>}
+          <div><span>Period</span><strong>{ledgerFrom || ledgerTo ? `${periodFrom} – ${periodTo}` : ledgerMonthLabel(ledgerMonth)}</strong></div>
+        </div>
+        {ledgerView === "daily" && (
+          ledgerVendor
+            ? renderLedgerEntries(ledgerData)
+            : <div style={{ color: "#8592a7", padding: "14px 0", fontSize: 12 }}>Choose a vendor to view the ledger.</div>
+        )}
+        {ledgerView === "monthly" && (ledgerVendor ? (
+          <div style={{ marginTop: 10 }}>
+            {monthlyLedgerRows.map((row) => {
+              const isExpanded = expandedLedgerMonth === row.month;
+              const details = ledgerRows.filter((entry) => entry.date.startsWith(row.month)
+                && (!(ledgerFrom || ledgerTo) || (entry.date >= periodFrom && entry.date <= periodTo)));
+              return (
+                <div key={row.month} style={{ borderTop: "1px solid #293448" }}>
+                  <button type="button" aria-expanded={isExpanded}
+                    onClick={() => {
+                      setLedgerMonth(row.month);
+                      setExpandedLedgerMonth(isExpanded ? "" : row.month);
+                    }}
+                    style={{ display: "grid", width: "100%", gridTemplateColumns: "minmax(100px, 1fr) repeat(3, minmax(75px, auto))", gap: 10, alignItems: "center", padding: "11px 4px", border: 0, background: "transparent", color: "#f5f7fb", textAlign: "left", cursor: "pointer" }}>
+                    <strong>{ledgerMonthLabel(row.month)}</strong>
+                    <span>Liya {money(row.received)}</span>
+                    <span>Diya {money(row.paid)}</span>
+                    <strong>Closing due {money(row.due)}</strong>
+                  </button>
+                  {isExpanded && renderLedgerEntries(details)}
+                </div>
+              );
+            })}
+            {!monthlyLedgerRows.length && <div style={{ color: "#8592a7", padding: "14px 0", fontSize: 12 }}>No ledger months match this range.</div>}
+          </div>
+        ) : <div style={{ color: "#8592a7", padding: "14px 0", fontSize: 12 }}>Choose a vendor to view monthly balances.</div>)}
       </section>}
 
       {sectionTab === "payments" && <section className="vendor-card" style={{ marginTop: 14 }}>
@@ -1733,7 +1935,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                   <button type="button" onClick={() => { setVendorId(drawerVendor.id); setSectionTab("payments"); setDrawerVendorId(""); }}><span>Payments</span><strong>{money(drawerVendor.paid)}</strong></button>
                 </div>
                 <div className="vendor-drawer-list">
-                  <h3>Passbook</h3>
+                  <h3>Ledger</h3>
                   {drawerLedger.filter((entry) => (!dateFrom || entry.date >= dateFrom) && (!dateTo || entry.date <= dateTo)).map((entry) => (
                     <div className="vendor-drawer-list-row" key={`${entry.kind}-${entry.id}`}>
                       <div><strong>{entry.description}</strong><small>{entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}{entry.note ? ` · ${entry.note}` : ""}</small></div>

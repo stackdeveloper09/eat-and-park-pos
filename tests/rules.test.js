@@ -348,6 +348,67 @@ describe("other collections", () => {
       receivedDate: "2026-11-30",
     }));
   });
+  test("vendor payment expenses can only stay linked to matching payment edits and deletes", async () => {
+    const staffDb = as("w1");
+    const paymentId = "expense-sync-test";
+    const paymentRef = doc(staffDb, "vendorPayments", paymentId);
+    const expenseRef = doc(staffDb, "expenses", `vendor-payment-${paymentId}`);
+    await assertSucceeds(setDoc(paymentRef, {
+      vendorId: "vendor1", amount: 40, mode: "upi", date: "2026-12-01", reference: "UTR-1",
+    }));
+    await assertSucceeds(setDoc(expenseRef, {
+      sourceId: paymentId, category: "Vendor Payment", vendorId: "vendor1", vendorName: "Ramesh",
+      amount: 40, mode: "upi", date: "2026-12-01", reference: "UTR-1", utr: "UTR-1",
+    }));
+    await assertFails(updateDoc(expenseRef, { amount: 50 }));
+
+    const updateBatch = writeBatch(staffDb);
+    updateBatch.update(paymentRef, { amount: 50 });
+    updateBatch.update(expenseRef, { amount: 50 });
+    await assertSucceeds(updateBatch.commit());
+
+    const deleteBatch = writeBatch(staffDb);
+    deleteBatch.delete(paymentRef);
+    deleteBatch.delete(expenseRef);
+    await assertSucceeds(deleteBatch.commit());
+  });
+  test("vendor confirms a payment only with its matching linked expense", async () => {
+    const requestId = "expense-sync-confirmation";
+    const paymentId = "expense-sync-confirmed-payment";
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "vendorPaymentRequests", requestId), {
+        vendorId: "vendor1", amount: 40, note: "Advance", date: "2026-12-01",
+        status: "Approved", confirmationRequired: true, paymentId,
+      });
+      await setDoc(doc(db, "vendorPayments", paymentId), {
+        vendorId: "vendor1", amount: 40, mode: "upi", reference: "UTR-2",
+        date: "2026-12-01", note: "Advance", paymentRequestId: requestId,
+        status: "Awaiting Vendor Confirmation", createdAt: Date.now(),
+      });
+    });
+
+    const vendorDb = asVendorSession("vendor-auth-1", "vendor1");
+    const requestRef = doc(vendorDb, "vendorPaymentRequests", requestId);
+    const expenseRef = doc(vendorDb, "expenses", `vendor-payment-${paymentId}`);
+    const invalidBatch = writeBatch(vendorDb);
+    invalidBatch.update(requestRef, { status: "Confirmed" });
+    invalidBatch.set(expenseRef, {
+      sourceId: paymentId, category: "Vendor Payment", vendorId: "vendor1",
+      vendorName: "Ramesh", amount: 41, mode: "upi", date: "2026-12-01",
+      note: "Advance", reference: "UTR-2", utr: "UTR-2", by: "Vendor payment", createdAt: 1,
+    });
+    await assertFails(invalidBatch.commit());
+
+    const validBatch = writeBatch(vendorDb);
+    validBatch.update(requestRef, { status: "Confirmed" });
+    validBatch.set(expenseRef, {
+      sourceId: paymentId, category: "Vendor Payment", vendorId: "vendor1",
+      vendorName: "Ramesh", amount: 40, mode: "upi", date: "2026-12-01",
+      note: "Advance", reference: "UTR-2", utr: "UTR-2", by: "Vendor payment", createdAt: 1,
+    });
+    await assertSucceeds(validBatch.commit());
+  });
   test("vendors can only confirm or dispute their approved payment request status", async () => {
     const confirmedRequestId = "vendor-confirm-request";
     const disputedRequestId = "vendor-dispute-request";

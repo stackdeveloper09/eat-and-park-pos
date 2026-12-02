@@ -10,6 +10,7 @@ import {
 import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import { vendorCategory } from "./lib/vendorCategories";
+import { vendorPaymentExpenseData, vendorPaymentExpenseId } from "./lib/vendorPaymentExpenses";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import {
   buildVendorLedger,
@@ -312,6 +313,11 @@ export default function VendorPortal() {
     try {
       const batch = writeBatch(db);
       batch.update(doc(db, "vendorPaymentRequests", item.id), { status });
+      if (status === "Confirmed") {
+        const payment = payments.find((entry) => entry.id === item.paymentId);
+        if (!payment) throw new Error("Approved payment details are not loaded. Refresh and try again.");
+        batch.set(doc(db, "expenses", vendorPaymentExpenseId(payment.id)), vendorPaymentExpenseData(payment, vendor.name));
+      }
       if (status === "Disputed") {
         const notificationRef = doc(db, "vendorMessages", `payment-dispute-${item.id}`);
         batch.set(notificationRef, {
