@@ -811,15 +811,10 @@ service cloud.firestore {
     }
 
     match /expenses/{id} {
-      allow read: if isStaff() || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
-      allow create: if isStaff() || canVendorSyncConfirmedPaymentExpense(id);
-      allow update: if isAdmin()
-        || canVendorSyncConfirmedPaymentExpense(id)
-        || canUpdateVendorPaymentExpense(id)
-        || (isStaff() && resource.data.mode == 'credit' && request.resource.data.mode == 'credit');
-      allow delete: if isAdmin()
-        || canDeleteVendorPaymentExpense(id)
-        || (isStaff() && resource.data.mode == 'credit');
+      allow read: if signedIn();
+      allow create: if isStaff()
+        && (!('sourceId' in request.resource.data) || isAdmin());
+      allow update, delete: if isAdmin();
     }
     match /vendors/{id} {
       allow read: if isStaff()
@@ -831,7 +826,11 @@ service cloud.firestore {
       allow update: if isStaff()
         && validVendorLoginEnabled(request.resource.data)
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['loginEnabled', 'phone'])
-          || isAdmin());
+          || isAdmin())
+        || (vendorOwns(id)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'name', 'phone', 'category', 'openingDue', 'active', 'loginEnabled', 'createdAt'
+          ]));
       allow delete: if isStaff();
     }
     match /vendorSettings/{id} {
@@ -850,7 +849,7 @@ service cloud.firestore {
       allow create: if isStaff()
         && request.resource.data.keys().hasOnly([
           'vendorId', 'category', 'items', 'amount', 'note', 'status', 'date', 'createdAt',
-          'createdBy', 'photo', 'receiptRequired'
+          'createdBy', 'photo', 'receiptRequired', 'clientRequestId'
         ])
         && request.resource.data.keys().hasAll([
           'vendorId', 'category', 'items', 'amount', 'note', 'status', 'date', 'createdAt',
@@ -873,6 +872,9 @@ service cloud.firestore {
         && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.createdAt is int
         && request.resource.data.createdBy == request.auth.uid
+        && (!('clientRequestId' in request.resource.data)
+          || (request.resource.data.clientRequestId is string
+            && request.resource.data.clientRequestId.size() <= 128))
         && (!('photo' in request.resource.data) || validVendorPhoto(request.resource.data.photo));
       allow update: if isAdmin()
         || (isStaff()
@@ -888,11 +890,10 @@ service cloud.firestore {
           && vendorOwns(resource.data.vendorId)
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly([
-              'status', 'receiptRequired', 'vendorRemark', 'respondedAt', 'items', 'amount',
+              'status', 'vendorRemark', 'respondedAt', 'items', 'amount',
               'rateByVendor', 'pricingSource', 'free', 'photo'
             ])
           && request.resource.data.status in ['Approved', 'Rejected']
-          && request.resource.data.receiptRequired == true
           && request.resource.data.vendorRemark is string
           && request.resource.data.vendorRemark.size() <= 500
           && request.resource.data.respondedAt is int
@@ -916,7 +917,7 @@ service cloud.firestore {
     match /vendorPaymentRequests/{id} {
       allow read: if isStaff()
         || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
-      allow create: if isStaff()
+      allow create: if isAdmin()
         || (vendorOwns(request.resource.data.vendorId)
         && request.resource.data.keys().hasOnly([
           'vendorId', 'amount', 'note', 'mode', 'date', 'status', 'createdAt'
@@ -932,7 +933,7 @@ service cloud.firestore {
         && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.status in ['Pending', 'Requested']
         && request.resource.data.createdAt is int);
-      allow update: if isStaff()
+      allow update: if isAdmin()
         || (vendorOwns(resource.data.vendorId)
           && resource.data.status == 'Approved'
           && resource.data.get('confirmationRequired', false) == true
@@ -940,7 +941,7 @@ service cloud.firestore {
           && request.resource.data.status in ['Confirmed', 'Disputed']
           && (request.resource.data.status == 'Confirmed'
             || hasVendorDisputeNotification(id, resource.data.vendorId)));
-      allow delete: if isStaff();
+      allow delete: if isAdmin();
     }
     match /vendorMessages/{id} {
       allow read: if isAdmin()
@@ -971,7 +972,7 @@ service cloud.firestore {
             .hasOnly(['readByVendor', 'readByVendorAt'])
           && request.resource.data.readByVendor == true
           && request.resource.data.readByVendorAt is int);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
     match /dayClose/{id}       { allow read, write: if isAdmin(); }
     match /feedback/{id} {
