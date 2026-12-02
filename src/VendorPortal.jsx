@@ -1,7 +1,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
+  browserLocalPersistence,
   onAuthStateChanged,
   RecaptchaVerifier,
+  setPersistence,
   signInWithPhoneNumber,
   signOut,
 } from "firebase/auth";
@@ -531,6 +533,7 @@ export default function VendorPortal() {
     setError("");
     setSendingCode(true);
     try {
+      await setPersistence(auth, browserLocalPersistence);
       if (!recaptchaRef.current) {
         recaptchaRef.current = new RecaptchaVerifier(auth, "vendor-phone-recaptcha", {
           size: "invisible",
