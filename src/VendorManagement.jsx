@@ -842,6 +842,29 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   };
   const unmatchedStockRows = stockPasteRows.filter((row) => !row.vendorId);
   const matchedStockVendorIds = [...new Set(stockPasteRows.filter((row) => row.vendorId).map((row) => row.vendorId))];
+  const openStockWhatsApp = (id, date, items) => {
+    const vendor = vendors.find((entry) => entry.id === id);
+    if (!vendor) return;
+    const message = [
+      `Date: ${date}`,
+      `Vendor: ${vendor.name}`,
+      `Category: ${vendorCategory(vendor)}`,
+      "Items:",
+      ...items.map((item, index) => `${index + 1}. ${item.name ?? item.item} - ${item.quantity ?? item.qty} ${item.unit || ""}`.trim()),
+    ].join("\n");
+    const digits = String(vendor.phone || "").replace(/\D/g, "");
+    const phone = digits.length === 10 ? `91${digits}` : digits;
+    const queryText = encodeURIComponent(message);
+    const url = phone
+      ? `https://wa.me/${phone}?text=${queryText}`
+      : `https://wa.me/?text=${queryText}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+  const openPastedStockWhatsApp = (id) => openStockWhatsApp(
+    id,
+    todayKey(),
+    stockPasteRows.filter((row) => row.vendorId === id),
+  );
   const renderStockPasteRow = (row) => {
     const candidateVendors = (row.candidates || [])
       .map((id) => activeVendors.find((vendor) => String(vendor.id) === String(id)))
@@ -1131,7 +1154,13 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                 </section>}
                 {matchedStockVendorIds.map((id) => (
                   <section key={id} style={{ display: "grid", gap: 6, overflowX: "auto" }}>
-                    <strong style={{ color: "#ffd09b", fontSize: 12 }}>{selectedVendor(id)}</strong>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <strong style={{ color: "#ffd09b", fontSize: 12 }}>{selectedVendor(id)}</strong>
+                      <button type="button" className={button} onClick={() => openPastedStockWhatsApp(id)}
+                        style={{ background: "#16a34a", borderColor: "#16a34a", color: "#fff" }}>
+                        WhatsApp
+                      </button>
+                    </div>
                     {stockPasteRows.filter((row) => row.vendorId === id).map(renderStockPasteRow)}
                   </section>
                 ))}
@@ -1247,15 +1276,22 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             && (entry.items || []).every((item) => item.unitPrice == null) ? "Vendor to quote" : money(entry.amount);
           return (
             <article key={entry.id} className="vendor-requirement-row">
-              <button type="button" className="vendor-requirement-summary" aria-expanded={expanded}
-                onClick={() => setExpandedRequirementId(expanded ? "" : entry.id)}>
-                <strong>{selectedVendor(entry.vendorId)}</strong>
-                <span>{entry.date || stampDate(entry.createdAt)}</span>
-                <span>{(entry.items || []).length} items</span>
-                <strong>{amount}</strong>
-                <Status value={entry.status} />
-                <span className="vendor-requirement-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
-              </button>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "center", gap: 8 }}>
+                <button type="button" className="vendor-requirement-summary" aria-expanded={expanded}
+                  onClick={() => setExpandedRequirementId(expanded ? "" : entry.id)}>
+                  <strong>{selectedVendor(entry.vendorId)}</strong>
+                  <span>{entry.date || stampDate(entry.createdAt)}</span>
+                  <span>{(entry.items || []).length} items</span>
+                  <strong>{amount}</strong>
+                  <Status value={entry.status} />
+                  <span className="vendor-requirement-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
+                </button>
+                <button type="button" className={button} aria-label={`WhatsApp ${selectedVendor(entry.vendorId)}`}
+                  onClick={() => openStockWhatsApp(entry.vendorId, entry.date || stampDate(entry.createdAt), entry.items || [])}
+                  style={{ background: "#16a34a", borderColor: "#16a34a", color: "#fff", padding: "4px 8px", fontSize: 10, lineHeight: 1.2, minHeight: 26 }}>
+                  WhatsApp
+                </button>
+              </div>
               {expanded && <div className="vendor-requirement-details">
                 <span className="vendor-status">{requirementCategory(entry)}</span>
                 <div>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Vendor to quote" : money(item.unitPrice)}`).join(" · ")}</div>
