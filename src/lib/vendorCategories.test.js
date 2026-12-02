@@ -15,4 +15,11 @@ describe("vendor categories", () => {
   test("treats legacy vendor records without a category as Other", () => {
     expect(vendorCategory({ name: "Legacy supplier" })).toBe("Other");
   });
+
+  test("keeps saved custom categories when no vendor is assigned", () => {
+    expect(collectVendorCategories([], ["Bakery", "Packaging", " Bakery "])).toEqual([
+      ...DEFAULT_VENDOR_CATEGORIES,
+      "Bakery",
+    ]);
+  });
 });

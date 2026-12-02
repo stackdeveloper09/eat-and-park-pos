@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addDoc, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, query, runTransaction, setDoc,
+  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, query, runTransaction, setDoc,
   updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "./firebase";
 import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
-import { collectVendorCategories, vendorCategory, VENDOR_ITEM_TEMPLATES } from "./lib/vendorCategories";
+import {
+  collectVendorCategories, DEFAULT_VENDOR_CATEGORIES, vendorCategory, VENDOR_ITEM_TEMPLATES,
+} from "./lib/vendorCategories";
 import { compressVendorPhoto } from "./lib/vendorMedia";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { matchVendor, parseStockList, rememberVendor } from "./lib/parseStockList";
@@ -51,6 +53,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const pendingMessageReadsRef = useRef(new Set());
   const sendingRef = useRef(false);
   const [vendors, setVendors] = useState([]);
+  const [savedCustomCategories, setSavedCustomCategories] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [requirements, setRequirements] = useState([]);
   const [paymentRequests, setPaymentRequests] = useState([]);
@@ -87,6 +90,8 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [accountOpen, setAccountOpen] = useState(false);
   const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
   const [editingVendor, setEditingVendor] = useState("");
+  const [categoryDraft, setCategoryDraft] = useState("");
+  const [categoryBusy, setCategoryBusy] = useState("");
   const [requirement, setRequirement] = useState(createRequirementDraft);
   const [requirementPhoto, setRequirementPhoto] = useState(null);
   const [requestAmounts, setRequestAmounts] = useState({});
@@ -133,7 +138,9 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         markLoaded("payments");
       }, handleError),
       onSnapshot(doc(db, "vendorSettings", "main"), (snapshot) => {
-        setAdminWhatsAppNumber(snapshot.exists() ? snapshot.data().adminWhatsAppNumber || "" : "");
+        const settings = snapshot.exists() ? snapshot.data() : {};
+        setAdminWhatsAppNumber(settings.adminWhatsAppNumber || "");
+        setSavedCustomCategories(Array.isArray(settings.customCategories) ? settings.customCategories : []);
         markLoaded("settings");
       }, handleError),
     ];
@@ -184,7 +191,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       showNotice(`Could not save WhatsApp setting: ${error.message}`, "error");
     } finally { setSavingWhatsApp(false); }
   };
-  const categories = collectVendorCategories(vendors);
+  const categories = collectVendorCategories(vendors, savedCustomCategories);
   const activeVendors = vendors.filter((vendor) => vendor.active !== false);
   const unreadAdminMessageCount = messages.filter((message) =>
     message.senderRole === "vendor" && message.readByAdmin !== true).length;
@@ -213,6 +220,56 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       advance: categoryVendors.reduce((sum, vendor) => sum + advanceDue(vendor.due), 0),
     };
   });
+  const addVendorCategory = async (event) => {
+    event.preventDefault();
+    const category = categoryDraft.trim();
+    if (!category || category.length > 80) {
+      showNotice("Enter a category name up to 80 characters.", "error");
+      return;
+    }
+    if (categories.some((existing) => existing.toLowerCase() === category.toLowerCase())) {
+      showNotice("That vendor category already exists.", "error");
+      return;
+    }
+    setCategoryBusy("__adding__");
+    try {
+      await setDoc(doc(db, "vendorSettings", "main"), {
+        customCategories: arrayUnion(category),
+        updatedAt: Date.now(),
+        updatedBy: auth.currentUser?.uid || "",
+      }, { merge: true });
+      setCategoryDraft("");
+      showNotice("Vendor category added.");
+    } catch (error) {
+      showNotice(`Could not add vendor category: ${error.message}`, "error");
+    } finally {
+      setCategoryBusy("");
+    }
+  };
+  const deleteVendorCategory = async (category) => {
+    if (DEFAULT_VENDOR_CATEGORIES.includes(category)) return;
+    if (vendorRows.some((vendor) => vendor.category === category)) {
+      showNotice("Reassign all vendors from this category before deleting it.", "error");
+      return;
+    }
+    if (!window.confirm(`Delete the unused "${category}" category?`)) return;
+    setCategoryBusy(category);
+    try {
+      await setDoc(doc(db, "vendorSettings", "main"), {
+        customCategories: arrayRemove(category),
+        updatedAt: Date.now(),
+        updatedBy: auth.currentUser?.uid || "",
+      }, { merge: true });
+      if (categoryFilter === category) setCategoryFilter("all");
+      if (requirementCategoryFilter === category) setRequirementCategoryFilter("all");
+      if (account.category === category) setAccount((previous) => ({ ...previous, category: "Other" }));
+      showNotice("Vendor category deleted.");
+    } catch (error) {
+      showNotice(`Could not delete vendor category: ${error.message}`, "error");
+    } finally {
+      setCategoryBusy("");
+    }
+  };
   const filteredVendorRows = vendorRows.filter((vendor) => categoryFilter === "all" || vendor.category === categoryFilter);
   const getVendorTodayDue = (id, date = todayKey()) => {
     const billTotal = expenses
@@ -419,13 +476,29 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     setSaving(true);
     try {
       const details = { name, phone, category, openingDue };
-      if (editingVendor) await updateDoc(doc(db, "vendors", editingVendor), details);
-      else await addDoc(collection(db, "vendors"), {
-          ...details,
-          active: true,
-          loginEnabled: false,
-          createdAt: Date.now(),
-        });
+      const batch = writeBatch(db);
+      const vendorRef = editingVendor
+        ? doc(db, "vendors", editingVendor)
+        : doc(collection(db, "vendors"));
+      if (editingVendor) batch.update(vendorRef, details);
+      else batch.set(vendorRef, {
+        ...details,
+        active: true,
+        loginEnabled: false,
+        createdAt: Date.now(),
+      });
+      const customCategoriesToKeep = [
+        previousVendor ? vendorCategory(previousVendor) : "",
+        category,
+      ].filter((value) => value && !DEFAULT_VENDOR_CATEGORIES.includes(value));
+      if (customCategoriesToKeep.length) {
+        batch.set(doc(db, "vendorSettings", "main"), {
+          customCategories: arrayUnion(...customCategoriesToKeep),
+          updatedAt: Date.now(),
+          updatedBy: auth.currentUser?.uid || "",
+        }, { merge: true });
+      }
+      await batch.commit();
       setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
       setEditingVendor("");
       setAccountOpen(false);
@@ -1044,6 +1117,34 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           setAccountOpen(true);
         }}>+ Add vendor account</button>
       </div>
+      <section className="vendor-card" aria-label="Manage vendor categories" style={{ marginBottom: 14 }}>
+        <h3 style={{ margin: "0 0 10px", fontSize: 14 }}>Manage custom categories</h3>
+        <form onSubmit={addVendorCategory} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          <input className={field} aria-label="New vendor category" maxLength={80} value={categoryDraft}
+            onChange={(event) => setCategoryDraft(event.target.value)} placeholder="New category name" />
+          <button type="submit" className={`${button} primary`} disabled={Boolean(categoryBusy)}>
+            {categoryBusy === "__adding__" ? "Adding…" : "Add category"}
+          </button>
+        </form>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {categories.filter((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category)).map((category) => {
+            const assignedCount = vendorRows.filter((vendor) => vendor.category === category).length;
+            return (
+              <div key={category} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 8px", border: "1px solid #30394c", borderRadius: 10 }}>
+                <span>{category} · {assignedCount} vendor{assignedCount === 1 ? "" : "s"}</span>
+                <button type="button" className={`${button} danger`} aria-label={`Delete ${category} category`}
+                  title={assignedCount ? "Reassign its vendors before deleting" : "Delete unused category"}
+                  disabled={Boolean(categoryBusy) || assignedCount > 0}
+                  onClick={() => deleteVendorCategory(category)}>
+                  {categoryBusy === category ? "Deleting…" : "Delete"}
+                </button>
+              </div>
+            );
+          })}
+          {!categories.some((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category))
+            && <span style={{ color: "#9ba8ba", fontSize: 12 }}>No custom categories yet.</span>}
+        </div>
+      </section>
       <div aria-label="Filter vendor accounts by category" style={{ display: "flex", gap: 8, overflowX: "auto", marginBottom: 14, paddingBottom: 4 }}>
         {[{
           category: "all",

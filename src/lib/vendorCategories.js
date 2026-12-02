@@ -47,8 +47,11 @@ export function vendorCategory(vendor) {
   return category || "Other";
 }
 
-export function collectVendorCategories(vendors = []) {
-  const custom = [...new Set(vendors.map(vendorCategory)
-    .filter((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category)))].sort((a, b) => a.localeCompare(b));
+export function collectVendorCategories(vendors = [], savedCustomCategories = []) {
+  const custom = [...new Set([
+    ...vendors.map(vendorCategory),
+    ...savedCustomCategories.map((category) => String(category || "").trim()),
+  ].filter((category) => category && !DEFAULT_VENDOR_CATEGORIES.includes(category)))]
+    .sort((a, b) => a.localeCompare(b));
   return [...DEFAULT_VENDOR_CATEGORIES, ...custom];
 }
