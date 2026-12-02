@@ -24,6 +24,7 @@ import {
   calculateStaffSalary,
   dateRangeInclusive,
   daysInMonth,
+  getAdvancePayrollMonth,
   isValidDateKey,
   normalizeAttendanceRadiusMeters,
   RESTAURANT_LOCATION,
@@ -147,18 +148,6 @@ function attendanceSource(record) {
   return record.source === "gps" || record.distanceMeters != null || record.action === "present"
     ? "gps"
     : "manual";
-}
-
-function getRecordMonth(record) {
-  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(record.month || "")) return record.month;
-  const createdAt = record.createdAt;
-  const date = createdAt && typeof createdAt.toDate === "function"
-    ? createdAt.toDate()
-    : createdAt
-      ? new Date(createdAt)
-      : null;
-  if (!date || Number.isNaN(date.getTime())) return "";
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function normalizeStaffPhone(value) {
@@ -720,7 +709,7 @@ export default function Staff({ C, isMobile }) {
       const amount = Number(advance.amount);
       if (!staffId
         || String(advance.status || "").toLowerCase() !== "approved"
-        || getRecordMonth(advance) !== month
+        || getAdvancePayrollMonth(advance) !== month
         || !Number.isFinite(amount)
         || amount < 0) return;
       totals.set(staffId, (totals.get(staffId) || 0) + amount);
@@ -734,14 +723,14 @@ export default function Staff({ C, isMobile }) {
       const staffId = getStaffId(advance);
       if (!staffId
         || String(advance.status || "").toLowerCase() !== "approved"
-        || getRecordMonth(advance) !== month) return;
+        || getAdvancePayrollMonth(advance) !== month) return;
       const list = advancesByStaff.get(staffId) || [];
       list.push(advance);
       advancesByStaff.set(staffId, list);
     });
     advancesByStaff.forEach((list) => list.sort((a, b) => {
-      const dateA = a.date || getRecordMonth(a);
-      const dateB = b.date || getRecordMonth(b);
+      const dateA = a.date || getAdvancePayrollMonth(a);
+      const dateB = b.date || getAdvancePayrollMonth(b);
       return String(dateB).localeCompare(String(dateA));
     }));
     return advancesByStaff;
@@ -810,8 +799,8 @@ export default function Staff({ C, isMobile }) {
 
   const advanceHistory = useMemo(() => allAdvances.filter((advance) => (
     (advanceFilterStaff === "all" || getStaffId(advance) === advanceFilterStaff)
-    && (advanceFilterMonth === "all" || getRecordMonth(advance) === advanceFilterMonth)
-  )).sort((a, b) => String(b.date || getRecordMonth(b)).localeCompare(String(a.date || getRecordMonth(a)))), [
+    && (advanceFilterMonth === "all" || getAdvancePayrollMonth(advance) === advanceFilterMonth)
+  )).sort((a, b) => String(b.date || getAdvancePayrollMonth(b)).localeCompare(String(a.date || getAdvancePayrollMonth(a)))), [
     advanceFilterMonth,
     advanceFilterStaff,
     allAdvances,
@@ -826,7 +815,7 @@ export default function Staff({ C, isMobile }) {
       if (!Number.isFinite(amount) || amount < 0) return;
       const current = byStaff.get(staffId) || { month: 0, overall: 0 };
       current.overall += amount;
-      if (getRecordMonth(advance) === month) current.month += amount;
+      if (getAdvancePayrollMonth(advance) === month) current.month += amount;
       byStaff.set(staffId, current);
     });
     return {
@@ -1132,7 +1121,7 @@ export default function Staff({ C, isMobile }) {
   const handleCancelAdvance = async (advance) => {
     if (!window.confirm("Is advance ko cancel karein? Record history mein rahega.")) return;
     const staffId = getStaffId(advance);
-    const advanceMonth = getRecordMonth(advance);
+    const advanceMonth = getAdvancePayrollMonth(advance);
     const salaryAlreadyPaid = salaryPayments.some((payment) => (
       payment.staffId === staffId
       && payment.month === advanceMonth
@@ -2252,7 +2241,7 @@ export default function Staff({ C, isMobile }) {
                 </select>
                 <select aria-label="Filter advances by month" value={advanceFilterMonth} onChange={(event) => setAdvanceFilterMonth(event.target.value)} style={{ ...inputStyle, width: 150 }}>
                   <option value="all">All months</option>
-                  {[...new Set(allAdvances.map(getRecordMonth).filter(Boolean))].sort().reverse().map((entryMonth) => <option key={entryMonth} value={entryMonth}>{entryMonth}</option>)}
+                  {[...new Set(allAdvances.map(getAdvancePayrollMonth).filter(Boolean))].sort().reverse().map((entryMonth) => <option key={entryMonth} value={entryMonth}>{entryMonth}</option>)}
                 </select>
               </div>
             </div>
