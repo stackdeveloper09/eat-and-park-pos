@@ -150,6 +150,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const [legacyAdvanceRecords, setLegacyAdvanceRecords] = useState([]);
   const [payrollAdvanceRecords, setPayrollAdvanceRecords] = useState([]);
   const [legacyPayrollAdvanceRecords, setLegacyPayrollAdvanceRecords] = useState([]);
+  const [payrollAdvancesLoadFailed, setPayrollAdvancesLoadFailed] = useState(false);
   const [legacyPayrollAdvancesLoadFailed, setLegacyPayrollAdvancesLoadFailed] = useState(false);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [notifications, setNotifications] = useState([]);
@@ -703,6 +704,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
 
     setPayrollAdvanceRecords([]);
     setLegacyPayrollAdvanceRecords([]);
+    setPayrollAdvancesLoadFailed(false);
     setLegacyPayrollAdvancesLoadFailed(false);
 
     const unsubscribeAttendance = onSnapshot(
@@ -759,22 +761,46 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         setProfileError(`Advance history load nahi hui: ${getErrorMessage(error)}`);
       },
     );
-    const unsubscribePayrollAdvances = onSnapshot(
+    const updatePayrollAdvances = (snapshot, filterByPayrollRange = false) => {
+      let records = snapshot.docs.map((entry) => {
+        const data = entry.data();
+        return { id: entry.id, ...data, source: data.source || "request" };
+      });
+      if (filterByPayrollRange) {
+        records = records
+          .filter((record) => record.date >= salaryAdvanceDateRange.startDate
+            && record.date <= salaryAdvanceDateRange.endDate)
+          .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      }
+      setPayrollAdvanceRecords(records);
+      setPayrollAdvancesLoadFailed(false);
+    };
+    let unsubscribePayrollAdvances = () => {};
+    unsubscribePayrollAdvances = onSnapshot(
       query(
         collection(db, "advances"),
         where("staffId", "==", staffUid),
         where("date", ">=", salaryAdvanceDateRange.startDate),
         where("date", "<=", salaryAdvanceDateRange.endDate),
       ),
-      (snapshot) => {
-        setPayrollAdvanceRecords(snapshot.docs.map((entry) => {
-          const data = entry.data();
-          return { id: entry.id, ...data, source: data.source || "request" };
-        }));
-      },
+      (snapshot) => updatePayrollAdvances(snapshot),
       (error) => {
         console.error("Payroll advance load failed:", error);
-        setProfileError(`Payroll advances load nahi hue: ${getErrorMessage(error)}`);
+        if (error?.code === "failed-precondition") {
+          unsubscribePayrollAdvances = onSnapshot(
+            query(
+              collection(db, "advances"),
+              where("staffId", "==", staffUid),
+            ),
+            (snapshot) => updatePayrollAdvances(snapshot, true),
+            (fallbackError) => {
+              console.error("Payroll advances fallback load failed:", fallbackError);
+              setPayrollAdvancesLoadFailed(true);
+            },
+          );
+          return;
+        }
+        setPayrollAdvancesLoadFailed(true);
       },
     );
     const updateLegacyPayrollAdvances = (snapshot, filterByPayrollRange = false) => {
@@ -1717,6 +1743,9 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         )}
 
         {profileError && <div className="attendance-error" role="alert">{profileError}</div>}
+        {payrollAdvancesLoadFailed
+          && ["admin", "owner"].includes(String(staff?.role || "").toLowerCase())
+          && <div className="attendance-error" role="alert">Payroll advances abhi load nahi ho paye</div>}
         {legacyPayrollAdvancesLoadFailed
           && ["admin", "owner"].includes(String(staff?.role || "").toLowerCase())
           && <div className="attendance-error" role="alert">Legacy advances abhi load nahi ho paye</div>}
