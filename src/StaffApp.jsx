@@ -9,7 +9,12 @@ import VendorManagement from "./VendorManagement";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
-import { calculateVendorDue, getConfirmedVendorPaymentTotal } from "./lib/vendorLedger";
+import {
+  calculateVendorDue,
+  calculateVendorExpectedDue,
+  calculateVendorReceivedStockTotal,
+  getConfirmedVendorPaymentTotal,
+} from "./lib/vendorLedger";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
@@ -6403,7 +6408,7 @@ async function loadVendorDues() {
   const [vSnap, eSnap, rSnap, pSnap, prSnap] = await Promise.all([
     getDocs(collection(db, "vendors")),
     getDocs(query(collection(db, "expenses"), where("mode", "==", "credit"))),
-    getDocs(query(collection(db, "vendorRequirements"), where("status", "==", "Approved"))),
+    getDocs(collection(db, "vendorRequirements")),
     getDocs(collection(db, "vendorPayments")),
     getDocs(collection(db, "vendorPaymentRequests")),
   ]);
@@ -6411,22 +6416,22 @@ async function loadVendorDues() {
   vSnap.docs.forEach((d) => {
     const v = { id: d.id, ...d.data() };
     map[v.id] = {
-      ...v, purchases: 0, paid: 0, legacyExpenses: [], approvedRequirements: [],
+      ...v, creditPurchases: 0, receivedStock: 0, paid: 0, legacyExpenses: [], requirements: [],
       paymentEntries: [], paymentRequests: [],
     };
   });
   eSnap.docs.forEach((d) => {
     const e = d.data();
     if (e.vendorId && map[e.vendorId]) {
-      map[e.vendorId].purchases += Number(e.amount) || 0;
+      map[e.vendorId].creditPurchases += Number(e.amount) || 0;
       map[e.vendorId].legacyExpenses.push(e);
     }
   });
   rSnap.docs.forEach((d) => {
     const requirement = d.data();
     if (requirement.vendorId && map[requirement.vendorId]) {
-      map[requirement.vendorId].purchases += Number(requirement.amount) || 0;
-      map[requirement.vendorId].approvedRequirements.push(requirement);
+      map[requirement.vendorId].receivedStock += calculateVendorReceivedStockTotal([requirement]);
+      map[requirement.vendorId].requirements.push(requirement);
     }
   });
   pSnap.docs.forEach((d) => {
@@ -6445,10 +6450,11 @@ async function loadVendorDues() {
     .map((v) => ({
       ...v,
       paid: getConfirmedVendorPaymentTotal(v.paymentEntries, v.paymentRequests),
+      expectedDue: calculateVendorExpectedDue(v.requirements),
       due: calculateVendorDue({
         openingDue: v.openingDue,
         expenses: v.legacyExpenses,
-        requirements: v.approvedRequirements,
+        requirements: v.requirements,
         payments: v.paymentEntries,
         paymentRequests: v.paymentRequests,
       }),
@@ -6664,7 +6670,7 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
                 {v.phone && <span style={{ color: C.gray, fontWeight: 600, fontSize: 12 }}> · {v.phone}</span>}
               </div>
               <div style={{ fontSize: 11, color: C.gray, marginTop: 6, lineHeight: 1.6 }}>
-                Opening {inr(v.openingDue || 0)} · Purchase {inr(v.purchases)} · Paid {inr(v.paid)}
+                Opening {inr(v.openingDue || 0)} · Credit bills {inr(v.creditPurchases)} · Received stock {inr(v.receivedStock)} · Paid {inr(v.paid)} · Expected due {inr(v.expectedDue)}
               </div>
             </div>
             <div style={{ textAlign: "right", flexShrink: 0 }}>

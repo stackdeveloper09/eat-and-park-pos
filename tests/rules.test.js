@@ -199,7 +199,8 @@ describe("other collections", () => {
     const requirement = await addDoc(collection(waiterDb, "vendorRequirements"), {
       vendorId: vendor.id, category: "Grocery & Dry Goods",
       items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: 50, total: 100 }],
-      amount: 100, note: "", status: "Pending Vendor Approval",
+      amount: 100, note: "", status: "Requested",
+      receiptRequired: true,
       date: "2026-11-30", createdAt: Date.now(), createdBy: "w1",
       photo: { dataUrl: "data:image/jpeg;base64,AQID", mimeType: "image/jpeg", name: "bill.jpg" },
     });
@@ -223,7 +224,8 @@ describe("other collections", () => {
       vendorId: "vendor1",
       category: "Grocery & Dry Goods",
       items: [{ name: "Rice", quantity: 2, unitPrice: 50, total: 100 }],
-      amount: 100, note: "", status: "Pending Vendor Approval",
+      amount: 100, note: "", status: "Requested",
+      receiptRequired: true,
       date: "2026-11-30", createdAt: Date.now(), createdBy: "a1",
     });
     const vendorDb = asVendor("vendor-user-1", "9876543210");
@@ -251,7 +253,8 @@ describe("other collections", () => {
       const requirement = await addDoc(collection(as("a1"), "vendorRequirements"), {
         vendorId: "vendor1", category: "Grocery & Dry Goods",
         items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: null, total: null }],
-        amount: 0, note: "", status: "Pending Vendor Approval",
+        amount: 0, note: "", status: "Requested",
+        receiptRequired: true,
         date: "2026-11-30", createdAt: Date.now(), createdBy: "a1",
       });
       const vendorDb = asVendorSession("vendor-auth-1", "vendor1");
@@ -270,7 +273,8 @@ describe("other collections", () => {
       const freeRequirement = await addDoc(collection(as("a1"), "vendorRequirements"), {
         vendorId: "vendor1", category: "Grocery & Dry Goods",
         items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: null, total: null }],
-        amount: 0, note: "", status: "Pending Vendor Approval",
+        amount: 0, note: "", status: "Requested",
+        receiptRequired: true,
         date: "2026-11-30", createdAt: Date.now(), createdBy: "a1",
       });
       await assertFails(updateDoc(doc(vendorDb, "vendorRequirements", freeRequirement.id), {
@@ -298,6 +302,50 @@ describe("other collections", () => {
     await assertSucceeds(updateDoc(doc(as("a1"), "vendorPaymentRequests", paymentRequest.id), {
       status: "Requested", approvedAmount: deleteField(), decidedAt: deleteField(),
       decidedBy: deleteField(), confirmationRequired: deleteField(), paymentId: deleteField(),
+    }));
+  });
+  test("only admins can record received vendor stock and bill amounts", async () => {
+    const requirement = await addDoc(collection(as("a1"), "vendorRequirements"), {
+      vendorId: "vendor1",
+      category: "Grocery & Dry Goods",
+      items: [{ name: "Rice", quantity: 5, unit: "kg", unitPrice: 40, total: 200 }],
+      amount: 200,
+      note: "",
+      status: "Requested",
+      receiptRequired: true,
+      date: "2026-11-30",
+      createdAt: Date.now(),
+      createdBy: "a1",
+    });
+    const vendorRequirementRef = doc(asVendor("vendor-user-1", "9876543210"), "vendorRequirements", requirement.id);
+    await assertSucceeds(updateDoc(vendorRequirementRef, {
+      status: "Approved",
+      vendorRemark: "",
+      respondedAt: Date.now(),
+      items: [{ name: "Rice", quantity: 5, unit: "kg", unitPrice: 40, total: 200 }],
+      amount: 200,
+      rateByVendor: true,
+      pricingSource: "vendor",
+      free: false,
+    }));
+    await assertFails(updateDoc(vendorRequirementRef, {
+      status: "Received",
+      receivedAmount: 160,
+      receivedItems: [{ name: "Rice", quantity: 4, unit: "kg", unitPrice: 40, total: 160 }],
+      receivedNote: "Partial bill",
+    }));
+    await assertFails(updateDoc(doc(as("w1"), "vendorRequirements", requirement.id), {
+      status: "Received",
+      receivedAmount: 160,
+    }));
+    await assertSucceeds(updateDoc(doc(as("a1"), "vendorRequirements", requirement.id), {
+      status: "Partial",
+      receivedAmount: 160,
+      receivedItems: [{ name: "Rice", quantity: 4, unit: "kg", unitPrice: 40, total: 160 }],
+      receivedNote: "Partial bill",
+      receivedAt: Date.now(),
+      receivedBy: "a1",
+      receivedDate: "2026-11-30",
     }));
   });
   test("vendors can only confirm or dispute their approved payment request status", async () => {

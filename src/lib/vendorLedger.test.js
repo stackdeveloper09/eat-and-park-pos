@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { buildVendorLedger, calculateVendorDue } from "./vendorLedger";
+import {
+  buildVendorLedger,
+  calculateVendorDue,
+  calculateVendorExpectedDue,
+} from "./vendorLedger";
 
 describe("vendor ledger", () => {
   const data = {
@@ -12,7 +16,7 @@ describe("vendor ledger", () => {
     payments: [{ id: "payment", amount: 250, date: "2026-01-04" }],
   };
 
-  test("preserves opening and legacy credit while counting only approved requirements", () => {
+  test("preserves legacy approved requirements as received stock", () => {
     expect(calculateVendorDue(data)).toBe(650);
   });
 
@@ -77,5 +81,67 @@ describe("vendor ledger", () => {
       delta: 0,
       balance: 500,
     });
+  });
+
+  test("new approved stock affects expected due, not actual due", () => {
+    const requirements = [{
+      id: "new-approved",
+      status: "Approved",
+      receiptRequired: true,
+      amount: 400,
+      date: "2026-01-06",
+    }];
+
+    expect(calculateVendorDue({ openingDue: 500, requirements })).toBe(500);
+    expect(calculateVendorExpectedDue(requirements)).toBe(400);
+    expect(buildVendorLedger({ openingDue: 500, requirements })).toEqual([]);
+  });
+
+  test.each([
+    ["Partial", 120, 280],
+    ["Received", 400, 0],
+  ])("%s stock adds only its received amount to due", (status, receivedAmount, expectedDue) => {
+    const requirements = [{
+      id: "received-stock",
+      status,
+      receiptRequired: true,
+      amount: 400,
+      receivedAmount,
+      receivedItems: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: 60, total: 120 }],
+      date: "2026-01-06",
+    }];
+
+    expect(calculateVendorDue({ openingDue: 500, requirements })).toBe(500 + receivedAmount);
+    expect(calculateVendorExpectedDue(requirements)).toBe(expectedDue);
+    expect(buildVendorLedger({ openingDue: 500, requirements }).map(({ delta, balance }) => ({
+      delta,
+      balance,
+    }))).toEqual([{ delta: receivedAmount, balance: 500 + receivedAmount }]);
+  });
+
+  test("calculates received stock from received quantity times its agreed rate without a bill amount", () => {
+    expect(calculateVendorDue({
+      requirements: [{
+        status: "Received",
+        receiptRequired: true,
+        receivedItems: [{ name: "Rice", quantity: 3, unitPrice: 50 }],
+      }],
+    })).toBe(150);
+  });
+
+  test("legacy Approved stock without receipt tracking still increases due", () => {
+    expect(calculateVendorDue({
+      openingDue: 500,
+      requirements: [{ id: "legacy-approved", status: "Approved", amount: 200 }],
+    })).toBe(700);
+    expect(calculateVendorDue({
+      requirements: [{
+        status: "Approved",
+        items: [{ quantity: 3, unitPrice: 50 }],
+      }],
+    })).toBe(150);
+    expect(calculateVendorExpectedDue([
+      { status: "Approved", amount: 200 },
+    ])).toBe(0);
   });
 });

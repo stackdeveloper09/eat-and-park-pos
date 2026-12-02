@@ -13,7 +13,10 @@ import { vendorCategory } from "./lib/vendorCategories";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import {
   buildVendorLedger,
+  calculateVendorExpectedDue,
+  calculateVendorReceivedStockTotal,
   calculateVendorDue,
+  getVendorRequirementStatus,
   getConfirmedVendorPaymentTotal,
 } from "./lib/vendorLedger";
 import { blobToDataUrl, compressVendorPhoto } from "./lib/vendorMedia";
@@ -30,10 +33,10 @@ const VENDOR_COPY = {
     overviewPayment: "Overview & Payment Request", stockRequests: "Stock Requests",
     paymentRequests: "Payment Requests", passbook: "Passbook · running balance",
     supplierAccount: "Supplier account", registeredPhone: "Registered phone",
-    currentDue: "Current Due", approvedStock: "Approved Stock", totalPaid: "Total Paid",
+    currentDue: "Current Due", approvedStock: "Expected due", receivedStock: "Received stock", totalPaid: "Total Paid",
     approvedOrder: "approved stock order", approvedOrders: "approved stock orders",
     openingDue: "Opening due", legacyCredit: "legacy credit", payments: "payments",
-    all: "All", pending: "Requested", approved: "Approved", rejected: "Rejected",
+    all: "All", pending: "Requested", approved: "Approved", received: "Received", partial: "Partial", rejected: "Rejected",
     confirmed: "Confirmed", disputed: "Disputed", awaitingConfirmation: "Approved · awaiting your confirmation",
     confirmReceived: "Paisa mil gaya", confirmNotReceived: "Paisa nahi mila",
     paymentDetails: "Payment details",
@@ -57,7 +60,7 @@ const VENDOR_COPY = {
     stopRecording: "Stop recording", attachPhoto: "Attach bill / slip photo", removeAttachment: "Remove attachment",
     attachmentReady: "Attachment ready. Tap Send message.", quickReplies: "Quick replies",
     quickOkay: "Okay, understood", quickStock: "On the way with stock", quickCall: "Please call me",
-    speakCurrentDue: "Listen to current due", speakApprovedStock: "Listen to approved stock",
+    speakCurrentDue: "Listen to current due", speakApprovedStock: "Listen to expected due",
     speakTotalPaid: "Listen to total paid", speakMessage: "Listen to message",
     noMicrophone: "Voice recording is not supported in this browser.",
     microphoneDenied: "Microphone access was denied. Allow microphone access and try again.",
@@ -84,10 +87,10 @@ const VENDOR_COPY = {
     overviewPayment: "खाता और भुगतान अनुरोध", stockRequests: "स्टॉक अनुरोध",
     paymentRequests: "भुगतान अनुरोध", passbook: "पासबुक · बाकी रकम",
     supplierAccount: "विक्रेता खाता", registeredPhone: "पंजीकृत फोन",
-    currentDue: "अभी बाकी", approvedStock: "स्वीकृत सामान", totalPaid: "कुल भुगतान",
+    currentDue: "अभी बाकी", approvedStock: "अनुमानित बाकी", receivedStock: "मिला हुआ सामान", totalPaid: "कुल भुगतान",
     approvedOrder: "स्वीकृत स्टॉक ऑर्डर", approvedOrders: "स्वीकृत स्टॉक ऑर्डर",
     openingDue: "पहले से बाकी", legacyCredit: "पुराना उधार", payments: "भुगतान",
-    all: "सभी", pending: "अनुरोधित", approved: "स्वीकृत", rejected: "अस्वीकृत",
+    all: "सभी", pending: "अनुरोधित", approved: "स्वीकृत", received: "मिला", partial: "आंशिक मिला", rejected: "अस्वीकृत",
     confirmed: "पुष्टि हुई", disputed: "भुगतान नहीं मिला", awaitingConfirmation: "स्वीकृत · आपकी पुष्टि बाकी",
     confirmReceived: "पैसा मिल गया", confirmNotReceived: "पैसा नहीं मिला",
     paymentDetails: "भुगतान विवरण",
@@ -111,7 +114,7 @@ const VENDOR_COPY = {
     stopRecording: "रिकॉर्डिंग रोकें", attachPhoto: "बिल / पर्ची की फोटो जोड़ें", removeAttachment: "फोटो हटाएँ",
     attachmentReady: "फाइल तैयार है। भेजने के लिए संदेश बटन दबाएँ।", quickReplies: "जल्दी जवाब",
     quickOkay: "ठीक है, समझ गया", quickStock: "सामान लेकर आ रहा हूँ", quickCall: "मुझे कॉल कर लीजिए",
-    speakCurrentDue: "बाकी रकम सुनें", speakApprovedStock: "स्वीकृत सामान सुनें",
+    speakCurrentDue: "बाकी रकम सुनें", speakApprovedStock: "अनुमानित बाकी सुनें",
     speakTotalPaid: "कुल भुगतान सुनें", speakMessage: "संदेश सुनें",
     noMicrophone: "इस ब्राउज़र में आवाज़ रिकॉर्ड नहीं हो सकती।",
     microphoneDenied: "माइक्रोफोन की अनुमति नहीं मिली। अनुमति देकर फिर कोशिश करें।",
@@ -203,6 +206,8 @@ function StatusBadge({ value, language = "en" }) {
       pending: "अनुरोधित",
       requested: "अनुरोधित",
       approved: "स्वीकृत",
+      received: "सामान मिला",
+      partial: "आंशिक सामान मिला",
       confirmed: "पुष्टि हुई",
       disputed: "भुगतान नहीं मिला",
       rejected: "अस्वीकृत",
@@ -733,10 +738,11 @@ export default function VendorPortal() {
   };
 
   const respondToRequirement = async (item, status) => {
-    if (item.status !== "Pending Vendor Approval") return;
+    if (!["Requested", "Pending Vendor Approval"].includes(item.status)) return;
     const remark = requirementRemarks[item.id] || "";
     let update = {
       status,
+      receiptRequired: true,
       vendorRemark: remark.trim(),
       respondedAt: nowMillis(),
     };
@@ -886,15 +892,18 @@ export default function VendorPortal() {
 
   const purchaseTotal = purchases.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
   const paidTotal = getConfirmedVendorPaymentTotal(payments, paymentRequests);
-  const approvedRequirements = requirements.filter((item) => item.status === "Approved");
-  const approvedStockTotal = approvedRequirements.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const expectedRequirements = requirements.filter((item) => item.receiptRequired === true
+    && ["Approved", "Partial"].includes(item.status));
+  const expectedDue = calculateVendorExpectedDue(requirements);
+  const receivedStockTotal = calculateVendorReceivedStockTotal(requirements);
   const totalDue = calculateVendorDue({
     openingDue: vendor?.openingDue, expenses: purchases, requirements, payments, paymentRequests,
   });
   const ledger = buildVendorLedger({
     openingDue: vendor?.openingDue, expenses: purchases, requirements, payments, paymentRequests,
   });
-  const pendingStockCount = requirements.filter((item) => item.status === "Pending Vendor Approval").length;
+  const pendingStockCount = requirements.filter((item) =>
+    ["Requested", "Pending Vendor Approval"].includes(item.status)).length;
   const pendingPaymentCount = paymentRequests.filter((item) => ["Pending", "Requested"].includes(item.status)).length;
   const inDateRange = (item) => {
     const date = String(item.date || (item.createdAt ? new Date(item.createdAt).toISOString().slice(0, 10) : ""));
@@ -904,18 +913,20 @@ export default function VendorPortal() {
   const matchesStatus = (status) => {
     const normalizedStatus = String(status || "").toLowerCase();
     return statusFilter === "all"
-      || (statusFilter === "pending" && ["pending", "requested"].includes(normalizedStatus))
+      || (statusFilter === "pending" && ["pending", "requested", "pending vendor approval"].includes(normalizedStatus))
       || normalizedStatus === statusFilter;
   };
   const filteredRequirements = requirements.filter((item) =>
-    matchesStatus(item.status || "Pending Vendor Approval")
+    matchesStatus(getVendorRequirementStatus(item) || "Requested")
     && inDateRange(item));
   const filteredPaymentRequests = paymentRequests.filter((item) =>
     matchesStatus(item.status || "Requested")
     && inDateRange(item));
   const filteredLedger = ledger.filter((item) => inDateRange(item)
     && (statusFilter === "all"
-      || (statusFilter === "approved" && item.kind === "purchase")
+      || (statusFilter === "received" && item.kind === "purchase"
+        && getVendorRequirementStatus(item) === "Received")
+      || (statusFilter === "partial" && item.kind === "purchase" && item.status === "Partial")
       || (statusFilter === "paid" && item.kind === "payment" && item.paymentStatus === "Confirmed")
       || (statusFilter === "pending" && item.kind === "payment" && item.paymentStatus === "Awaiting confirmation")
       || (statusFilter === "confirmed" && item.kind === "payment" && item.paymentStatus === "Confirmed")
@@ -1029,12 +1040,13 @@ export default function VendorPortal() {
                 <div className="vendor-portal-due-hero">
                   <div className="vendor-portal-summary-heading"><small>{t("currentDue")}</small>{readButton(`${t("currentDue")}: ${currency(totalDue)}`, t("speakCurrentDue"))}</div>
                   <strong aria-live="polite">{ledgerLoading ? t("loading") : currency(totalDue)}</strong>
-                  <span>{approvedRequirements.length} {approvedRequirements.length === 1 ? t("approvedOrder") : t("approvedOrders")}</span>
+                  <span>{expectedRequirements.length} {expectedRequirements.length === 1 ? t("approvedOrder") : t("approvedOrders")}</span>
                 </div>
                 <div className="vendor-portal-summary-grid">
                   <div className="vendor-portal-summary-card">
-                    <div className="vendor-portal-summary-heading"><small>{t("approvedStock")}</small>{readButton(`${t("approvedStock")}: ${currency(approvedStockTotal)}`, t("speakApprovedStock"))}</div>
-                    <strong>{ledgerLoading ? t("loading") : currency(approvedStockTotal)}</strong>
+                    <div className="vendor-portal-summary-heading"><small>{t("approvedStock")}</small>{readButton(`${t("approvedStock")}: ${currency(expectedDue)}`, t("speakApprovedStock"))}</div>
+                    <strong>{ledgerLoading ? t("loading") : currency(expectedDue)}</strong>
+                    <span>{t("receivedStock")}: {ledgerLoading ? t("loading") : currency(receivedStockTotal)}</span>
                   </div>
                   <div className="vendor-portal-summary-card">
                     <div className="vendor-portal-summary-heading"><small>{t("totalPaid")}</small>{readButton(`${t("totalPaid")}: ${currency(paidTotal)}`, t("speakTotalPaid"))}</div>
@@ -1042,7 +1054,8 @@ export default function VendorPortal() {
                   </div>
                 </div>
                 <div className="vendor-portal-muted vendor-portal-due-breakdown">
-                  {t("openingDue")} {currency(vendor.openingDue)} + {t("legacyCredit")} {currency(purchaseTotal)} + {t("approvedStock").toLowerCase()} {currency(approvedStockTotal)} − {t("payments")} {currency(paidTotal)}
+                  {t("openingDue")} {currency(vendor.openingDue)} + {t("legacyCredit")} {currency(purchaseTotal)} + {t("receivedStock").toLowerCase()} {currency(receivedStockTotal)} − {t("payments")} {currency(paidTotal)}
+                  <br />{t("approvedStock")} (not included): {currency(expectedDue)}
                 </div>
               </section>
 
@@ -1072,7 +1085,7 @@ export default function VendorPortal() {
 
               {["stock", "payments", "ledger"].includes(activeSection) && <div className="vendor-portal-filters">
                 <div className="vendor-portal-status-filters" aria-label={t("filterStatus")}>
-                  {[["all", t("all")], ["pending", t("pending")], ["approved", t("approved")], ["confirmed", t("confirmed")], ["disputed", t("disputed")], ["rejected", t("rejected")]].map(([value, label]) => (
+                  {[["all", t("all")], ["pending", t("pending")], ["approved", t("approved")], ["received", t("received")], ["partial", t("partial")], ["confirmed", t("confirmed")], ["disputed", t("disputed")], ["rejected", t("rejected")]].map(([value, label]) => (
                     <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={statusFilter === value}
                       onClick={() => setStatusFilter(value)}>{label}</button>
                   ))}
@@ -1093,7 +1106,7 @@ export default function VendorPortal() {
                         <strong className="vendor-portal-stock-description">
                           {(item.items || []).map((stock) => `${stock.name} × ${stock.quantity} ${stock.unit || ""}${stock.unitPrice == null ? "" : ` @ ${currency(stock.unitPrice)}`}`).join(" · ") || item.description || "Stock requirement"}
                         </strong>
-                        <StatusBadge value={item.status || "Pending Vendor Approval"} language={language} />
+                        <StatusBadge value={getVendorRequirementStatus(item) || "Requested"} language={language} />
                       </div>
                       <div className="vendor-portal-stock-meta">
                         <span className="vendor-status">{categoryLabel(requirementCategory(item))}</span>
@@ -1104,12 +1117,21 @@ export default function VendorPortal() {
                       {(item.photo?.dataUrl || requirementPhotos[item.id]) && <img className="vendor-portal-bill-photo"
                         src={(requirementPhotos[item.id] || item.photo).dataUrl} alt={t("billPhoto")} />}
                       <div className="vendor-portal-stock-amount">
-                        {item.status === "Pending Vendor Approval" && Number(item.amount) === 0
+                        {["Requested", "Pending Vendor Approval"].includes(item.status) && Number(item.amount) === 0
                           && (item.items || []).every((stock) => stock.unitPrice == null)
                           ? t("vendorToQuote")
-                          : currency(item.amount)}
+                          : item.receiptRequired === true && ["Approved", "Partial"].includes(item.status)
+                            ? `${t("approvedStock")}: ${currency(calculateVendorExpectedDue([item]))}`
+                            : ["Received", "Partial"].includes(item.status)
+                              || (item.status === "Approved" && item.receiptRequired !== true)
+                              ? `${t("receivedStock")}: ${currency(calculateVendorReceivedStockTotal([item]))}`
+                              : currency(item.amount)}
                       </div>
-                      {item.status === "Pending Vendor Approval" && <>
+                      {item.status === "Partial" && <>
+                        <div className="vendor-portal-muted">{t("receivedStock")}: {currency(calculateVendorReceivedStockTotal([item]))}</div>
+                        {item.receivedNote && <div className="vendor-portal-muted">{item.receivedNote}</div>}
+                      </>}
+                      {["Requested", "Pending Vendor Approval"].includes(item.status) && <>
                         <div className="vendor-portal-quote-grid">
                           {quoteItemsFor(item).map((stock, index) => (
                             <Fragment key={`${item.id}-${index}`}>
