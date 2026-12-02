@@ -2,7 +2,7 @@ const UNITS = [
   "kgs?", "kilo", "kilogram", "gm", "gms", "grams?", "g", "quintal", "kwintal",
   "ltr", "ltrs", "litres?", "liters?", "l", "ml",
   "pcs?", "pieces?", "nag", "dozen", "dozens", "dz", "darjan",
-  "packets?", "pkt", "pkts", "pouch(?:es)?", "sachet",
+  "packets?", "pkt", "pkts", "pct", "pcts", "pouch(?:es)?", "sachet",
   "box(?:es)?", "carton", "peti", "dibba", "dabba",
   "bags?", "bori", "bora", "katta",
   "tray", "trays", "crate", "crates",
@@ -17,20 +17,20 @@ const UNITS = [
 // Pehle match hone wali category jeetegi:
 // 1. Compound overrides (sauce, paste, masala powder, milk powder) sabse pehle
 const CATS = [
-  // 1. COMPOUND GROCERY OVERRIDES (taaki "tomato sauce" veg me aur "chicken masala" meat me na jaye)
+  // 1. COMPOUND GROCERY OVERRIDES (taaki "tomato sauce" veg me aur "chicken masala" chicken me na jaye)
   [
     "grocery",
     [
       "sauce", "sos", "ketchup", "puree", "paste", "vinegar", "sirka",
       "mayonnaise", "mayo", "schezwan", "oregano", "chilli flakes", "seasoning",
       "ginger garlic", "garlic paste", "ginger paste", "tamarind paste", "imli paste",
-      "tomato puree", "tomato ketchup", "tomato sauce", "chilli sauce", "soya sauce",
+      "tomato puree", "tomato ketchup", "tomato sauce", "chilli sauce", "green sauce", "soya sauce",
       "chicken masala", "mutton masala", "fish masala", "egg masala", "meat masala",
       "paneer masala", "shahi paneer", "kadai paneer", "butter chicken masala",
       "milk powder", "coconut milk", "peanut butter", "custard powder",
       "rose water", "gulab jal", "kewra", "essence", "food color", "food colour",
-      "सॉस", "सास", "केचप", "प्यूरी", "पेस्ट", "सिरका", "मेयोनीज", "शेजवान",
-      "अदरक लहसुन पेस्ट", "मिल्क पाउडर", "गुलाब जल", "केवड़ा"
+      "सॉस", "सास", "ग्रीन सॉस", "टोमैटो सॉस", "केचप", "प्यूरी", "पेस्ट", "सिरका",
+      "मेयोनीज", "शेजवान", "अदरक लहसुन पेस्ट", "मिल्क पाउडर", "गुलाब जल", "केवड़ा"
     ]
   ],
 
@@ -41,7 +41,7 @@ const CATS = [
       "container", "plastic container", "silver foil", "aluminium foil", "aluminum foil",
       "foil", "butter paper", "wrapping paper", "cling film", "food wrap",
       "tissue", "napkin", "paper napkin", "kitchen roll", "toilet roll",
-      "carry bag", "polythene", "panni", "jhola", "garbage bag", "dustbin bag",
+      "carry bag", "polythene", "panni", "jhola",
       "parcel", "packing", "parcel box", "biryani box", "pizza box", "sweet box",
       "paper plate", "paper cup", "paper glass", "disposable", "thali", "dona", "pattal",
       "spoon", "fork", "knife", "straw", "stirrer", "toothpick", "skewer", "bamboo stick",
@@ -51,7 +51,20 @@ const CATS = [
     ]
   ],
 
-  // 3. BEVERAGES & WATER
+  // 3. CLEANING & HOUSEKEEPING
+  [
+    "clean",
+    [
+      "vim", "dishwash", "pril", "surf", "detergent", "wheel", "tide", "rin",
+      "harpic", "phenyl", "finail", "lizol", "sanitizer", "handwash", "dettol", "soap", "sabun",
+      "scrubber", "juna", "steel wool", "sponge", "jhadu", "broom", "pocha", "mop",
+      "garbage bag", "dustbin bag", "clean", "cleaning",
+      "विम", "सर्फ", "डिटर्जेंट", "फिनाइल", "हार्पिक", "सैनिटाइजर", "हैंडवाश", "साबुन",
+      "जूना", "झाड़ू", "पोछा", "सफाई"
+    ]
+  ],
+
+  // 4. BEVERAGES & WATER
   [
     "bever",
     [
@@ -66,21 +79,21 @@ const CATS = [
     ]
   ],
 
-  // 4. GAS & FUEL
+  // 5. GAS & FUEL
   [
     "gas",
     [
       "gas", "cylinder", "cylendar", "lpg", "commercial cylinder", "bhatti",
       "charcoal", "coal", "koyla", "koila",
-      "गैस", "सिलेंडर", "भट्ठी", "कोयला"
+      "गैस", "सिलेंडर", "भट्ठी", "कोयला", "कोइला"
     ]
   ],
 
-  // 5. DAIRY, FROZEN & SOYA
+  // 6. DAIRY, FROZEN & SOYA
   [
     "dairy",
     [
-      "paneer", "cottage cheese", "chhena", "chena", "khoya", "mawa",
+      "paneer", "panir", "cottage cheese", "chhena", "chena", "khoya", "mawa",
       "doodh", "dudh", "milk", "full cream milk", "toned milk",
       "dahi", "curd", "yogurt", "mattha", "chhachh", "chach", "lassi",
       "butter", "makhan", "makkhan", "white butter", "nainu", "amul butter",
@@ -94,11 +107,20 @@ const CATS = [
     ]
   ],
 
-  // 6. MEAT, POULTRY, EGGS & SEAFOOD
+  // 7. POULTRY (Eggs pehle "Dairy & Poultry" me check honge, na milne par "Chicken" me)
   [
-    "meat",
+    "poultry",
     [
-      "chicken", "murga", "murg", "broiler", "desi chicken", "boneless chicken",
+      "egg", "eggs", "anda", "ande", "dim", "tray anda",
+      "अंडा", "अंडे"
+    ]
+  ],
+
+  // 8. CHICKEN, MEAT, EGGS & SEAFOOD
+  [
+    "chicken",
+    [
+      "chicken", "murga", "murg", "broiler", "desi chicken", "boneless chicken", "boneless",
       "chicken leg", "chicken breast", "chicken wings", "lollypop", "lollipop", "chicken keema",
       "mutton", "lamb", "gosht", "khassi", "bakra", "mutton keema", "boti", "nalli",
       "egg", "eggs", "anda", "ande", "dim", "tray anda",
@@ -109,14 +131,14 @@ const CATS = [
     ]
   ],
 
-  // 7. VEGETABLES, HERBS & FRESH FRUITS (English + Hindi + Bhojpuri)
+  // 9. VEGETABLES, HERBS & FRESH FRUITS (English + Hindi + Bhojpuri)
   [
     "veg",
     [
-      // Aloo / Pyaj / Tamatar / Mirch / Adrak / Lahsun
+      // Aloo / Pyaj / Tamatar / Mirch / Adrak / Lahsun (common typos included)
       "pyaj", "pyaz", "pyaaz", "piyaj", "piyaz", "onion", "red onion", "sambar onion",
       "hara pyaj", "sagga pyaj", "spring onion",
-      "aloo", "alu", "aalu", "alua", "potato", "baby potato", "pahadi aloo",
+      "aloo", "alu", "aalu", "aaloo", "allo", "allu", "alua", "potato", "baby potato", "pahadi aloo",
       "tamatar", "tamater", "tomato", "cherry tomato",
       "mirch", "mirchi", "mircha", "marcha", "chilli", "chili", "green chilli", "hari mirch",
       "lal mirch", "achari mirch", "motki mirch",
@@ -124,7 +146,7 @@ const CATS = [
       "lahsun", "lahasun", "lasun", "rasun", "garlic", "peeled garlic", "chhila lahsun",
 
       // Herbs & Saag
-      "dhaniya", "dhania", "dhaniya patta", "hara dhaniya", "coriander",
+      "dhaniya", "dhania", "dhniya", "dhaniya patta", "hara dhaniya", "coriander", "coriender",
       "pudina", "podina", "mint", "mint leaves",
       "kari patta", "kadi patta", "curry leaves", "meetha neem",
       "palak", "spinach", "saag", "sarson saag", "bathua", "chaulai", "methi saag", "hari methi",
@@ -145,8 +167,8 @@ const CATS = [
       "mooli", "muli", "murai", "radish",
       "matar", "hara matar", "chhimi", "peas", "green peas",
       "beans", "french beans", "sem", "bodi", "barbati", "cluster beans", "gawar",
-      "nimbu", "nebu", "nembu", "lembu", "lemon", "lime",
-      "capsicum", "shimla mirch", "shimla", "bell pepper", "yellow capsicum", "red capsicum",
+      "nimbu", "nibu", "neebu", "nebu", "nembu", "lembu", "lemon", "lime",
+      "capsicum", "capcicum", "shimla mirch", "shimla", "bell pepper", "yellow capsicum", "red capsicum",
       "mushroom", "khumbhi", "button mushroom",
       "baby corn", "sweet corn", "corn", "makai", "bhutta",
       "chukandar", "beetroot",
@@ -160,7 +182,7 @@ const CATS = [
       "broccoli", "brocoli", "zucchini", "jalapeno", "olive", "black olive", "green olive",
       "lettuce", "iceberg", "celery", "parsley", "basil", "bok choy", "pok choy", "asparagus",
 
-      // Fruits (for shakes, raita, garnish, fruit salad)
+      // Fruits
       "sabji", "sabzi", "vegetable", "vegetables", "veggies", "salad",
       "apple", "seb", "banana", "kela", "pineapple", "ananas", "pomegranate", "anar",
       "mango", "aam", "orange", "santra", "papaya", "papita", "watermelon", "tarbooj",
@@ -184,7 +206,7 @@ const CATS = [
     ]
   ],
 
-  // 8. GROCERY, KIRANA, SPICES, OILS, PULSES, DRY FRUITS & CLEANING
+  // 10. GROCERY, KIRANA, SPICES, OILS, PULSES & DRY FRUITS
   [
     "grocery",
     [
@@ -205,10 +227,10 @@ const CATS = [
       "dal", "daal", "arhar", "toor", "tuar", "rahar", "moong", "mung", "masoor",
       "chana", "chana dal", "urad", "urid", "kalai", "rajma", "chole", "chhole",
       "kabuli chana", "kala chana", "safed matar", "matar dal", "lobia",
-      "soyabean", "soya chunks", "soya badi", "nutrela",
+      "soyabean", "soyabin", "soya chunks", "soya badi", "nutrela",
 
       // Cooking Oils & Vanaspati
-      "tel", "oil", "refined", "refined oil", "mustard oil", "sarson tel", "karua tel",
+      "tel", "oil", "refined", "refind", "refined oil", "mustard oil", "sarson tel", "karua tel",
       "soya oil", "soyabean oil", "sunflower oil", "palm oil", "palmolein",
       "rice bran", "groundnut oil", "til oil", "sesame oil", "olive oil",
       "dalda", "vanaspati",
@@ -232,7 +254,7 @@ const CATS = [
       "garam masala", "chat masala", "chaat masala", "kitchen king",
       "pav bhaji masala", "biryani masala", "tandoori masala", "chana masala",
       "sambhar masala", "jaljeera", "pani puri masala", "raita masala",
-      "ajinomoto", "msg", "tasting powder", "citric acid", "nimbu sat", "tartaric",
+      "ajinomoto", "azinomoto", "msg", "tasting powder", "citric acid", "nimbu sat", "tartaric",
 
       // Salt, Sugar, Sweeteners & Baking
       "namak", "noon", "salt", "tata salt", "kala namak", "black salt", "sendha namak", "rock salt",
@@ -252,11 +274,6 @@ const CATS = [
       "papad", "achar", "pickle", "jam", "imli", "tamarind", "kokum",
       "bread", "pav", "bun", "burger bun", "kulcha", "pizza base", "rusk", "toast", "biscuit",
       "tea", "chai", "tea patti", "chai patti", "green tea", "coffee", "nescafe", "bru",
-
-      // Kitchen Cleaning & Housekeeping
-      "vim", "dishwash", "pril", "surf", "detergent", "wheel", "tide", "rin",
-      "harpic", "phenyl", "finail", "lizol", "sanitizer", "handwash", "dettol", "soap", "sabun",
-      "scrubber", "juna", "steel wool", "sponge", "jhadu", "broom", "pocha", "mop",
       "matchbox", "machis", "lighter", "agarbatti", "dhoop", "kapoor", "camphor",
       "grocery", "kirana", "ration", "rashan",
 
@@ -272,8 +289,7 @@ const CATS = [
       "मीठा सोडा", "बेकिंग पाउडर", "यीस्ट", "कस्टर्ड", "पापड़", "अचार", "जैम", "इमली",
       "ब्रेड", "पाव", "बन", "कुलचा", "पिज्जा बेस", "चाय पत्ती", "कॉफी",
       "काजू", "बादाम", "किशमिश", "पिस्ता", "अखरोट", "मगज", "तिल", "पोस्ता", "मखाना", "गरी", "मूंगफली",
-      "विम", "सर्फ", "डिटर्जेंट", "फिनाइल", "हार्पिक", "सैनिटाइजर", "हैंडवाश", "साबुन",
-      "जूना", "झाड़ू", "पोछा", "माचिस", "अगरबत्ती", "कपूर", "किराना", "राशन"
+      "माचिस", "अगरबत्ती", "कपूर", "किराना", "राशन"
     ]
   ]
 ]
@@ -298,6 +314,28 @@ function matchesKeyword(rawItem, normalizedItem, itemWordSet, keyword) {
     return itemWordSet.has(cleanKey)
   }
   return normalizedItem.includes(cleanKey) || rawItem.includes(keyword.toLowerCase())
+}
+
+function pickBestCandidate(candidates, itemWordSet, history) {
+  if (!candidates.length) return null
+  if (candidates.length === 1) return candidates[0].id
+
+  // 1. Agar vendor ke naam me item ka shabd ho (jaise "sonu pyaj shop" ya "Deepak paneer")
+  const namedVendor = candidates.find(v =>
+    normalizeMatchText(v.name).split(" ").some(word => word.length > 2 && itemWordSet.has(word))
+  )
+  if (namedVendor) return namedVendor.id
+
+  // 2. Agar history me is category ke kisi vendor se zyada order gaya ho
+  if (history.length) {
+    const counts = {}
+    history.forEach(h => { counts[h.vendorId] = (counts[h.vendorId] || 0) + 1 })
+    const top = [...candidates].sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0))[0]
+    if (counts[top.id]) return top.id
+  }
+
+  // 3. Default: category ka pehla active vendor auto-select karein
+  return candidates[0].id
 }
 
 export function parseStockList(text, defaultUnit = "kg") {
@@ -331,38 +369,41 @@ export function matchVendor(row, vendors, history = []) {
     const chosen = act.find(v => v.id === storedId)
     if (chosen) return { vendorId: chosen.id, candidates: [chosen.id] }
   } catch {}
+
   const named = act.find(v => row.line.toLowerCase().includes(String(v.name).toLowerCase()))
   if (named) return { vendorId: named.id, candidates: [named.id] }
+
   const normalizedItem = normalizeMatchText(row.item)
   const itemWordSet = new Set(normalizedItem.split(" ").filter(Boolean))
   const normalizedLine = ` ${normalizeMatchText(row.line)} `
+
   const categoryMatches = act.filter(v => {
     const category = normalizeMatchText(v.category)
     return category && (normalizedItem === category || normalizedLine.includes(` ${category} `))
   })
   if (categoryMatches.length) {
-    if (categoryMatches.length === 1) return { vendorId: categoryMatches[0].id, candidates: [categoryMatches[0].id] }
-    const namedVendor = categoryMatches.find(v => normalizeMatchText(v.name)
-      .split(" ").some(word => word.length > 2 && itemWordSet.has(word)))
-    return namedVendor
-      ? { vendorId: namedVendor.id, candidates: categoryMatches.map(v => v.id) }
-      : { vendorId: null, candidates: categoryMatches.map(v => v.id) }
+    return {
+      vendorId: pickBestCandidate(categoryMatches, itemWordSet, history),
+      candidates: categoryMatches.map(v => v.id)
+    }
   }
+
   const past = history.filter(h => String(h.item).toLowerCase() === row.item)
   if (past.length) {
     const c = {}; past.forEach(h => (c[h.vendorId] = (c[h.vendorId] || 0) + 1))
     const best = Object.keys(c).sort((a, b) => c[b] - c[a])[0]
     return { vendorId: best, candidates: [best] }
   }
+
   for (const [cat, words] of CATS) {
     if (words.some(w => matchesKeyword(row.item, normalizedItem, itemWordSet, w))) {
       const c = act.filter(v => String(v.category).toLowerCase().includes(cat))
-      if (c.length === 1) return { vendorId: c[0].id, candidates: [c[0].id] }
-      const namedVendor = c.find(v => normalizeMatchText(v.name)
-        .split(" ").some(word => word.length > 2 && itemWordSet.has(word)))
-      return namedVendor
-        ? { vendorId: namedVendor.id, candidates: c.map(v => v.id) }
-        : { vendorId: null, candidates: c.map(v => v.id) }
+      if (c.length) {
+        return {
+          vendorId: pickBestCandidate(c, itemWordSet, history),
+          candidates: c.map(v => v.id)
+        }
+      }
     }
   }
   return { vendorId: null, candidates: [] }
