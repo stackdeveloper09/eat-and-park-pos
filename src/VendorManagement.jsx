@@ -66,6 +66,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [drawerTab, setDrawerTab] = useState("Ledger");
   const [todayDate, setTodayDate] = useState(todayKey);
   const [expandedRequirementId, setExpandedRequirementId] = useState("");
+  const [cancellingRequirementId, setCancellingRequirementId] = useState("");
   const [requirementFormOpen, setRequirementFormOpen] = useState(false);
   const [stockPasteOpen, setStockPasteOpen] = useState(false);
   const [stockPasteText, setStockPasteText] = useState("");
@@ -489,6 +490,27 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       showNotice(`${vendor.name}'s account ${enabling ? "activated" : "deactivated"}.`);
     } catch (error) {
       showNotice(`Could not change vendor status: ${error.message}`, "error");
+    }
+  };
+
+  const cancelRequirement = async (entry) => {
+    if (!window.confirm(`Cancel ${selectedVendor(entry.vendorId)}'s pending stock requirement?`)) return;
+    setCancellingRequirementId(entry.id);
+    try {
+      await runTransaction(db, async (transaction) => {
+        const requirementRef = doc(db, "vendorRequirements", entry.id);
+        const snapshot = await transaction.get(requirementRef);
+        const status = String(snapshot.data()?.status || "Pending Vendor Approval").toLowerCase();
+        if (!snapshot.exists() || !status.startsWith("pending")) {
+          throw new Error("This stock requirement is no longer pending.");
+        }
+        transaction.update(requirementRef, { status: "Cancelled" });
+      });
+      showNotice("Pending stock requirement cancelled.");
+    } catch (error) {
+      showNotice(`Could not cancel stock requirement: ${error.message}`, "error");
+    } finally {
+      setCancellingRequirementId("");
     }
   };
 
@@ -1299,6 +1321,13 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                 {entry.photo?.dataUrl && <img className="vendor-message-photo" src={entry.photo.dataUrl} alt="Stock requirement bill or slip" />}
                 {entry.vendorRemark && <div className="vendor-requirement-remark">Vendor: {entry.vendorRemark}</div>}
                 {entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
+                {String(entry.status || "Pending Vendor Approval").toLowerCase().startsWith("pending") && (
+                  <button type="button" className={`${button} danger`}
+                    disabled={cancellingRequirementId === entry.id}
+                    onClick={() => cancelRequirement(entry)}>
+                    {cancellingRequirementId === entry.id ? "Cancelling…" : "Cancel requirement"}
+                  </button>
+                )}
                 {entry.status === "Approved" && <button type="button" className={button} onClick={() => openRequirementEditor(entry)}>Edit rates / quantity</button>}
               </div>}
             </article>
