@@ -1491,12 +1491,15 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             {categoryBusy === "__adding__" ? "Adding…" : "Add category"}
           </button>
         </form>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="vendor-category-list">
           {categories.filter((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category)).map((category) => {
             const assignedCount = vendorRows.filter((vendor) => vendor.category === category).length;
             return (
-              <div key={category} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 8px", border: "1px solid #30394c", borderRadius: 10 }}>
-                <span>{category} · {assignedCount} vendor{assignedCount === 1 ? "" : "s"}</span>
+              <div key={category} className="vendor-category-row">
+                <span className="vendor-category-label">
+                  <strong title={formatVendorName(category)}>{formatVendorName(category)}</strong>
+                  <small>· {assignedCount} vendor{assignedCount === 1 ? "" : "s"}</small>
+                </span>
                 <button type="button" className={`${button} danger`} aria-label={`Delete ${category} category`}
                   title={assignedCount ? "Reassign its vendors before deleting" : "Delete unused category"}
                   disabled={Boolean(categoryBusy) || assignedCount > 0}
@@ -1763,8 +1766,12 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         <div className="vendor-grid" style={{ marginBottom: 12 }}>
           <select className={field} value={vendorId} onChange={(event) => setVendorId(event.target.value)}><option value="">All vendors</option>{vendorRows.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}</select>
           <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Requested">Requested</option><option value="Pending Vendor Approval">Pending Vendor Approval (legacy)</option><option value="Pending">Pending (legacy)</option><option value="Approved">Approved · expected</option><option value="Received">Received</option><option value="Partial">Partial</option><option value="Confirmed">Confirmed</option><option value="Disputed">Disputed</option><option value="Rejected">Rejected</option><option value="Paid">Paid</option></select>
-          <input className={field} type="date" aria-label="Filter from date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
-          <input className={field} type="date" aria-label="Filter to date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
+          <label className="vendor-labeled-field">From date
+            <input className={field} type="date" aria-label="Filter from date" placeholder="From date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
+          </label>
+          <label className="vendor-labeled-field">To date
+            <input className={field} type="date" aria-label="Filter to date" placeholder="To date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
+          </label>
         </div>
         {sectionTab === "requirements" && <>
         <div aria-label="Filter requirements by category" style={{ display: "flex", gap: 7, overflowX: "auto", padding: "0 0 10px" }}>
@@ -1897,10 +1904,10 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
               {ledgerMonths.map((month) => <option key={month} value={month}>{ledgerMonthLabel(month)}</option>)}
             </select>
           </label>
-          <label className="vendor-labeled-field">From
+          <label className="vendor-labeled-field">From date
             <input className={field} aria-label="Ledger from date" type="date" value={ledgerFrom} onChange={(event) => setLedgerFrom(event.target.value)} />
           </label>
-          <label className="vendor-labeled-field">To
+          <label className="vendor-labeled-field">To date
             <input className={field} aria-label="Ledger to date" type="date" value={ledgerTo} onChange={(event) => setLedgerTo(event.target.value)} />
           </label>
           <label className="vendor-labeled-field">Status
@@ -1917,7 +1924,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
               onClick={() => setLedgerView(value)}>{label}</button>
           ))}
         </div>
-        <div className="vendor-account-metrics" aria-label="Ledger period summary">
+        <div className="vendor-account-metrics vendor-ledger-summary" aria-label="Ledger period summary">
           <div><span>Total Liya</span><strong>{money(ledgerSummary.received)}</strong></div>
           <div><span>Total Diya</span><strong>{money(ledgerSummary.paid)}</strong></div>
           <div>
@@ -1961,7 +1968,27 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
 
       {sectionTab === "payments" && <section className="vendor-card" style={{ marginTop: 14 }}>
         <h2 style={{ fontSize: 16, marginBottom: 8 }}>Payment history</h2>
-        <div style={{ overflowX: "auto" }}>
+        <div className="vendor-payment-history-mobile">
+          {filteredPayments.map((payment) => (
+            <article key={payment.id} className="vendor-payment-history-card">
+              <div className="vendor-payment-history-heading">
+                <strong>{selectedVendor(payment.vendorId)}</strong>
+                <Status value={paymentStatusLabel(payment)} />
+              </div>
+              <div className="vendor-payment-history-meta">
+                <span>{payment.date || stampDate(payment.createdAt)} · {String(payment.mode || "cash").toUpperCase()}{payment.reference ? ` · Ref ${payment.reference}` : ""}{payment.note ? ` · ${payment.note}` : ""}</span>
+                <strong>{money(payment.amount)}</strong>
+              </div>
+              <div className="vendor-payment-history-actions">
+                <button type="button" className={button} onClick={() => setPaymentEditor({ ...payment, date: payment.date || todayKey(), mode: payment.mode || "cash", note: payment.note || "", reference: payment.reference || "" })}>Edit</button>
+                <button type="button" className={`${button} danger`} onClick={() => removePayment(payment)}>Delete</button>
+              </div>
+            </article>
+          ))}
+          {!filteredPayments.length && <div style={{ color: "#8592a7", padding: "12px 0", fontSize: 12 }}>No payments match the filters.</div>}
+        </div>
+        <div className="vendor-payment-history-table">
+          <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 620, textAlign: "left", fontSize: 11 }}>
           <thead><tr style={{ color: "#8592a7" }}>{["Date", "Vendor", "Mode / reference", "Amount", "Actions"].map((heading) => <th key={heading} style={{ padding: "9px 8px", borderBottom: "1px solid #30394c" }}>{heading}</th>)}</tr></thead>
           <tbody>{filteredPayments.map((payment) => (
@@ -1975,8 +2002,9 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           ))}
           </tbody>
         </table>
-        </div>
+          </div>
         {!filteredPayments.length && <div style={{ color: "#8592a7", padding: "12px 0", fontSize: 12 }}>No payments match the filters.</div>}
+        </div>
       </section>}
 
       {drawerVendor && (
