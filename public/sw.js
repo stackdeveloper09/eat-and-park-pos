@@ -1,5 +1,5 @@
-const CACHE_NAME = "eat-and-park-shell-v2";
-const APP_PAGES = ["/", "/staff", "/delivery", "/attendance"];
+const CACHE_NAME = "eat-and-park-shell-v3";
+const APP_PAGES = ["/", "/staff", "/delivery", "/attendance", "/vendor", "/vendor/"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
@@ -25,6 +25,7 @@ self.addEventListener("install", (event) => {
       "/staff-manifest.json",
       "/delivery-manifest.json",
       "/attendance-manifest.json",
+      "/vendor-manifest.json",
       "/icons/customer-180.png",
       "/icons/customer-192.png",
       "/icons/customer-512.png",
