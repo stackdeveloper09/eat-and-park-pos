@@ -8,6 +8,7 @@ import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
 import { collectVendorCategories, vendorCategory, VENDOR_ITEM_TEMPLATES } from "./lib/vendorCategories";
 import { compressVendorPhoto } from "./lib/vendorMedia";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
+import { matchVendor, parseStockList } from "./lib/parseStockList";
 import "./VendorManagement.css";
 
 const todayKey = () => {
@@ -54,6 +55,10 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [todayDate, setTodayDate] = useState(todayKey);
   const [expandedRequirementId, setExpandedRequirementId] = useState("");
   const [requirementFormOpen, setRequirementFormOpen] = useState(false);
+  const [stockPasteOpen, setStockPasteOpen] = useState(false);
+  const [stockPasteText, setStockPasteText] = useState("");
+  const [stockPasteRows, setStockPasteRows] = useState([]);
+  const [stockPasteBusy, setStockPasteBusy] = useState(false);
   const [messages, setMessages] = useState([]);
   const [messageVendorId, setMessageVendorId] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
@@ -475,56 +480,129 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     }
   };
 
-  const sendRequirement = async (event) => {
-    event.preventDefault();
-    if (!requirement.category || !requirement.vendorId || !vendorsForRequirement.some((vendor) => vendor.id === requirement.vendorId)
-      || !requirement.items.length || requirement.items.some((item) => !item.name.trim()
-      || item.name.trim().length > 100 || !Number.isFinite(Number(item.quantity))
-      || !(Number(item.quantity) > 0)
-      || !item.unit.trim() || item.unit.trim().length > 20
-      || (item.unitPrice.trim() && (!Number.isFinite(Number(item.unitPrice)) || !(Number(item.unitPrice) >= 0))))
-      || !Number.isFinite(itemTotal) || itemTotal < 0 || itemTotal > 100000000) {
-      showNotice("Choose a vendor and enter valid stock items and quantities.", "error");
+  const parsePastedStock = () => {
+    const history = requirements.flatMap((entry) => (entry.items || []).map((item) => ({
+      item: item.name,
+      vendorId: entry.vendorId,
+    })));
+    const rows = parseStockList(stockPasteText).map((row, index) => ({
+      ...row,
+      id: `${Date.now()}-${index}`,
+      ...matchVendor(row, vendors, history),
+    }));
+    setStockPasteRows(rows);
+    if (!rows.length) showNotice("Paste a list with at least one item to parse.", "error");
+  };
+
+  const updateStockPasteRow = (id, changes) => {
+    setStockPasteRows((rows) => rows.map((row) => row.id === id ? { ...row, ...changes } : row));
+  };
+
+  const sendAllPastedStock = async () => {
+    if (!stockPasteRows.length) {
+      showNotice("Parse a stock list first.", "error");
       return;
     }
-    const targetVendor = vendorsForRequirement.find((vendor) => vendor.id === requirement.vendorId);
+    if (stockPasteRows.some((row) => !row.vendorId)) {
+      showNotice("Choose a vendor for every unmatched item before sending.", "error");
+      return;
+    }
+    const groups = new Map();
+    stockPasteRows.forEach((row) => {
+      if (!groups.has(row.vendorId)) groups.set(row.vendorId, []);
+      groups.get(row.vendorId).push(row);
+    });
+    setStockPasteBusy(true);
+    try {
+      for (const [targetVendorId, rows] of groups) {
+        const targetVendor = vendors.find((vendor) => vendor.id === targetVendorId);
+        if (!targetVendor) {
+          showNotice("A selected vendor is no longer available.", "error");
+          return;
+        }
+        const sent = await sendRequirement(null, {
+          category: vendorCategory(targetVendor),
+          vendorId: targetVendor.id,
+          note: "",
+          items: rows.map((row) => ({
+            name: row.item,
+            quantity: String(row.qty),
+            unit: row.unit,
+            unitPrice: "",
+          })),
+        }, { keepForm: true });
+        if (!sent) return;
+      }
+      setStockPasteText("");
+      setStockPasteRows([]);
+      setStockPasteOpen(false);
+      showNotice(`Stock requirements sent to ${groups.size} vendor${groups.size === 1 ? "" : "s"}.`);
+    } finally {
+      setStockPasteBusy(false);
+    }
+  };
+
+  const sendRequirement = async (event, draft = requirement, options = {}) => {
+    event?.preventDefault?.();
+    const draftItems = draft.items || [];
+    const draftTotal = draftItems.reduce((sum, item) =>
+      sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
+    const allowedVendors = activeVendors.filter((vendor) => vendorCategory(vendor) === draft.category);
+    if (!draft.category || !draft.vendorId || !allowedVendors.some((vendor) => vendor.id === draft.vendorId)
+      || !draftItems.length || draftItems.some((item) => !String(item.name || "").trim()
+      || String(item.name).trim().length > 100 || !Number.isFinite(Number(item.quantity))
+      || !(Number(item.quantity) > 0)
+      || !String(item.unit || "").trim() || String(item.unit).trim().length > 20
+      || (String(item.unitPrice || "").trim() && (!Number.isFinite(Number(item.unitPrice)) || !(Number(item.unitPrice) >= 0))))
+      || !Number.isFinite(draftTotal) || draftTotal < 0 || draftTotal > 100000000) {
+      showNotice("Choose a vendor and enter valid stock items and quantities.", "error");
+      return false;
+    }
+    const targetVendor = allowedVendors.find((vendor) => vendor.id === draft.vendorId);
+    const photo = options.keepForm ? null : requirementPhoto;
     setSaving(true);
     try {
       await addDoc(collection(db, "vendorRequirements"), {
-        vendorId: requirement.vendorId,
-        category: requirement.category,
-        items: requirement.items.map((item) => ({
+        vendorId: draft.vendorId,
+        category: draft.category,
+        items: draftItems.map((item) => ({
           name: item.name.trim(),
           quantity: Number(item.quantity),
           unit: item.unit.trim(),
-          unitPrice: item.unitPrice.trim() ? Number(item.unitPrice) : null,
-          total: item.unitPrice.trim() ? Number(item.quantity) * Number(item.unitPrice) : null,
+          unitPrice: String(item.unitPrice || "").trim() ? Number(item.unitPrice) : null,
+          total: String(item.unitPrice || "").trim() ? Number(item.quantity) * Number(item.unitPrice) : null,
         })),
-        amount: itemTotal,
-        note: requirement.note.trim(),
+        amount: draftTotal,
+        note: String(draft.note || "").trim(),
         status: "Pending Vendor Approval",
         date: todayKey(),
         createdAt: nowMillis(),
         createdBy: auth.currentUser?.uid || "",
-        ...(requirementPhoto ? { photo: requirementPhoto } : {}),
+        ...(photo ? { photo } : {}),
       });
       const message = [
         `Namaste ${targetVendor.name},`,
         "Stock requirement from Eat & Park:",
-        `Category: ${requirement.category}`,
+        `Category: ${draft.category}`,
         "Items:",
-        ...requirement.items.map((item) => `• ${item.name.trim()} — ${item.quantity} ${item.unit.trim()}`),
-        requirement.note.trim() ? `Note: ${requirement.note.trim()}` : "",
+        ...draftItems.map((item) => `• ${item.name.trim()} — ${item.quantity} ${item.unit.trim()}`),
+        String(draft.note || "").trim() ? `Note: ${String(draft.note).trim()}` : "",
         `Vendor Portal: ${window.location.origin}/vendor`,
       ].filter(Boolean).join("\n");
       const shareUrl = whatsappUrl(targetVendor.phone, message);
       setPendingShare(shareUrl ? { url: shareUrl, vendorName: targetVendor.name } : null);
-      setRequirement({ category: "", vendorId: "", note: "", items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }] });
-      setRequirementPhoto(null);
+      if (!options.keepForm) {
+        setRequirement({ category: "", vendorId: "", note: "", items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }] });
+        setRequirementPhoto(null);
+      }
       showNotice(shareUrl
         ? "Stock requirement saved. Send it to the vendor on WhatsApp."
         : "Stock requirement saved. Add a valid vendor phone number to share it on WhatsApp.");
-    } catch (error) { showNotice(`Could not send requirement: ${error.message}`, "error"); }
+      return true;
+    } catch (error) {
+      showNotice(`Could not send requirement: ${error.message}`, "error");
+      return false;
+    }
     finally { setSaving(false); }
   };
 
@@ -706,6 +784,31 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     setDrawerTab(tab);
     setLedgerVendorId(id);
   };
+  const unmatchedStockRows = stockPasteRows.filter((row) => !row.vendorId);
+  const matchedStockVendorIds = [...new Set(stockPasteRows.filter((row) => row.vendorId).map((row) => row.vendorId))];
+  const renderStockPasteRow = (row) => (
+    <div className="vendor-stock-paste-row" key={row.id} style={{
+      display: "grid",
+      gridTemplateColumns: "minmax(140px, 1.5fr) minmax(75px, .6fr) minmax(80px, .7fr) minmax(135px, 1.2fr) auto",
+      gap: 6,
+      alignItems: "center",
+      minWidth: isMobile ? 560 : 0,
+    }}>
+      <input className={field} aria-label="Stock item" value={row.item} disabled={stockPasteBusy}
+        onChange={(event) => updateStockPasteRow(row.id, { item: event.target.value })} />
+      <input className={field} aria-label="Stock quantity" type="number" min="0.01" step="0.01" value={row.qty} disabled={stockPasteBusy}
+        onChange={(event) => updateStockPasteRow(row.id, { qty: event.target.value })} />
+      <input className={field} aria-label="Stock unit" value={row.unit} disabled={stockPasteBusy}
+        onChange={(event) => updateStockPasteRow(row.id, { unit: event.target.value })} />
+      <select className={field} aria-label="Stock vendor" value={row.vendorId || ""} disabled={stockPasteBusy}
+        onChange={(event) => updateStockPasteRow(row.id, { vendorId: event.target.value || null })}>
+        <option value="">Choose vendor</option>
+        {activeVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
+      </select>
+      <button type="button" className={`${button} danger`} aria-label={`Delete ${row.item}`}
+        disabled={stockPasteBusy} onClick={() => setStockPasteRows((rows) => rows.filter((entry) => entry.id !== row.id))}>×</button>
+    </div>
+  );
 
   return (
     <div className="attendance-vendor">
@@ -928,6 +1031,43 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       <div className="vendor-grid" style={{ alignItems: "start" }}>
         {sectionTab === "requirements" && (
         <div className="vendor-requirement-compose">
+          <section className="vendor-card" style={{ display: "grid", gap: 8, padding: 12 }}>
+            <button type="button" className={button} aria-expanded={stockPasteOpen} onClick={() => setStockPasteOpen((open) => !open)}>
+              {stockPasteOpen ? "− Hide Paste list" : "+ Paste list"}
+            </button>
+            {stockPasteOpen && <>
+              <textarea className={field} rows={4} value={stockPasteText}
+                onChange={(event) => setStockPasteText(event.target.value)}
+                placeholder={"Paste items, e.g.\n2 kg onion\npaneer 5 kg"} aria-label="Paste stock list" />
+              <button type="button" className={`${button} primary`} onClick={parsePastedStock} disabled={stockPasteBusy}>Parse</button>
+              {!!stockPasteRows.length && <div style={{ display: "grid", gap: 10 }}>
+                <div style={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(140px, 1.5fr) minmax(75px, .6fr) minmax(80px, .7fr) minmax(135px, 1.2fr) auto",
+                  gap: 6,
+                  minWidth: isMobile ? 560 : 0,
+                  color: "#9ba8ba",
+                  fontSize: 9,
+                  fontWeight: 800,
+                }}>
+                  <span>Item</span><span>Qty</span><span>Unit</span><span>Vendor</span><span />
+                </div>
+                {!!unmatchedStockRows.length && <section style={{ display: "grid", gap: 6, overflowX: "auto" }}>
+                  <strong style={{ color: "#ffd09b", fontSize: 12 }}>Unmatched items</strong>
+                  {unmatchedStockRows.map(renderStockPasteRow)}
+                </section>}
+                {matchedStockVendorIds.map((id) => (
+                  <section key={id} style={{ display: "grid", gap: 6, overflowX: "auto" }}>
+                    <strong style={{ color: "#ffd09b", fontSize: 12 }}>{selectedVendor(id)}</strong>
+                    {stockPasteRows.filter((row) => row.vendorId === id).map(renderStockPasteRow)}
+                  </section>
+                ))}
+                <button type="button" className={`${button} primary`} onClick={sendAllPastedStock} disabled={stockPasteBusy}>
+                  {stockPasteBusy ? "Sending…" : "Send all"}
+                </button>
+              </div>}
+            </>}
+          </section>
           <button type="button" className={`${button} primary vendor-new-requirement`} onClick={() => setRequirementFormOpen((open) => !open)}>
             {requirementFormOpen ? "− Close form" : "+ New requirement"}
           </button>
