@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, query, runTransaction, setDoc,
+  addDoc, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, query, runTransaction, setDoc,
   updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "./firebase";
@@ -8,7 +8,7 @@ import { buildVendorLedger, calculateVendorDue } from "./lib/vendorLedger";
 import { collectVendorCategories, vendorCategory, VENDOR_ITEM_TEMPLATES } from "./lib/vendorCategories";
 import { compressVendorPhoto } from "./lib/vendorMedia";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
-import { matchVendor, parseStockList } from "./lib/parseStockList";
+import { matchVendor, parseStockList, rememberVendor } from "./lib/parseStockList";
 import "./VendorManagement.css";
 
 const todayKey = () => {
@@ -29,6 +29,17 @@ const whatsappUrl = (phone, message) => {
   const normalizedPhone = normalizeIndianPhone(phone);
   return normalizedPhone ? `https://wa.me/91${normalizedPhone}?text=${encodeURIComponent(message)}` : "";
 };
+const createRequirementDraft = () => ({
+  clientRequestId: crypto.randomUUID(),
+  category: "",
+  vendorId: "",
+  note: "",
+  items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }],
+});
+const snapshotRows = (snapshot) => Array.from(new Map(snapshot.docs.map((entry) => [
+  entry.id,
+  { id: entry.id, ...entry.data() },
+])).values());
 
 function Status({ value }) {
   const status = String(value || "Pending").toLowerCase();
@@ -38,6 +49,7 @@ function Status({ value }) {
 export default function VendorManagement({ isMobile, waiterName, canManageVendorAccess = false }) {
   const noticeTimerRef = useRef(null);
   const pendingMessageReadsRef = useRef(new Set());
+  const sendingRef = useRef(false);
   const [vendors, setVendors] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [requirements, setRequirements] = useState([]);
@@ -74,7 +86,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [accountOpen, setAccountOpen] = useState(false);
   const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
   const [editingVendor, setEditingVendor] = useState("");
-  const [requirement, setRequirement] = useState({ category: "", vendorId: "", note: "", items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }] });
+  const [requirement, setRequirement] = useState(createRequirementDraft);
   const [requirementPhoto, setRequirementPhoto] = useState(null);
   const [requestAmounts, setRequestAmounts] = useState({});
   const [paymentForm, setPaymentForm] = useState({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "" });
@@ -99,24 +111,24 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     };
     const unsubscribers = [
       onSnapshot(collection(db, "vendors"), (snapshot) => {
-        setVendors(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))
+        setVendors(snapshotRows(snapshot)
           .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))));
         markLoaded("vendors");
       }, handleError),
       onSnapshot(query(collection(db, "expenses"), where("mode", "==", "credit")), (snapshot) => {
-        setExpenses(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+        setExpenses(snapshotRows(snapshot));
         markLoaded("expenses");
       }, handleError),
       onSnapshot(collection(db, "vendorRequirements"), (snapshot) => {
-        setRequirements(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+        setRequirements(snapshotRows(snapshot));
         markLoaded("requirements");
       }, handleError),
       onSnapshot(collection(db, "vendorPaymentRequests"), (snapshot) => {
-        setPaymentRequests(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+        setPaymentRequests(snapshotRows(snapshot));
         markLoaded("paymentRequests");
       }, handleError),
       onSnapshot(collection(db, "vendorPayments"), (snapshot) => {
-        setPayments(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+        setPayments(snapshotRows(snapshot));
         markLoaded("payments");
       }, handleError),
       onSnapshot(doc(db, "vendorSettings", "main"), (snapshot) => {
@@ -126,7 +138,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     ];
     if (canManageVendorAccess) {
       unsubscribers.push(onSnapshot(collection(db, "vendorMessages"), (snapshot) => {
-        setMessages(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))
+        setMessages(snapshotRows(snapshot)
           .sort((left, right) => Number(left.createdAt || 0) - Number(right.createdAt || 0)));
         markLoaded("messages");
       }, handleError));
@@ -485,11 +497,20 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       item: item.name,
       vendorId: entry.vendorId,
     })));
-    const rows = parseStockList(stockPasteText).map((row, index) => ({
+    const parsedRows = parseStockList(stockPasteText).map((row, index) => ({
       ...row,
       id: `${Date.now()}-${index}`,
-      ...matchVendor(row, vendors, history),
+      clientRequestIds: {},
+      ...matchVendor(row, vendors.map((v) => ({ ...v, category: vendorCategory(v) })), history),
     }));
+    const mergedRows = new Map();
+    parsedRows.forEach((row) => {
+      const key = JSON.stringify([row.vendorId || "", row.item.toLowerCase(), row.unit.toLowerCase()]);
+      const existing = mergedRows.get(key);
+      if (existing) existing.qty += row.qty;
+      else mergedRows.set(key, row);
+    });
+    const rows = [...mergedRows.values()];
     setStockPasteRows(rows);
     if (!rows.length) showNotice("Paste a list with at least one item to parse.", "error");
   };
@@ -499,28 +520,37 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   };
 
   const sendAllPastedStock = async () => {
-    if (!stockPasteRows.length) {
-      showNotice("Parse a stock list first.", "error");
-      return;
-    }
-    if (stockPasteRows.some((row) => !row.vendorId)) {
-      showNotice("Choose a vendor for every unmatched item before sending.", "error");
-      return;
-    }
-    const groups = new Map();
-    stockPasteRows.forEach((row) => {
-      if (!groups.has(row.vendorId)) groups.set(row.vendorId, []);
-      groups.get(row.vendorId).push(row);
-    });
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setStockPasteBusy(true);
     try {
+      if (!stockPasteRows.length) {
+        showNotice("Parse a stock list first.", "error");
+        return;
+      }
+      if (stockPasteRows.some((row) => !row.vendorId)) {
+        showNotice("Choose a vendor for every unmatched item before sending.", "error");
+        return;
+      }
+      const groups = new Map();
+      stockPasteRows.forEach((row) => {
+        if (!groups.has(row.vendorId)) groups.set(row.vendorId, []);
+        groups.get(row.vendorId).push(row);
+      });
       for (const [targetVendorId, rows] of groups) {
         const targetVendor = vendors.find((vendor) => vendor.id === targetVendorId);
         if (!targetVendor) {
           showNotice("A selected vendor is no longer available.", "error");
           return;
         }
-        const sent = await sendRequirement(null, {
+        const clientRequestId = rows.map((row) => row.clientRequestIds?.[targetVendorId]).find(Boolean)
+          || crypto.randomUUID();
+        const rowIds = new Set(rows.map((row) => row.id));
+        setStockPasteRows((currentRows) => currentRows.map((row) => rowIds.has(row.id) ? {
+          ...row,
+          clientRequestIds: { ...row.clientRequestIds, [targetVendorId]: clientRequestId },
+        } : row));
+        const sent = await sendRequirement({
           category: vendorCategory(targetVendor),
           vendorId: targetVendor.id,
           note: "",
@@ -530,39 +560,59 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             unit: row.unit,
             unitPrice: "",
           })),
-        }, { keepForm: true });
+        }, { keepForm: true, fromBatch: true, clientRequestId });
         if (!sent) return;
       }
+      stockPasteRows.forEach((row) => rememberVendor(row.item, row.vendorId));
       setStockPasteText("");
       setStockPasteRows([]);
       setStockPasteOpen(false);
       showNotice(`Stock requirements sent to ${groups.size} vendor${groups.size === 1 ? "" : "s"}.`);
     } finally {
       setStockPasteBusy(false);
+      sendingRef.current = false;
     }
   };
 
-  const sendRequirement = async (event, draft = requirement, options = {}) => {
-    event?.preventDefault?.();
-    const draftItems = draft.items || [];
-    const draftTotal = draftItems.reduce((sum, item) =>
-      sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
-    const allowedVendors = activeVendors.filter((vendor) => vendorCategory(vendor) === draft.category);
-    if (!draft.category || !draft.vendorId || !allowedVendors.some((vendor) => vendor.id === draft.vendorId)
-      || !draftItems.length || draftItems.some((item) => !String(item.name || "").trim()
-      || String(item.name).trim().length > 100 || !Number.isFinite(Number(item.quantity))
-      || !(Number(item.quantity) > 0)
-      || !String(item.unit || "").trim() || String(item.unit).trim().length > 20
-      || (String(item.unitPrice || "").trim() && (!Number.isFinite(Number(item.unitPrice)) || !(Number(item.unitPrice) >= 0))))
-      || !Number.isFinite(draftTotal) || draftTotal < 0 || draftTotal > 100000000) {
-      showNotice("Choose a vendor and enter valid stock items and quantities.", "error");
-      return false;
+  const sendRequirement = async (draft = requirement, options = {}) => {
+    const fromBatch = options.fromBatch === true;
+    if (!fromBatch) {
+      if (sendingRef.current) return false;
+      sendingRef.current = true;
+      setSaving(true);
     }
-    const targetVendor = allowedVendors.find((vendor) => vendor.id === draft.vendorId);
-    const photo = options.keepForm ? null : requirementPhoto;
-    setSaving(true);
     try {
+      const draftItems = draft.items || [];
+      const draftTotal = draftItems.reduce((sum, item) =>
+        sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
+      const allowedVendors = activeVendors.filter((vendor) => vendorCategory(vendor) === draft.category);
+      if (!draft.category || !draft.vendorId || !allowedVendors.some((vendor) => vendor.id === draft.vendorId)
+        || !draftItems.length || draftItems.some((item) => !String(item.name || "").trim()
+        || String(item.name).trim().length > 100 || !Number.isFinite(Number(item.quantity))
+        || !(Number(item.quantity) > 0)
+        || !String(item.unit || "").trim() || String(item.unit).trim().length > 20
+        || (String(item.unitPrice || "").trim() && (!Number.isFinite(Number(item.unitPrice)) || !(Number(item.unitPrice) >= 0))))
+        || !Number.isFinite(draftTotal) || draftTotal < 0 || draftTotal > 100000000) {
+        showNotice("Choose a vendor and enter valid stock items and quantities.", "error");
+        return false;
+      }
+      const targetVendor = allowedVendors.find((vendor) => vendor.id === draft.vendorId);
+      const clientRequestId = options.clientRequestId || draft.clientRequestId || crypto.randomUUID();
+      const existingRequests = await getDocs(query(
+        collection(db, "vendorRequirements"),
+        where("clientRequestId", "==", clientRequestId),
+      ));
+      if (existingRequests.docs.some((entry) => entry.data().vendorId === draft.vendorId)) {
+        if (!options.keepForm) {
+          setRequirement(createRequirementDraft());
+          setRequirementPhoto(null);
+        }
+        showNotice("This requirement was already sent.");
+        return true;
+      }
+      const photo = options.keepForm ? null : requirementPhoto;
       await addDoc(collection(db, "vendorRequirements"), {
+        clientRequestId,
         vendorId: draft.vendorId,
         category: draft.category,
         items: draftItems.map((item) => ({
@@ -592,7 +642,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       const shareUrl = whatsappUrl(targetVendor.phone, message);
       setPendingShare(shareUrl ? { url: shareUrl, vendorName: targetVendor.name } : null);
       if (!options.keepForm) {
-        setRequirement({ category: "", vendorId: "", note: "", items: [{ name: "", quantity: "1", unit: "kg", unitPrice: "" }] });
+        setRequirement(createRequirementDraft());
         setRequirementPhoto(null);
       }
       showNotice(shareUrl
@@ -603,7 +653,12 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       showNotice(`Could not send requirement: ${error.message}`, "error");
       return false;
     }
-    finally { setSaving(false); }
+    finally {
+      if (!fromBatch) {
+        setSaving(false);
+        sendingRef.current = false;
+      }
+    }
   };
 
   const openRequirementEditor = (entry) => {
@@ -786,7 +841,11 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   };
   const unmatchedStockRows = stockPasteRows.filter((row) => !row.vendorId);
   const matchedStockVendorIds = [...new Set(stockPasteRows.filter((row) => row.vendorId).map((row) => row.vendorId))];
-  const renderStockPasteRow = (row) => (
+  const renderStockPasteRow = (row) => {
+    const rowVendors = !row.vendorId && row.candidates?.length
+      ? activeVendors.filter((vendor) => row.candidates.includes(vendor.id))
+      : activeVendors;
+    return (
     <div className="vendor-stock-paste-row" key={row.id} style={{
       display: "grid",
       gridTemplateColumns: "minmax(140px, 1.5fr) minmax(75px, .6fr) minmax(80px, .7fr) minmax(135px, 1.2fr) auto",
@@ -801,14 +860,19 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       <input className={field} aria-label="Stock unit" value={row.unit} disabled={stockPasteBusy}
         onChange={(event) => updateStockPasteRow(row.id, { unit: event.target.value })} />
       <select className={field} aria-label="Stock vendor" value={row.vendorId || ""} disabled={stockPasteBusy}
-        onChange={(event) => updateStockPasteRow(row.id, { vendorId: event.target.value || null })}>
+        onChange={(event) => {
+          const selectedVendorId = event.target.value || null;
+          if (selectedVendorId) rememberVendor(row.item, selectedVendorId);
+          updateStockPasteRow(row.id, { vendorId: selectedVendorId });
+        }}>
         <option value="">Choose vendor</option>
-        {activeVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
+        {rowVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
       </select>
       <button type="button" className={`${button} danger`} aria-label={`Delete ${row.item}`}
         disabled={stockPasteBusy} onClick={() => setStockPasteRows((rows) => rows.filter((entry) => entry.id !== row.id))}>×</button>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="attendance-vendor">
@@ -1071,7 +1135,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           <button type="button" className={`${button} primary vendor-new-requirement`} onClick={() => setRequirementFormOpen((open) => !open)}>
             {requirementFormOpen ? "− Close form" : "+ New requirement"}
           </button>
-          {requirementFormOpen && <form className="vendor-card" onSubmit={sendRequirement}>
+          {requirementFormOpen && <form className="vendor-card" onSubmit={(event) => event.preventDefault()}>
           <h2 style={{ fontSize: 16, marginBottom: 14 }}>Send stock requirement</h2>
           <div style={{ display: "grid", gap: 10 }}>
             <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Step 1 · Category
@@ -1128,7 +1192,10 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             </label>
           </div>
           <div style={{ color: "#9ba8ba", fontSize: 12, margin: "10px 0" }}>Requirement total: <strong style={{ color: "#f5f7fb" }}>{requirement.items.some((item) => item.unitPrice.trim()) ? money(itemTotal) : "Vendor to quote"}</strong> · Pending approval does not change due.</div>
-          <button type="submit" className={`${button} primary`} disabled={saving || !activeVendors.length}>{saving ? "Sending…" : "Send for vendor approval"}</button>
+          <button type="button" className={`${button} primary`} onClick={() => sendRequirement()}
+            disabled={saving || stockPasteBusy || !activeVendors.length}>
+            {saving || stockPasteBusy ? "Sending…" : "Send for vendor approval"}
+          </button>
           </form>}
         </div>
         )}

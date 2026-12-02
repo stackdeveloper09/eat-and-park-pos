@@ -22,6 +22,7 @@ export function parseStockList(text, defaultUnit = "kg") {
   return cleanWhatsApp(text).split(/\n|;|,(?!\d{3})/).map(raw => {
     let s = raw.trim().replace(/^\s*(\d+[.)]|[-*•])\s+/, "")
     if (!s) return null
+    s = s.replace(/[–—]/g, "-")
     if (!/[A-Za-z\u0900-\u097F]/.test(s)) return null          // sirf number/phone
     if (/^\+?\d[\d\s-]{8,}$/.test(s)) return null               // phone number
     if (/:\s*$/.test(s)) return null                            // heading
@@ -40,6 +41,14 @@ export function parseStockList(text, defaultUnit = "kg") {
 // vendors: [{id,name,category,active}], history: [{item, vendorId}]
 export function matchVendor(row, vendors, history = []) {
   const act = vendors.filter(v => v.active !== false)
+  try {
+    const choices = JSON.parse(localStorage.getItem("vendorItemChoice") || "{}")
+    const storedId = choices && typeof choices === "object" && !Array.isArray(choices)
+      ? choices[String(row.item || "").trim().toLowerCase()]
+      : ""
+    const chosen = act.find(v => v.id === storedId)
+    if (chosen) return { vendorId: chosen.id, candidates: [chosen.id] }
+  } catch {}
   const named = act.find(v => row.line.toLowerCase().includes(String(v.name).toLowerCase()))
   if (named) return { vendorId: named.id, candidates: [named.id] }
   const past = history.filter(h => String(h.item).toLowerCase() === row.item)
@@ -50,9 +59,26 @@ export function matchVendor(row, vendors, history = []) {
   }
   for (const [cat, words] of CATS) {
     if (words.some(w => row.item.includes(w))) {
-      const c = act.filter(v => String(v.category).toLowerCase().includes(cat)).map(v => v.id)
-      return { vendorId: c.length === 1 ? c[0] : null, candidates: c }
+      const c = act.filter(v => String(v.category).toLowerCase().includes(cat))
+      if (c.length === 1) return { vendorId: c[0].id, candidates: [c[0].id] }
+      const itemWords = row.item.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+      const namedVendor = c.find(v => String(v.name).toLowerCase()
+        .split(/[^\p{L}\p{N}]+/u).some(word => word.length > 2 && itemWords.includes(word)))
+      return namedVendor
+        ? { vendorId: namedVendor.id, candidates: c.map(v => v.id) }
+        : { vendorId: null, candidates: c.map(v => v.id) }
     }
   }
   return { vendorId: null, candidates: [] }
+}
+
+export function rememberVendor(item, vendorId) {
+  try {
+    const key = String(item || "").trim().toLowerCase()
+    if (!key || !vendorId) return
+    const stored = JSON.parse(localStorage.getItem("vendorItemChoice") || "{}")
+    const choices = stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {}
+    choices[key] = vendorId
+    localStorage.setItem("vendorItemChoice", JSON.stringify(choices))
+  } catch {}
 }
