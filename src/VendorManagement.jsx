@@ -500,6 +500,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     const parsedRows = parseStockList(stockPasteText).map((row, index) => ({
       ...row,
       id: `${Date.now()}-${index}`,
+      rowId: `${Date.now()}-${index}`,
       clientRequestIds: {},
       ...matchVendor(row, vendors.map((v) => ({ ...v, category: vendorCategory(v) })), history),
     }));
@@ -515,8 +516,8 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     if (!rows.length) showNotice("Paste a list with at least one item to parse.", "error");
   };
 
-  const updateStockPasteRow = (id, changes) => {
-    setStockPasteRows((rows) => rows.map((row) => row.id === id ? { ...row, ...changes } : row));
+  const updateStockPasteRow = (rowId, changes) => {
+    setStockPasteRows((rows) => rows.map((row) => row.rowId === rowId ? { ...row, ...changes } : row));
   };
 
   const sendAllPastedStock = async () => {
@@ -842,11 +843,14 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const unmatchedStockRows = stockPasteRows.filter((row) => !row.vendorId);
   const matchedStockVendorIds = [...new Set(stockPasteRows.filter((row) => row.vendorId).map((row) => row.vendorId))];
   const renderStockPasteRow = (row) => {
-    const rowVendors = !row.vendorId && row.candidates?.length
-      ? activeVendors.filter((vendor) => row.candidates.includes(vendor.id))
-      : activeVendors;
+    const candidateVendors = (row.candidates || [])
+      .map((id) => activeVendors.find((vendor) => String(vendor.id) === String(id)))
+      .filter(Boolean);
+    const otherVendors = activeVendors.filter((vendor) => !candidateVendors
+      .some((candidate) => String(candidate.id) === String(vendor.id)));
+    const firstOptions = candidateVendors.length ? candidateVendors : activeVendors;
     return (
-    <div className="vendor-stock-paste-row" key={row.id} style={{
+    <div className="vendor-stock-paste-row" key={row.rowId} style={{
       display: "grid",
       gridTemplateColumns: "minmax(140px, 1.5fr) minmax(75px, .6fr) minmax(80px, .7fr) minmax(135px, 1.2fr) auto",
       gap: 6,
@@ -854,22 +858,27 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       minWidth: isMobile ? 560 : 0,
     }}>
       <input className={field} aria-label="Stock item" value={row.item} disabled={stockPasteBusy}
-        onChange={(event) => updateStockPasteRow(row.id, { item: event.target.value })} />
+        onChange={(event) => updateStockPasteRow(row.rowId, { item: event.target.value })} />
       <input className={field} aria-label="Stock quantity" type="number" min="0.01" step="0.01" value={row.qty} disabled={stockPasteBusy}
-        onChange={(event) => updateStockPasteRow(row.id, { qty: event.target.value })} />
+        onChange={(event) => updateStockPasteRow(row.rowId, { qty: event.target.value })} />
       <input className={field} aria-label="Stock unit" value={row.unit} disabled={stockPasteBusy}
-        onChange={(event) => updateStockPasteRow(row.id, { unit: event.target.value })} />
-      <select className={field} aria-label="Stock vendor" value={row.vendorId || ""} disabled={stockPasteBusy}
+        onChange={(event) => updateStockPasteRow(row.rowId, { unit: event.target.value })} />
+      <select className={field} aria-label="Stock vendor" value={row.vendorId || ""}
+        style={{ pointerEvents: "auto", position: "relative", zIndex: 2 }}
         onChange={(event) => {
-          const selectedVendorId = event.target.value || null;
-          if (selectedVendorId) rememberVendor(row.item, selectedVendorId);
-          updateStockPasteRow(row.id, { vendorId: selectedVendorId });
+          rememberVendor(row.item, event.target.value);
+          setStockPasteRows((prev) => prev.map((r) => r.rowId === row.rowId
+            ? { ...r, vendorId: event.target.value }
+            : r));
         }}>
         <option value="">Choose vendor</option>
-        {rowVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
+        {firstOptions.map((vendor) => <option key={vendor.id} value={String(vendor.id)}>{vendor.name}</option>)}
+        {!!candidateVendors.length && !!otherVendors.length && <optgroup label="Other vendors">
+          {otherVendors.map((vendor) => <option key={vendor.id} value={String(vendor.id)}>{vendor.name}</option>)}
+        </optgroup>}
       </select>
       <button type="button" className={`${button} danger`} aria-label={`Delete ${row.item}`}
-        disabled={stockPasteBusy} onClick={() => setStockPasteRows((rows) => rows.filter((entry) => entry.id !== row.id))}>×</button>
+        disabled={stockPasteBusy} onClick={() => setStockPasteRows((rows) => rows.filter((entry) => entry.rowId !== row.rowId))}>×</button>
     </div>
     );
   };
