@@ -1899,6 +1899,8 @@
 
 .vendor-portal-receipt-modal {
   width: min(100%, 480px);
+  max-width: 100%;
+  box-sizing: border-box;
   max-height: min(86vh, 720px);
   overflow: auto;
   padding: 20px;
