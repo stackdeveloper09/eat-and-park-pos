@@ -893,6 +893,48 @@
   border-top: 1px solid #293448;
 }
 
+.vendor-requirement-status-group {
+  margin-top: 12px;
+}
+
+.vendor-requirement-status-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid #2e241f;
+  border-radius: 10px 10px 0 0;
+  background: #1c1613;
+  color: #fb923c;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.vendor-requirement-status-count {
+  display: inline-grid;
+  min-width: 22px;
+  min-height: 22px;
+  place-items: center;
+  padding: 0 6px;
+  border: 1px solid #4a2d1d;
+  border-radius: 999px;
+  background: #2a1c14;
+  color: #fff;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vendor-requirement-status-empty {
+  padding: 10px 11px;
+  border: 1px solid #2e241f;
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+  color: #a89f99;
+  font-size: 11px;
+}
+
 .vendor-requirement-summary {
   display: grid;
   grid-template-columns: minmax(100px, 1.3fr) minmax(85px, 1fr) auto minmax(100px, auto) minmax(90px, auto) 16px;

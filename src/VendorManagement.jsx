@@ -483,6 +483,46 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
     })
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  const requirementStatusKey = (entry) => String(getVendorRequirementStatus(entry) || "Requested").trim().toLowerCase();
+  const requirementStatusSections = [
+    {
+      key: "requested",
+      title: "Requested",
+      alwaysShow: true,
+      entries: allRequirements.filter((entry) =>
+        ["requested", "pending", "pending vendor approval"].includes(requirementStatusKey(entry))),
+    },
+    {
+      key: "received",
+      title: "Received",
+      alwaysShow: true,
+      entries: allRequirements.filter((entry) => requirementStatusKey(entry) === "received"),
+    },
+    {
+      key: "cancelled",
+      title: "Cancelled / Rejected",
+      alwaysShow: true,
+      entries: allRequirements.filter((entry) =>
+        requirementStatusKey(entry).includes("cancel") || requirementStatusKey(entry).includes("reject")),
+    },
+    {
+      key: "approved",
+      title: "Approved · expected",
+      entries: allRequirements.filter((entry) => requirementStatusKey(entry) === "approved"),
+    },
+    {
+      key: "partial",
+      title: "Partial",
+      entries: allRequirements.filter((entry) => requirementStatusKey(entry) === "partial"),
+    },
+    {
+      key: "other",
+      title: "Other statuses",
+      entries: allRequirements.filter((entry) => ![
+        "requested", "pending", "pending vendor approval", "received", "rejected", "approved", "partial",
+      ].includes(requirementStatusKey(entry)) && !requirementStatusKey(entry).includes("cancel")),
+    },
+  ];
   const allPaymentRequests = paymentRequests
     .filter((entry) => !vendorId || entry.vendorId === vendorId)
     .filter((entry) => matchesVendorSearch(entry.vendorId, entry.note, entry.reference, entry.amount, entry.status))
@@ -1974,7 +2014,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         <h2 style={{ fontSize: 16, marginBottom: 12 }}>{sectionTab === "requirements" ? "Stock requirements" : "Incoming payment requests"}</h2>
         <div className="vendor-grid" style={{ marginBottom: 12 }}>
           <select className={field} value={vendorId} onChange={(event) => setVendorId(event.target.value)}><option value="">All vendors</option>{vendorRows.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}</select>
-          <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Requested">Requested</option><option value="Pending Vendor Approval">Pending Vendor Approval (legacy)</option><option value="Pending">Pending (legacy)</option><option value="Approved">Approved · expected</option><option value="Received">Received</option><option value="Partial">Partial</option><option value="Confirmed">Confirmed</option><option value="Disputed">Disputed</option><option value="Rejected">Rejected</option><option value="Paid">Paid</option></select>
+          <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Requested">Requested</option><option value="Pending Vendor Approval">Pending Vendor Approval (legacy)</option><option value="Pending">Pending (legacy)</option><option value="Approved">Approved · expected</option><option value="Received">Received</option><option value="Partial">Partial</option><option value="Confirmed">Confirmed</option><option value="Disputed">Disputed</option><option value="Rejected">Rejected</option><option value="Cancelled">Cancelled</option><option value="Canceled">Canceled</option><option value="Paid">Paid</option></select>
           <label className="vendor-labeled-field">From date
             <input className={field} type="date" aria-label="Filter from date" placeholder="From date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
           </label>
@@ -1989,7 +2029,14 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             onClick={() => setRequirementCategoryFilter(category)}>{category === "all" ? "All categories" : category}</button>)}
         </div>
         <h3 style={{ fontSize: 13, color: "#c4ccda", margin: "14px 0 8px" }}>Stock requirements</h3>
-        {allRequirements.map((entry) => {
+        {requirementStatusSections.filter((group) => group.alwaysShow || group.entries.length > 0).map((group) => (
+          <div className="vendor-requirement-status-group" key={group.key}>
+            <h4 className="vendor-requirement-status-heading">
+              <span>{group.title}</span><span className="vendor-requirement-status-count">{group.entries.length}</span>
+            </h4>
+            {group.entries.length === 0
+              ? <div className="vendor-requirement-status-empty">No {group.title.toLowerCase()} stock requirements.</div>
+              : group.entries.map((entry) => {
           const expanded = expandedRequirementId === entry.id;
           const displayStatus = getVendorRequirementStatus(entry);
           const amount = ["Requested", "Pending Vendor Approval"].includes(entry.status) && Number(entry.amount) === 0
@@ -2050,8 +2097,9 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
               </div>}
             </article>
           );
-        })}
-        {!allRequirements.length && <div style={{ color: "#8592a7", fontSize: 12 }}>No stock requirements match the filters.</div>}
+            })}
+          </div>
+        ))}
         </>}
         {sectionTab === "payments" && <>
         <h3 style={{ fontSize: 13, color: "#c4ccda", margin: "18px 0 8px" }}>Incoming small / advance payment requests</h3>
