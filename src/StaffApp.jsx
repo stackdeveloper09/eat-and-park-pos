@@ -533,46 +533,71 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper input { min-height: 30px !important; height: 30px !important; }
   .ep-pos-root .ep-pos-remove-item { min-height: 30px !important; height: 30px; }
   .ep-pos-root .ep-pos-order-footer {
-    display: grid !important;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas:
-      "rates payment"
-      "summary payment"
-      "summary actions";
-    grid-template-rows: 36px 30px auto;
-    align-content: end;
-    align-items: end;
-    gap: 3px 8px;
-    padding: 5px 7px !important;
+    display: flex !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    flex-direction: column !important;
+    align-items: stretch;
+    gap: 4px;
+    max-height: none;
+    overflow: visible;
+    padding: 6px 8px !important;
   }
-  .ep-pos-root .ep-pos-billing-rates { grid-area: rates; min-height: 38px; grid-template-rows: 36px; gap: 3px; padding: 0; border: 0; }
+  .ep-pos-root .ep-pos-billing-rates { flex: 0 0 auto; width: 100%; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 40px; gap: 5px; padding: 2px 0; border: 0; }
   .ep-pos-root .ep-pos-detail-trigger,
-  .ep-pos-root .ep-pos-advance-control { min-height: 36px; padding: 2px 5px; font-size: 10px; }
-  .ep-pos-root .ep-pos-detail-trigger strong { font-size: 9px; }
-  .ep-pos-root .ep-pos-advance-control input { height: 18px; font-size: 11px; }
-  .ep-pos-root .ep-pos-payment-summary { grid-area: summary; align-self: stretch; gap: 2px; }
+  .ep-pos-root .ep-pos-advance-control { min-width: 0; min-height: 40px; padding: 3px 6px; font-size: 10px; }
+  .ep-pos-root .ep-pos-detail-trigger strong { max-width: 100%; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .ep-pos-root .ep-pos-advance-control { line-height: 1.1; }
+  .ep-pos-root .ep-pos-advance-control input { min-width: 0; height: 20px; font-size: 11px; }
+  .ep-pos-root .ep-pos-payment-summary { width: 100%; gap: 2px; }
   .ep-pos-root .ep-pos-payment-summary__lines { gap: 1px; font-size: 10px; line-height: 1.15; }
   .ep-pos-root .ep-pos-summary-pair { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-  .ep-pos-root .ep-pos-summary-pair > span { display: flex; justify-content: space-between; gap: 3px; min-width: 0; white-space: nowrap; font-size: 9px; }
+  .ep-pos-root .ep-pos-summary-pair > span { display: flex; justify-content: space-between; gap: 3px; min-width: 0; white-space: nowrap; font-size: 10px; }
   .ep-pos-root .ep-pos-summary-pair > span strong { white-space: nowrap; }
   .ep-pos-root .ep-pos-payment-summary__total { padding-top: 2px; font-size: 11px; }
-  .ep-pos-root .ep-pos-amount-bar { min-height: 36px; padding: 0 7px; font-size: 11px; }
-  .ep-pos-root .ep-pos-amount-bar strong { font-size: 15px; }
-  .ep-pos-root .ep-pos-payment-controls { grid-area: payment; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; min-width: 0; }
+  .ep-pos-root .ep-pos-amount-bar { width: 100%; min-height: 40px; margin: 0; padding: 0 8px; box-sizing: border-box; font-size: 12px; }
+  .ep-pos-root .ep-pos-amount-bar strong { font-size: 16px; }
+  .ep-pos-root .ep-pos-payment-controls { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
   .ep-pos-root .ep-payment-bar { padding: 0; border: 0; }
-  .ep-pos-root .ep-payment-bar > div { display: block !important; }
-  .ep-pos-root .ep-pos-payment-label { display: none; }
-  .ep-pos-root .ep-payment-options { gap: 3px; }
-  .ep-pos-root .ep-payment-options button { min-height: 34px; padding: 3px 2px; font-size: 11px; }
-  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs { gap: 3px; }
-  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs input { min-width: 70px; min-height: 30px; height: 30px; padding: 3px 5px; font-size: 10px; }
-  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs button { min-height: 30px; padding: 3px 5px; font-size: 9px; }
-  .ep-pos-root .ep-pos-primary-actions { grid-area: actions; min-width: 0; }
+  .ep-pos-root .ep-payment-bar > div { display: flex !important; align-items: center; gap: 6px !important; }
+  .ep-pos-root .ep-pos-payment-label { display: block; flex: 0 0 auto; }
+  .ep-pos-root .ep-payment-options { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+  .ep-pos-root .ep-payment-options button { flex: 1 1 72px; min-width: 0; min-height: 40px; padding: 4px; font-size: 12px; white-space: nowrap; }
+  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; min-width: 0; }
+  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs input { flex: 1 1 220px; width: auto; min-width: 0; min-height: 36px; height: 36px; padding: 5px 8px; font-size: 12px; }
+  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs button { flex: 0 0 auto; min-height: 36px; padding: 4px 7px; font-size: 10px; }
+  .ep-pos-root .ep-pos-primary-actions { width: 100%; min-width: 0; }
   .ep-pos-root .ep-pos-primary-actions .ep-pos-collect-pay,
-  .ep-pos-root .ep-pos-primary-actions .ep-pos-place-order { min-height: 38px; margin: 0; padding: 6px; font-size: 12px; }
-  .ep-pos-root .ep-pos-order-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; margin-top: 3px; }
-  .ep-pos-root .ep-pos-order-actions button { min-height: 28px; padding: 3px; font-size: 9px; }
-  .ep-pos-root .ep-pos-cancel-order { margin-top: 0; padding: 2px 5px; font-size: 9px; }
+  .ep-pos-root .ep-pos-primary-actions .ep-pos-place-order { min-height: 44px; margin: 0; padding: 8px 10px; font-size: 14px; }
+  .ep-pos-root .ep-pos-order-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 4px; }
+  .ep-pos-root .ep-pos-order-actions button { min-height: 40px; padding: 5px; font-size: 13px; }
+  .ep-pos-root .ep-pos-cancel-order { margin-top: 2px; padding: 4px 8px; font-size: 11px; }
+}
+.ep-pos-root .ep-pos-order-footer { display: flex !important; flex: 0 0 auto !important; flex-shrink: 0 !important; flex-direction: column !important; align-items: stretch; gap: 4px; max-height: none; overflow: visible; }
+.ep-pos-root .ep-pos-order-items { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+.ep-pos-root .ep-pos-billing-rates { display: grid; flex: 0 0 auto; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 40px; gap: 5px; }
+.ep-pos-root .ep-pos-detail-trigger,
+.ep-pos-root .ep-pos-advance-control { min-width: 0; overflow: hidden; }
+.ep-pos-root .ep-pos-detail-trigger > span,
+.ep-pos-root .ep-pos-advance-control > span { max-width: 100%; overflow: hidden; font-size: 10px; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.ep-pos-root .ep-pos-advance-control input { min-width: 0; }
+.ep-pos-root .ep-pos-payment-summary { gap: 2px; width: 100%; }
+.ep-pos-root .ep-pos-payment-summary__lines { gap: 1px; }
+.ep-pos-root .ep-pos-payment-summary__total { display: flex; }
+.ep-pos-root .ep-pos-amount-bar { width: 100%; margin: 0; box-sizing: border-box; }
+.ep-pos-root .ep-pos-payment-controls { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
+.ep-pos-root .ep-payment-options { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; min-width: 0; }
+.ep-pos-root .ep-payment-options button { flex: 1 1 64px; min-width: 0; white-space: nowrap; }
+.ep-pos-root .ep-payment-inputs { display: flex; flex-wrap: wrap; width: 100%; min-width: 0; gap: 4px; }
+.ep-pos-root .ep-payment-inputs input { flex: 1 1 220px; width: auto; min-width: 0; }
+.ep-pos-root .ep-pos-payment-summary__advance { display: flex; justify-content: space-between; gap: 8px; padding-top: 2px; color: #514638; font-size: 11px; }
+.ep-pos-root .ep-pos-payment-summary__advance strong { color: #332f2a; font-variant-numeric: tabular-nums; }
+.ep-pos-root .ep-pos-primary-actions { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
+.ep-pos-root .ep-pos-order-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.ep-pos-root .ep-pos-order-actions button { min-width: 0; min-height: 40px; padding: 5px; font-size: 13px; overflow-wrap: anywhere; }
+.ep-pos-root .ep-pos-cancel-order { align-self: center; margin: 0; }
+@media (min-width: 769px) {
+  .ep-pos-root .ep-pos-order-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 `;
 
@@ -3871,7 +3896,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const advanceInvalid = !addMoreMode && String(advanceReceived).trim() !== ""
     && (!Number.isFinite(Number(advanceReceived)) || Number(advanceReceived) < 0 || Number(advanceReceived) > totalAmount);
   const cashInvalid = existingOrder && payMode === "cash" && balanceDue > 0
-    && (cashReceived === "" || !Number.isFinite(Number(cashReceived)) || Number(cashReceived) < balanceDue);
+    && cashReceived.trim() !== ""
+    && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived) < balanceDue);
+  const showBillTotal = addMoreMode || discAmt > 0 || gstRate > 0 || billTotals.advance > 0 || cashDiscount > 0;
   const discountPreviewRate = Math.min(100, Math.max(0, Number(discountDraft) || 0));
   const discountPreviewAmount = Math.round(grossSub * discountPreviewRate / 100);
   const gstPreviewTotals = calcBillTotals({
@@ -3886,7 +3913,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const gstPreviewTotal = gstPreviewTotals.total;
   const splitAmounts = splitPayment(balanceDue, splitCash === "" ? balanceDue : splitCash);
   const partialAmounts = partialPayment(balanceDue, splitCash, partialOnline);
-  const cashBalance = cashReceived === "" ? null : Math.max(0, Number(cashReceived) - balanceDue);
+  const enteredCash = cashReceived.trim() === "" ? balanceDue : Number(cashReceived);
+  const cashBalance = Number.isFinite(enteredCash) && enteredCash > balanceDue ? enteredCash - balanceDue : null;
   const cashSuggestions = [
     { label: "Exact", amount: balanceDue },
     { label: "+100", amount: Math.ceil(balanceDue / 100) * 100 },
@@ -4133,7 +4161,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const handlePaidPrint = async () => {
     if (!existingOrder || addMoreMode || placing) return;
     if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
-    if (payMode === "cash" && balanceDue > 0 && (cashReceived === "" || !Number.isFinite(Number(cashReceived)) || Number(cashReceived) < balanceDue)) {
+    if (payMode === "cash" && balanceDue > 0 && cashReceived.trim() !== ""
+      && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived) < balanceDue)) {
       toast(`Cash received ${inr(balanceDue)} se kam nahi ho sakta`, "warning");
       return;
     }
@@ -4540,7 +4569,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </div>
             )}
             <div className="ep-pos-payment-summary">
-              <div className="ep-pos-payment-summary__lines">
+              {showBillTotal && <div className="ep-pos-payment-summary__lines">
                 <div className="ep-pos-summary-pair">
                   <span>Subtotal <strong>{inr(billTotals.subTotal)}</strong></span>
                   {discAmt > 0 && <span>Discount <strong>−{inr(discAmt)}</strong></span>}
@@ -4549,13 +4578,13 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   <span>CGST @{gstRate / 2}% <strong>{inr(billTotals.cgst)}</strong></span>
                   <span>SGST @{gstRate / 2}% <strong>{inr(billTotals.sgst)}</strong></span>
                 </div>}
-                {(cashDiscount > 0 || !addMoreMode && billTotals.advance > 0) && <div className="ep-pos-summary-pair">
+                {cashDiscount > 0 && <div className="ep-pos-summary-pair">
                   {cashDiscount > 0 && <span>Cash disc. <strong>−{inr(cashDiscount)}</strong></span>}
-                  {!addMoreMode && billTotals.advance > 0 && <span>Advance <strong>−{inr(billTotals.advance)}</strong></span>}
                 </div>}
                 {addMoreMode && <div><span>Running / New items</span><strong>{inr(existingSubtotal)} / {inr(cartSubtotal)}</strong></div>}
-              </div>
-              <div className="ep-pos-payment-summary__total"><span>Total</span><strong>{inr(addMoreMode ? grossSub : totalAmount)}</strong></div>
+              </div>}
+              {showBillTotal && <div className="ep-pos-payment-summary__total"><span>Total</span><strong>{inr(addMoreMode ? grossSub : totalAmount)}</strong></div>}
+              {!addMoreMode && billTotals.advance > 0 && <div className="ep-pos-payment-summary__advance"><span>Advance Received</span><strong>−{inr(billTotals.advance)}</strong></div>}
               <div className="ep-pos-amount-bar"><span>Amount to be paid</span><strong>{inr(addMoreMode ? grossSub : balanceDue)}</strong></div>
             </div>
             {!addMoreMode && (
@@ -4609,8 +4638,12 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   <button onClick={handleSaveBill} disabled={placing || !!existingOrder.paid}>Save changes</button>
                   <button onClick={() => printKOT(existingOrder)} disabled={placing}>Print KOT</button>
                   <button onClick={handlePrintBill} disabled={placing}>Print invoice</button>
-                  {onSplit && !existingOrder.paid && (existingOrder.items || []).length > 1 && (
-                    <button onClick={() => onSplit(existingOrder)} disabled={placing}>✂ Split bill</button>
+                  {onSplit && !existingOrder.paid && (
+                    <button
+                      onClick={() => onSplit(existingOrder)}
+                      disabled={placing || (existingOrder.items || []).length <= 1}
+                      title={(existingOrder.items || []).length <= 1 ? "Add another item to split this bill" : "Split bill"}
+                    >✂ Split bill</button>
                   )}
                   {!existingOrder.paid && onSwitchAdd && (
                     <button onClick={onSwitchAdd} disabled={placing}>+ Add items</button>
