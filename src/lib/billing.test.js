@@ -1,5 +1,38 @@
 import { describe, expect, test } from "vitest";
-import { collectedAmount, outstandingDue, partialPayment, paymentBreakdown, splitPayment } from "./billing.js";
+import {
+  calcBillTotals, collectedAmount, outstandingDue, partialPayment, paymentBreakdown, splitPayment,
+} from "./billing.js";
+
+describe("calcBillTotals", () => {
+  const items = [{ price: 1000, qty: 3 }, { price: 150, qty: 1 }];
+
+  test("returns the full balance when no advance was received", () => {
+    expect(calcBillTotals({ items, advanceReceived: 0 })).toMatchObject({
+      total: 3150,
+      advance: 0,
+      balance: 3150,
+    });
+  });
+
+  test("subtracts advance received from the balance", () => {
+    expect(calcBillTotals({ items, advanceReceived: "2000" })).toMatchObject({
+      advance: 2000,
+      balance: 1150,
+    });
+  });
+
+  test("clamps advance received to the total", () => {
+    expect(calcBillTotals({ items, advanceReceived: 4000 })).toMatchObject({
+      advance: 3150,
+      balance: 0,
+    });
+  });
+
+  test("treats invalid and negative advances as zero", () => {
+    expect(calcBillTotals({ items, advanceReceived: "abc" }).advance).toBe(0);
+    expect(calcBillTotals({ items, advanceReceived: -5 }).advance).toBe(0);
+  });
+});
 
 describe("outstandingDue", () => {
   test("uses the remaining balance when a partial payment was recorded", () => {

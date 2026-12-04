@@ -1,3 +1,34 @@
+export function roundBillAmount(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+function nonNegativeAmount(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.max(0, amount) : 0;
+}
+
+export function calcBillTotals({
+  items = [],
+  discount = 0,
+  gstPct = 0,
+  advanceReceived = 0,
+  deliveryFee = 0,
+}) {
+  const subTotal = roundBillAmount(items.reduce((sum, item) => (
+    sum + nonNegativeAmount(item?.price) * nonNegativeAmount(item?.qty)
+  ), 0));
+  const safeDiscount = Math.min(subTotal, roundBillAmount(nonNegativeAmount(discount)));
+  const taxable = roundBillAmount(Math.max(0, subTotal - safeDiscount));
+  const rate = nonNegativeAmount(gstPct);
+  const cgst = roundBillAmount(taxable * (rate / 2) / 100);
+  const sgst = roundBillAmount(taxable * (rate / 2) / 100);
+  const total = roundBillAmount(taxable + cgst + sgst + nonNegativeAmount(deliveryFee));
+  const advance = roundBillAmount(Math.min(total, nonNegativeAmount(advanceReceived)));
+  const balance = roundBillAmount(Math.max(0, total - advance));
+
+  return { subTotal, discount: safeDiscount, taxable, cgst, sgst, total, advance, balance };
+}
+
 export function splitPayment(total, cash) {
   const parsedTotal = Number(total);
   const amountDue = Number.isFinite(parsedTotal) ? Math.max(0, parsedTotal) : 0;
