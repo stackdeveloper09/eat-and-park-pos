@@ -3586,7 +3586,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [discountDraft, setDiscountDraft] = useState("0");
   const [gstDraft, setGstDraft] = useState("0");
   const [cashDiscount, setCashDiscount] = useState(0);
-  const [gstRate, setGstRate] = useState(0);
+  const [gstRate, setGstRate] = useState(5);
   const [payMode, setPayMode] = useState("cash");
   const [splitCash, setSplitCash] = useState("");
   const [partialOnline, setPartialOnline] = useState("");
