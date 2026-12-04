@@ -32,21 +32,6 @@ const csvCellSafe = (c) => {
   return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
 };
 
-useEffect(() => {
-  if (!existingOrder || addMoreMode || existingOrder.paid) return undefined;
-  const handleBillingShortcut = (event) => {
-    if (event.key === "Escape") {
-      setCashReceived("");
-      return;
-    }
-    if (event.key === "Enter" && !placing && !billingDetail && event.target?.tagName !== "TEXTAREA") {
-      event.preventDefault();
-      handlePaidPrint();
-    }
-  };
-  window.addEventListener("keydown", handleBillingShortcut);
-  return () => window.removeEventListener("keydown", handleBillingShortcut);
-}, [existingOrder?.id, existingOrder?.paid, addMoreMode, placing, billingDetail, handlePaidPrint]);
 const exportOrdersCsv = (orders, rangeLabel) => {
   const rows = [["Bill","Date","Type","Table","Waiter","Items","Subtotal","Discount","GST","Total","Payment","Paid"]];
   orders.forEach(o => rows.push([(o.id || "").slice(1,9).toUpperCase(), new Date(o.createdAt).toLocaleString("en-IN"), o.orderType || "", o.table || "", o.waiter || "", (o.items || []).map(it => `${it.qty}x ${it.name}`).join("; "), o.subtotal || 0, o.billDiscount || 0, o.gstAmount || 0, o.finalTotal || 0, o.payment || "", o.paid ? "Yes" : "No"]));
@@ -4088,7 +4073,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const handlePaidPrint = async () => {
     if (!existingOrder || addMoreMode || placing) return;
     if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
-    if (payMode === "cash" && cashReceived !== "" && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived) < balanceDue)) {
+    if (payMode === "cash" && balanceDue > 0 && (cashReceived === "" || !Number.isFinite(Number(cashReceived)) || Number(cashReceived) < balanceDue)) {
       toast(`Cash received ${inr(balanceDue)} se kam nahi ho sakta`, "warning");
       return;
     }
@@ -4200,6 +4185,22 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         }
       } finally { lockRef.current = false; setPlacing(false); }
   };
+
+  useEffect(() => {
+    if (!existingOrder || addMoreMode || existingOrder.paid) return undefined;
+    const handleBillingShortcut = (event) => {
+      if (event.key === "Escape") {
+        setCashReceived("");
+        return;
+      }
+      if (event.key === "Enter" && !placing && !billingDetail && event.target?.tagName !== "TEXTAREA") {
+        event.preventDefault();
+        handlePaidPrint();
+      }
+    };
+    window.addEventListener("keydown", handleBillingShortcut);
+    return () => window.removeEventListener("keydown", handleBillingShortcut);
+  }, [existingOrder?.id, existingOrder?.paid, addMoreMode, placing, billingDetail, handlePaidPrint]);
 
   const addRunningItems = async (orderId) => {
     if (cartItems.length === 0 || placing) return;
