@@ -38,4 +38,14 @@ describe("calcBillTotals", () => {
       total: 567,
     });
   });
+
+  test("subtracts a settle discount after GST", () => {
+    expect(calcBillTotals({ items: [{ price: 577.5, qty: 1 }], settleDiscount: 7.5 }).total).toBe(570);
+    expect(calcBillTotals({ items: [{ price: 700, qty: 1 }], settleDiscount: 10 }).total).toBe(690);
+  });
+
+  test("clamps a settle discount to the bill total and leaves zero unchanged", () => {
+    expect(calcBillTotals({ items: [{ price: 700, qty: 1 }], settleDiscount: 800 }).total).toBe(0);
+    expect(calcBillTotals({ items: [{ price: 700, qty: 1 }], settleDiscount: 0 }).total).toBe(700);
+  });
 });

@@ -12,6 +12,7 @@ export function calcBillTotals({
   discount = 0,
   gstPct = 0,
   advanceReceived = 0,
+  settleDiscount = 0,
   deliveryFee = 0,
 }) {
   const subTotal = roundBillAmount(items.reduce((sum, item) => (
@@ -22,11 +23,13 @@ export function calcBillTotals({
   const rate = nonNegativeAmount(gstPct);
   const cgst = roundBillAmount(taxable * (rate / 2) / 100);
   const sgst = roundBillAmount(taxable * (rate / 2) / 100);
-  const total = roundBillAmount(taxable + cgst + sgst + nonNegativeAmount(deliveryFee));
+  const beforeSettle = roundBillAmount(taxable + cgst + sgst + nonNegativeAmount(deliveryFee));
+  const safeSettleDiscount = Math.min(beforeSettle, roundBillAmount(nonNegativeAmount(settleDiscount)));
+  const total = roundBillAmount(Math.max(0, beforeSettle - safeSettleDiscount));
   const advance = roundBillAmount(Math.min(total, nonNegativeAmount(advanceReceived)));
   const balance = roundBillAmount(Math.max(0, total - advance));
 
-  return { subTotal, discount: safeDiscount, taxable, cgst, sgst, total, advance, balance };
+  return { subTotal, discount: safeDiscount, taxable, cgst, sgst, total, advance, balance, settleDiscount: safeSettleDiscount };
 }
 
 export function splitPayment(total, cash) {
@@ -80,6 +83,22 @@ export function paymentBreakdown(order) {
   const recordedTenders = hasPartialPayment || order.settledFromDue
     ? order.duePaymentSplit
     : order.paymentSplit;
+
+  if (Number(order.settleDiscount) > 0 && mode === "cash" && order.cashReceived != null) {
+    const recordedCash = Number(order.cashReceived);
+    if (Number.isFinite(recordedCash)) {
+      if (recordedTenders) {
+        const tenderCash = Number(recordedTenders.cash);
+        const tenderOnline = Number(recordedTenders.online);
+        const tenderCard = Number(recordedTenders.card);
+        const cash = Number.isFinite(tenderCash) ? Math.min(total, Math.max(0, tenderCash)) : Math.min(total, Math.max(0, recordedCash));
+        const online = Number.isFinite(tenderOnline) ? Math.min(total - cash, Math.max(0, tenderOnline)) : 0;
+        const card = Number.isFinite(tenderCard) ? Math.min(total - cash - online, Math.max(0, tenderCard)) : 0;
+        return { cash, upi: online, card, split: total - cash - online - card };
+      }
+      return { cash: Math.min(total, Math.max(0, recordedCash)), upi: 0, card: 0, split: 0 };
+    }
+  }
 
   if ((hasPartialPayment || order.settledFromDue) && recordedTenders) {
     const recordedCash = Number(recordedTenders.cash);

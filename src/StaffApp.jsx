@@ -129,7 +129,7 @@ input:focus, textarea:focus { border-color: #B8860B !important; box-shadow: 0 0 
 .ep-noscroll { scrollbar-width: none; -ms-overflow-style: none; }
 .ep-noscroll::-webkit-scrollbar { display: none; }
 /* Order entry uses independent scroll areas for the menu grid and the cart only. */
-.ep-billing-root { height: 100dvh; min-height: 0; }
+.ep-billing-root { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
 .ep-billing-layout { flex: 1 1 auto; min-height: 0; display: flex; gap: 8px; overflow: hidden; padding: 2px; box-sizing: border-box; }
 .ep-billing-menu-column { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
 .ep-menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; padding: 0 2px 2px 0; }
@@ -183,7 +183,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   font-family: "Poppins", Inter, ui-sans-serif, system-ui, sans-serif !important;
   font-size: 15px;
 }
-.ep-pos-root .ep-billing-layout { gap: 12px; background: #fff8ec; }
+.ep-pos-root .ep-billing-layout { flex: 1 1 0; min-height: 0; gap: 12px; background: #fff8ec; }
 .ep-pos-root .ep-pos-menu-column { gap: 6px; padding: 8px; border-radius: 14px; background: #fff8ec; }
 .ep-pos-root .ep-pos-topbar { min-height: 60px; }
 .ep-pos-root .ep-pos-topbar__title strong { font-size: 19px; }
@@ -533,8 +533,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 @media (min-width: 769px) {
   .ep-pos-root .ep-pos-order-panel { flex-basis: 500px; }
 }
-.ep-pos-root .ep-pos-order-footer { display: flex !important; flex: 0 0 auto !important; flex-shrink: 0 !important; flex-direction: column !important; align-items: stretch; gap: 4px; max-height: none; overflow: visible; }
-.ep-pos-root .ep-pos-order-items { flex: 1 1 45%; min-height: 45%; overflow-x: hidden; overflow-y: auto; }
+.ep-pos-root .ep-pos-order-footer { display: flex !important; flex: 0 0 auto !important; flex-shrink: 0 !important; flex-direction: column !important; align-items: stretch; gap: 4px; max-height: 55dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.ep-pos-root .ep-pos-order-items { flex: 1 1 0; min-height: 0; max-height: none; overflow-x: hidden; overflow-y: auto; }
 .ep-pos-root .ep-pos-billing-rates { display: grid; flex: 0 0 34px; min-height: 34px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 34px; gap: 3px; padding: 0; border: 0; }
 .ep-pos-root .ep-pos-detail-trigger,
 .ep-pos-root .ep-pos-advance-control { min-width: 0; min-height: 34px; height: 34px; overflow: hidden; padding: 2px 5px; }
@@ -543,7 +543,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-advance-control > span { max-width: 100%; overflow: hidden; font-size: 9px; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
 .ep-pos-root .ep-pos-detail-trigger strong { max-width: 100%; overflow: hidden; font-size: 9px; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
 .ep-pos-root .ep-pos-advance-control input { min-width: 0; height: 17px; font-size: 10px; line-height: 1; }
-.ep-pos-root .ep-pos-order-footer { gap: 2px; max-height: 250px; overflow: visible; padding: 2px 6px !important; }
+.ep-pos-root .ep-pos-order-footer { flex-shrink: 0 !important; gap: 2px; max-height: 55dvh; overflow-x: hidden; overflow-y: auto; padding: 2px 6px calc(env(safe-area-inset-bottom) + 8px) !important; box-sizing: border-box; }
 .ep-pos-root .ep-pos-payment-summary { display: grid; gap: 0; width: 100%; min-width: 0; }
 .ep-pos-root .ep-pos-payment-summary__lines { display: grid; gap: 0; min-width: 0; color: #514638; font-size: 9px; line-height: 10px; }
 .ep-pos-root .ep-pos-summary-pair { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 1px 3px; min-width: 0; }
@@ -563,10 +563,13 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-payment-inputs { display: flex; flex-wrap: nowrap; align-items: center; width: 100%; min-width: 0; height: 32px; gap: 3px; margin: 0; padding: 0; }
 .ep-pos-root .ep-payment-inputs input { flex: 1 1 0; width: auto; min-width: 0; min-height: 32px; height: 32px; padding: 2px 5px; font-size: 11px; }
 .ep-pos-root .ep-payment-inputs button { flex: 0 0 auto; min-width: 34px; min-height: 28px; height: 28px; padding: 2px 4px; font-size: 9px; white-space: nowrap; }
-.ep-pos-root .ep-pos-cash-inputs { display: grid; grid-template-columns: minmax(150px, 1fr) repeat(4, auto) auto; gap: 3px; }
+.ep-pos-root .ep-pos-cash-inputs { display: grid; grid-template-columns: minmax(120px, 1fr) repeat(4, minmax(28px, auto)) auto; gap: 3px; }
 .ep-pos-root .ep-pos-cash-inputs input { min-width: 0; }
 .ep-pos-root .ep-pos-cash-inputs .ep-pos-change { position: static; padding: 0 2px; font-size: 9px; }
-.ep-pos-root .ep-pos-validation { position: absolute; top: -10px; right: 2px; z-index: 4; padding: 0 3px; background: #fff; font-size: 9px; line-height: 10px; white-space: nowrap; }
+.ep-pos-root .ep-pos-validation { display: block; font-size: 11px; line-height: 12px; }
+.ep-pos-root .ep-pos-cash-feedback { display: flex; align-items: center; min-height: 13px; height: 13px; font-size: 11px; line-height: 13px; }
+.ep-pos-root .ep-pos-cash-feedback--error { color: #a33020; }
+.ep-pos-root .ep-pos-cash-feedback--settle { color: #9a5c00; }
 .ep-pos-root .ep-pos-primary-actions { position: relative; display: flex; flex-direction: column; gap: 0; width: 100%; min-width: 0; }
 .ep-pos-root .ep-pos-primary-actions .ep-pos-collect-pay,
 .ep-pos-root .ep-pos-primary-actions .ep-pos-place-order { min-height: 42px; height: 42px; margin: 0; padding: 4px 8px; font-size: 13px; }
@@ -3589,6 +3592,9 @@ function getMenuCategoryIcon(category) {
   return "🍲";
 }
 
+const SETTLE_MAX_RS = 50;
+const SETTLE_MAX_PCT = 5;
+
 function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, isOwner, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange }) {
   const toast = useToast();
   const haptic = useHaptic();
@@ -3718,7 +3724,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     logAudit("rate_changed", { table: table === "parcel" ? "" : table, reason: (name || "Item") + ": " + cur + " -> " + n });
   };
   const [cancelReason, setCancelReason] = useState("");
-  const printAppliedBill = (applied, paymentMode, received = applied.totals.advance, paid = false) => {
+  const printAppliedBill = (applied, paymentMode, received = applied.totals.advance, paid = false, settleDiscount = 0, finalTotal = applied.finalTotal) => {
     const printedOrder = {
       ...existingOrder,
       items: applied.finalItems,
@@ -3727,7 +3733,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       cashDiscount: applied.cashDiscount,
       gstRate,
       gstAmount: applied.gstAmt,
-      finalTotal: applied.finalTotal,
+      finalTotal,
+      settleDiscount,
       advanceReceived: received,
       payment: paymentMode === "due" ? existingOrder.payment || "cash" : paymentMode,
       paid,
@@ -3737,6 +3744,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       discount: applied.discAmt,
       gstPct: gstRate,
       postTaxDiscount: applied.cashDiscount,
+      settleDiscount,
       advanceReceived: received,
       paymentMode,
       table: existingOrder.table,
@@ -3872,22 +3880,40 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const grossSub = cartSubtotal;
   const discAmt = Math.round(grossSub * discount / 100);
   const billAdvance = !addMoreMode ? advanceReceived : 0;
-  const billTotals = calcBillTotals({
+  const baseBillTotals = calcBillTotals({
     items: billItems,
     discount: discAmt,
     gstPct: gstRate,
     advanceReceived: billAdvance,
     postTaxDiscount: cashDiscount,
   });
+  const baseTotalAmount = baseBillTotals.total;
+  const baseBalanceDue = baseBillTotals.balance;
+  const enteredCash = cashReceived.trim() === "" ? baseBalanceDue : Number(cashReceived);
+  const cashShortfall = Math.round((baseBalanceDue - enteredCash + Number.EPSILON) * 100) / 100;
+  const settleCap = Math.min(SETTLE_MAX_RS, baseBalanceDue * SETTLE_MAX_PCT / 100) * (isOwner ? 3 : 1);
+  const settleDiscount = existingOrder && payMode === "cash" && cashReceived.trim() !== ""
+    && Number.isFinite(enteredCash) && enteredCash > 0 && enteredCash < baseBalanceDue
+    && cashShortfall <= settleCap
+    ? cashShortfall
+    : 0;
+  const billTotals = calcBillTotals({
+    items: billItems,
+    discount: discAmt,
+    gstPct: gstRate,
+    advanceReceived: billAdvance,
+    postTaxDiscount: cashDiscount,
+    settleDiscount,
+  });
   const gstAmt = Math.round((billTotals.cgst + billTotals.sgst) * 100) / 100;
   const totalAmount = billTotals.total;
   const balanceDue = billTotals.balance;
   const advanceInvalid = !addMoreMode && String(advanceReceived).trim() !== ""
-    && (!Number.isFinite(Number(advanceReceived)) || Number(advanceReceived) < 0 || Number(advanceReceived) > totalAmount);
-  const cashInvalid = existingOrder && payMode === "cash" && balanceDue > 0
+    && (!Number.isFinite(Number(advanceReceived)) || Number(advanceReceived) < 0 || Number(advanceReceived) > baseTotalAmount);
+  const cashInvalid = existingOrder && payMode === "cash" && baseBalanceDue > 0
     && cashReceived.trim() !== ""
-    && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived) < balanceDue);
-  const showBillTotal = addMoreMode || discAmt > 0 || gstRate > 0 || billTotals.advance > 0 || cashDiscount > 0;
+    && (!Number.isFinite(enteredCash) || enteredCash <= 0 || (enteredCash < baseBalanceDue && settleDiscount === 0));
+  const showBillTotal = addMoreMode || discAmt > 0 || gstRate > 0 || billTotals.advance > 0 || cashDiscount > 0 || settleDiscount > 0;
   const discountPreviewRate = Math.min(100, Math.max(0, Number(discountDraft) || 0));
   const discountPreviewAmount = Math.round(grossSub * discountPreviewRate / 100);
   const gstPreviewTotals = calcBillTotals({
@@ -3902,13 +3928,12 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const gstPreviewTotal = gstPreviewTotals.total;
   const splitAmounts = splitPayment(balanceDue, splitCash === "" ? balanceDue : splitCash);
   const partialAmounts = partialPayment(balanceDue, splitCash, partialOnline);
-  const enteredCash = cashReceived.trim() === "" ? balanceDue : Number(cashReceived);
-  const cashBalance = Number.isFinite(enteredCash) && enteredCash > balanceDue ? enteredCash - balanceDue : null;
+  const cashBalance = Number.isFinite(enteredCash) && enteredCash > baseBalanceDue ? enteredCash - baseBalanceDue : null;
   const cashSuggestions = [
-    { label: "Exact", amount: balanceDue },
-    { label: "+100", amount: Math.ceil(balanceDue / 100) * 100 },
-    { label: "+500", amount: Math.ceil(balanceDue / 500) * 500 },
-    { label: "+1000", amount: Math.ceil(balanceDue / 1000) * 1000 },
+    { label: "Exact", amount: baseBalanceDue },
+    { label: "+100", amount: Math.ceil(baseBalanceDue / 100) * 100 },
+    { label: "+500", amount: Math.ceil(baseBalanceDue / 500) * 500 },
+    { label: "+1000", amount: Math.ceil(baseBalanceDue / 1000) * 1000 },
   ].filter((option, index, options) => options.findIndex(item => item.amount === option.amount) === index);
 
   useEffect(() => {
@@ -4150,9 +4175,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const handlePaidPrint = async () => {
     if (!existingOrder || addMoreMode || placing) return;
     if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
-    if (payMode === "cash" && balanceDue > 0 && cashReceived.trim() !== ""
-      && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived) < balanceDue)) {
-      toast(`Cash received ${inr(balanceDue)} se kam nahi ho sakta`, "warning");
+    if (payMode === "cash" && cashInvalid) {
+      toast(`Cash received ${inr(baseBalanceDue)} se kam nahi ho sakta`, "warning");
       return;
     }
     if (lockRef.current) return;
@@ -4236,22 +4260,61 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         return;
       }
       const applied = await applyCartChanges();
+      const finalTotals = calcBillTotals({
+        items: applied.finalItems,
+        discount: applied.discAmt,
+        gstPct: gstRate,
+        postTaxDiscount: applied.cashDiscount,
+        settleDiscount,
+        advanceReceived: applied.totals.advance,
+      });
+      const receivedCash = cashReceived.trim() === "" ? applied.totals.balance : Number(cashReceived);
+      const priorPaid = Math.min(
+        applied.totals.advance,
+        Math.max(0, Number(existingOrder.amountPaid ?? existingOrder.advanceReceived) || 0),
+      );
+      const priorTenders = paymentBreakdown({
+        ...existingOrder,
+        paymentStatus: priorPaid > 0 ? "partial" : "due",
+        amountPaid: priorPaid,
+        finalTotal: priorPaid,
+        duePaymentMode: existingOrder.duePaymentMode || existingOrder.payment || "cash",
+        duePaymentSplit: existingOrder.duePaymentSplit || existingOrder.paymentSplit,
+      });
+      const settledTenders = {
+        cash: priorTenders.cash + receivedCash,
+        online: priorTenders.upi,
+        card: priorTenders.card,
+      };
       const paidPatch = buildPaidPatch(existingOrder, payMode, waiterName);
       // status "served" ka rule: buildPaidPatch (orderRules.js) - billing
       await updateDoc(doc(db, "orders", existingOrder.id), {
         ...paidPatch,
-        advanceReceived: applied.finalTotal,
-        amountPaid: applied.finalTotal,
+        finalTotal: finalTotals.total,
+        settleDiscount,
+        ...(settleDiscount > 0 ? { cashReceived: settledTenders.cash } : {}),
+        advanceReceived: finalTotals.total,
+        amountPaid: finalTotals.total,
         amountDue: 0,
         paymentStatus: "paid",
-        paymentSplit: payMode === "split" ? {
+        paymentSplit: settleDiscount > 0 ? settledTenders : payMode === "split" ? {
           cash: Math.min(applied.finalTotal, applied.totals.advance + splitAmounts.cash),
           online: splitAmounts.online,
         } : null,
       });
-      printAppliedBill(applied, payMode, applied.finalTotal, true);
+      printAppliedBill(applied, payMode, finalTotals.total, true, settleDiscount, finalTotals.total);
       haptic(80);
-      logAudit("paid", { orderId: existingOrder.id, total: applied.finalTotal, mode: payMode }); toast("Payment received! Bill printing", "success");
+      if (settleDiscount > 0) {
+        logAudit("settle_discount", {
+          type: "settle_discount",
+          orderId: existingOrder.id,
+          amount: settleDiscount,
+          staffUid: auth.currentUser?.uid || "",
+          cashReceived: receivedCash,
+          balance: applied.totals.balance,
+        });
+      }
+      logAudit("paid", { orderId: existingOrder.id, total: finalTotals.total, mode: payMode }); toast("Payment received! Bill printing", "success");
       if (onPaidSuccess) onPaidSuccess();
       onBack();
     } catch (e) {
@@ -4568,7 +4631,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                     <span>SGST <strong>{inr(billTotals.sgst)}</strong></span>
                   </>}
                   {cashDiscount > 0 && <span>Cash disc. <strong>−{inr(cashDiscount)}</strong></span>}
-                  {!addMoreMode && billTotals.advance > 0 && <span>Advance <strong>−{inr(billTotals.advance)}</strong></span>}
+                  {!addMoreMode && billTotals.advance > 0 && <span>Advance Received <strong>−{inr(billTotals.advance)}</strong></span>}
+                  {settleDiscount > 0 && <span>Settle discount <strong>−{inr(settleDiscount)}</strong></span>}
                 </div>
                 {addMoreMode && <div><span>Running / New items</span><strong>{inr(existingSubtotal)} / {inr(cartSubtotal)}</strong></div>}
               </div>}
@@ -4600,11 +4664,16 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   </div>
                 )}
                 {existingOrder && payMode === "cash" && (
-                  <div className="ep-payment-inputs ep-pos-cash-inputs">
-                    <input aria-label="Cash received" type="number" min={0} value={cashReceived} onChange={event => setCashReceived(event.target.value)} placeholder={`Cash received (${inr(balanceDue)})`} />
-                    {cashSuggestions.map(option => <button key={`${option.label}-${option.amount}`} type="button" onClick={() => setCashReceived(String(option.amount))}>{option.label}</button>)}
-                    {cashBalance !== null && Number.isFinite(cashBalance) && <span className="ep-pos-change" aria-live="polite">Change {inr(cashBalance)}</span>}
-                  </div>
+                  <>
+                    <div className="ep-payment-inputs ep-pos-cash-inputs">
+                      <input aria-label="Cash received" type="number" min={0} value={cashReceived} onChange={event => setCashReceived(event.target.value)} placeholder="Cash received" />
+                      {cashSuggestions.map(option => <button key={`${option.label}-${option.amount}`} type="button" onClick={() => setCashReceived(String(option.amount))}>{option.label}</button>)}
+                      {cashBalance !== null && Number.isFinite(cashBalance) && <span className="ep-pos-change" aria-live="polite">Change {inr(cashBalance)}</span>}
+                    </div>
+                    <small className={`ep-pos-cash-feedback${cashInvalid ? " ep-pos-cash-feedback--error" : settleDiscount > 0 ? " ep-pos-cash-feedback--settle" : ""}`} aria-live="polite">
+                      {cashInvalid ? "Cash received balance se kam hai" : settleDiscount > 0 ? `${inr(cashShortfall)} kam hai, discount me add hoga` : ""}
+                    </small>
+                  </>
                 )}
               </div>
             )}
@@ -4619,8 +4688,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               <div className="ep-pos-primary-actions">
                 {existingOrder.paid && <div style={{ padding: 8, borderRadius: 6, background: C.greenLight, color: C.green, fontWeight: 900, fontSize: 12, textAlign: "center", border: "1px solid " + C.green, marginBottom: 6 }}>PAID</div>}
                 {advanceInvalid && <small className="ep-pos-validation">Advance total se zyada hai ya valid number nahi hai.</small>}
-                {!existingOrder.paid && cashInvalid && <small className="ep-pos-validation">Cash received balance se kam hai.</small>}
-                {!existingOrder.paid && <button className="ep-pos-collect-pay" onClick={handlePaidPrint} disabled={placing || advanceInvalid || cashInvalid}>{placing ? <Spinner /> : balanceDue === 0 ? "Mark paid & print" : payMode === "due" ? `Record as due · ${inr(balanceDue)}` : `Collect ${inr(balanceDue)} & print`}</button>}
+                {!existingOrder.paid && <button className="ep-pos-collect-pay" onClick={handlePaidPrint} disabled={placing || advanceInvalid || cashInvalid}>{placing ? <Spinner /> : balanceDue === 0 ? "Mark paid & print" : payMode === "due" ? `Record as due · ${inr(balanceDue)}` : `Collect ${inr(balanceDue)} & print${settleDiscount > 0 ? ` (${inr(settleDiscount)} discount)` : ""}`}</button>}
                 <div className="ep-pos-order-actions">
                   <button title="Save changes" aria-label="Save changes" onClick={handleSaveBill} disabled={placing || !!existingOrder.paid}>💾 Save</button>
                   <button title="Print KOT" aria-label="Print KOT" onClick={() => printKOT(existingOrder)} disabled={placing}>🧾 KOT</button>
@@ -4771,13 +4839,14 @@ function ReportsExtra({ C, isMobile, orders, rangeLabel }) {
   });
   const dueTotal = valid.filter(o => (o.paymentStatus === "due" || o.paymentStatus === "partial") && !o.paid).reduce((s, o) => s + outstandingDue(o), 0);
   const collected = collectedOrders.reduce((s, o) => s + collectedAmount(o), 0);
+  const settleDiscount = collectedOrders.reduce((s, o) => s + (Number(o.settleDiscount) || 0), 0);
   const cancelled = orders.length - valid.length;
 
   const exportCsv = () => exportOrdersCsv(orders, rangeLabel);
 
   const closeDay = () => {
     const row = (k, v) => `<tr><td>${k}</td><td style="text-align:right">${v}</td></tr>`;
-    printHtml("Day Close", `<h2>${RESTAURANT.name}</h2><div class="c">DAY CLOSING - ${rangeLabel}</div><div class="c">${new Date().toLocaleString("en-IN")}</div><div class="line"></div><table>${row("Total orders", orders.length)}${row("Cancelled", cancelled)}${row("Paid orders", paidOrders.length)}</table><div class="line"></div><table>${row("Cash", inr(pay.cash))}${row("UPI", inr(pay.upi))}${row("Card", inr(pay.card))}${row("Split (unallocated)", inr(pay.split))}${row("<b>Total collected</b>", "<b>" + inr(collected) + "</b>")}${row("Due pending", inr(dueTotal))}</table><div class="line"></div><div class="c">- End of report -</div>`);
+    printHtml("Day Close", `<h2>${RESTAURANT.name}</h2><div class="c">DAY CLOSING - ${rangeLabel}</div><div class="c">${new Date().toLocaleString("en-IN")}</div><div class="line"></div><table>${row("Total orders", orders.length)}${row("Cancelled", cancelled)}${row("Paid orders", paidOrders.length)}</table><div class="line"></div><table>${row("Cash", inr(pay.cash))}${row("UPI", inr(pay.upi))}${row("Card", inr(pay.card))}${row("Split (unallocated)", inr(pay.split))}${row("Settle discount", inr(settleDiscount))}${row("<b>Total collected</b>", "<b>" + inr(collected) + "</b>")}${row("Due pending", inr(dueTotal))}</table><div class="line"></div><div class="c">- End of report -</div>`);
   };
 
   const box = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: isMobile ? 14 : 20, marginBottom: 24 };
@@ -4792,7 +4861,7 @@ function ReportsExtra({ C, isMobile, orders, rangeLabel }) {
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(auto-fit, minmax(110px, 1fr))", gap: 10 }}>
-          {[["Cash", pay.cash, C.green], ["UPI", pay.upi, C.blue], ["Card", pay.card, C.amber], ["Split (unallocated)", pay.split, C.gray], ["Due", dueTotal, C.red]].map(([l, v, c]) => (
+          {[["Cash", pay.cash, C.green], ["UPI", pay.upi, C.blue], ["Card", pay.card, C.amber], ["Split (unallocated)", pay.split, C.gray], ["Settle discount", settleDiscount, C.amber], ["Due", dueTotal, C.red]].map(([l, v, c]) => (
             <div key={l} style={{ background: C.cardAlt, borderRadius: 10, padding: isMobile ? 10 : 12 }}>
               <div style={{ fontSize: 10, color: C.gray, fontWeight: 800 }}>{l}</div>
               <div style={{ fontSize: isMobile ? 15 : 18, fontWeight: 900, color: c, fontFamily: "monospace", marginTop: 4 }}>{inr(v)}</div>
@@ -5570,8 +5639,8 @@ function AuditLogView({ C, isMobile }) {
     }, e => { console.error(e); setLoading(false); });
     return () => unsub();
   }, []);
-  const iconOf = (a) => a === "void_order" ? "🗑" : a === "restore_order" ? "↩" : a === "undo_paid" ? "↺" : a === "due_settled" ? "💰" : a === "table_moved" ? "🔀" : "📝";
-  const labelOf = (a) => ({ void_order: "Void", restore_order: "Restore", undo_paid: "Undo Paid", due_settled: "Due Settled", table_moved: "Table Moved", due_created: "Due Created", cancel_order: "Cancel", expense_added: "Kharcha Added", expense_deleted: "Kharcha Deleted", day_closed: "Day Closed", rate_changed: "Rate Changed", vendor_added: "Vendor Added", vendor_paid: "Vendor Paid", paid: "Paid", due_edited: "Due Edited", tables_merged: "Tables Merged", items_removed: "Items Removed", order_deleted: "Deleted", menu_item_added: "Menu Item Added" }[a] || a);
+  const iconOf = (a) => a === "void_order" ? "🗑" : a === "restore_order" ? "↩" : a === "undo_paid" ? "↺" : a === "due_settled" || a === "settle_discount" ? "💰" : a === "table_moved" ? "🔀" : "📝";
+  const labelOf = (a) => ({ void_order: "Void", restore_order: "Restore", undo_paid: "Undo Paid", due_settled: "Due Settled", settle_discount: "Settle Discount", table_moved: "Table Moved", due_created: "Due Created", cancel_order: "Cancel", expense_added: "Kharcha Added", expense_deleted: "Kharcha Deleted", day_closed: "Day Closed", rate_changed: "Rate Changed", vendor_added: "Vendor Added", vendor_paid: "Vendor Paid", paid: "Paid", due_edited: "Due Edited", tables_merged: "Tables Merged", items_removed: "Items Removed", order_deleted: "Deleted", menu_item_added: "Menu Item Added" }[a] || a);
   return (
     <div>
       <h2 style={{ margin: "0 0 16px", fontSize: isMobile ? 18 : 22, fontWeight: 800, color: C.ink }}>Audit Log</h2>
@@ -5658,6 +5727,7 @@ function calcStats(orders, expenses, menu = []) {
   const duePending = sum(valid.filter((o) => (o.paymentStatus === "due" || o.paymentStatus === "partial") && !o.paid), outstandingDue);
   const collectedOrders = valid.filter((order) => collectedAmount(order) > 0);
   const revenue = sum(valid, collectedAmount);
+  const settleDiscount = sum(paid, (order) => order.settleDiscount);
   const pay = { cash: 0, upi: 0, card: 0, split: 0 };
   collectedOrders.forEach((o) => {
     const breakdown = paymentBreakdown(o);
@@ -5697,7 +5767,7 @@ function calcStats(orders, expenses, menu = []) {
   paid.forEach((o) => { const w = o.waiter || "Staff"; if (!wMap[w]) wMap[w] = { name: w, orders: 0, amt: 0 }; wMap[w].orders++; wMap[w].amt += Number(o.finalTotal) || 0; });
   const waiters = Object.values(wMap).sort((a, b) => b.amt - a.amt);
   return {
-    valid, paid, collectedOrders, revenue, pay, duePending, expTotal, catRows, categorySales, saman, profit, margin, daily, items, waiters,
+    valid, paid, collectedOrders, revenue, settleDiscount, pay, duePending, expTotal, catRows, categorySales, saman, profit, margin, daily, items, waiters,
     cancelled: orders.length - valid.length,
     avg: paid.length ? Math.round(sum(paid, (o) => o.finalTotal) / paid.length) : 0,
     discount: sum(paid, (o) => o.billDiscount),
@@ -6445,7 +6515,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
       { name: "Summary", rows: [
         [RESTAURANT.name + " - Profit & Loss"], ["Period", rangeLabel], [],
         ["Revenue collected", s.revenue], ["Kharcha", s.expTotal], ["Net Profit", s.profit], ["Margin %", Math.round(s.margin * 10) / 10], [],
-        ["Orders (cancelled nahi)", s.valid.length], ["Paid orders", s.paid.length], ["Avg bill", s.avg], ["Discount diya", s.discount], ["GST", s.gst],
+        ["Orders (cancelled nahi)", s.valid.length], ["Paid orders", s.paid.length], ["Avg bill", s.avg], ["Discount diya", s.discount], ["Settle discount", s.settleDiscount], ["GST", s.gst],
         ["Due baaki", s.duePending], ["Cancelled orders", s.cancelled], [],
         ["Cash", s.pay.cash], ["UPI", s.pay.upi], ["Card", s.pay.card], ["Split (unallocated)", s.pay.split],
       ] },
@@ -6465,7 +6535,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     const row = (k, v, b) => "<tr><td>" + (b ? "<b>" + k + "</b>" : k) + "</td><td style='text-align:right'>" + (b ? "<b>" + v + "</b>" : v) + "</td></tr>";
     const body = "<h1>" + esc(RESTAURANT.name) + "</h1><div class='sub'>Profit &amp; Loss - " + esc(rangeLabel) + "</div>" +
       "<table>" + row("Revenue collected", rs(s.revenue)) + row("Kharcha", rs(s.expTotal)) + row(s.profit >= 0 ? "NET PROFIT" : "NET LOSS", rs(Math.abs(s.profit)), true) + row("Margin", (Math.round(s.margin * 10) / 10) + "%") + "</table>" +
-      "<h3>Payment</h3><table>" + row("Cash", rs(s.pay.cash)) + row("UPI", rs(s.pay.upi)) + row("Card", rs(s.pay.card)) + row("Split (unallocated)", rs(s.pay.split)) + row("Due baaki", rs(s.duePending)) + row("Discount diya", rs(s.discount)) + row("GST", rs(s.gst)) + "</table>" +
+      "<h3>Payment</h3><table>" + row("Cash", rs(s.pay.cash)) + row("UPI", rs(s.pay.upi)) + row("Card", rs(s.pay.card)) + row("Split (unallocated)", rs(s.pay.split)) + row("Due baaki", rs(s.duePending)) + row("Discount diya", rs(s.discount)) + row("Settle discount", rs(s.settleDiscount)) + row("GST", rs(s.gst)) + "</table>" +
       "<h3>Kharcha (category)</h3><table>" + (s.catRows.map(([c, v]) => row(esc(c), rs(v))).join("") || row("-", "-")) + "</table>" +
       "<h3>Bikri (category)</h3><table>" + (s.categorySales.map((c) => row(esc(c.category), c.qty + " pcs / " + rs(c.amt))).join("") || row("-", "-")) + "</table>" +
       "<h3>Daily</h3><table><tr><th>Date</th><th>Orders</th><th>Revenue</th><th>Kharcha</th><th>Profit</th></tr>" + s.daily.map((d) => "<tr><td>" + d.date + "</td><td>" + d.orders + "</td><td>" + rs(d.revenue) + "</td><td>" + rs(d.expense) + "</td><td>" + (d.profit < 0 ? "-" : "") + rs(Math.abs(d.profit)) + "</td></tr>").join("") + "</table>" +
@@ -6477,7 +6547,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
 
   const shareWhatsapp = () => {
     const s = stats;
-    const msg = "*" + RESTAURANT.name + " - P&L*\n" + rangeLabel + "\n\nRevenue: " + rs(s.revenue) + "\nKharcha: " + rs(s.expTotal) + "\n*" + (s.profit >= 0 ? "Profit: " : "Loss: ") + rs(Math.abs(s.profit)) + "*\nMargin: " + (Math.round(s.margin * 10) / 10) + "%\n\nCash: " + rs(s.pay.cash) + "\nUPI: " + rs(s.pay.upi) + "\nCard: " + rs(s.pay.card) + "\nSplit (unallocated): " + rs(s.pay.split) + "\nDue baaki: " + rs(s.duePending);
+    const msg = "*" + RESTAURANT.name + " - P&L*\n" + rangeLabel + "\n\nRevenue: " + rs(s.revenue) + "\nKharcha: " + rs(s.expTotal) + "\n*" + (s.profit >= 0 ? "Profit: " : "Loss: ") + rs(Math.abs(s.profit)) + "*\nMargin: " + (Math.round(s.margin * 10) / 10) + "%\n\nCash: " + rs(s.pay.cash) + "\nUPI: " + rs(s.pay.upi) + "\nCard: " + rs(s.pay.card) + "\nSplit (unallocated): " + rs(s.pay.split) + "\nSettle discount: " + rs(s.settleDiscount) + "\nDue baaki: " + rs(s.duePending);
     window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank");
   };
 
@@ -6528,11 +6598,12 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
       Object.keys(totals).forEach((mode) => { totals[mode] += breakdown[mode]; });
       return totals;
     }, { cash: 0, upi: 0, card: 0, split: 0 });
+    const paidTodaySettleDiscount = paymentsToday.reduce((total, order) => total + (Number(order.settleDiscount) || 0), 0);
     const cashIn = paidTodayTotals.cash;
     const opening = Number(op) || 0;
     const counted = Number(cc) || 0;
     const expected = opening + cashIn - cashExp - cashVendorPay;
-    const rec = { date: todayKey, revenue: s.revenue, cash: cashIn, upi: paidTodayTotals.upi, card: paidTodayTotals.card, split: paidTodayTotals.split, cashVendorPayments: cashVendorPay, duePending: s.duePending, expenses: s.expTotal, cashExpenses: cashExp, profit: s.profit, orders: s.valid.length, openingCash: opening, countedCash: counted, expectedCash: expected, cashDiff: counted - expected, by: waiterName || "Staff", at: Date.now() };
+    const rec = { date: todayKey, revenue: s.revenue, cash: cashIn, upi: paidTodayTotals.upi, card: paidTodayTotals.card, split: paidTodayTotals.split, settleDiscount: paidTodaySettleDiscount, cashVendorPayments: cashVendorPay, duePending: s.duePending, expenses: s.expTotal, cashExpenses: cashExp, profit: s.profit, orders: s.valid.length, openingCash: opening, countedCash: counted, expectedCash: expected, cashDiff: counted - expected, by: waiterName || "Staff", at: Date.now() };
     try {
       await setDoc(doc(db, "dayClose", todayKey), rec);
       logAudit("day_closed", { total: s.revenue, reason: "Cash fark: " + (counted - expected) });
@@ -6606,7 +6677,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
           <div style={box}>
             <div style={boxTitle}>Payment Split</div>
             <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3, 1fr)", gap: 10 }}>
-              {[["Cash", s.pay.cash, C.green], ["UPI", s.pay.upi, C.blue], ["Card", s.pay.card, C.amber], ["Split (unallocated)", s.pay.split, C.gray], ["Discount diya", s.discount, C.gray]].map(([l, v, c]) => (
+              {[["Cash", s.pay.cash, C.green], ["UPI", s.pay.upi, C.blue], ["Card", s.pay.card, C.amber], ["Split (unallocated)", s.pay.split, C.gray], ["Discount diya", s.discount, C.gray], ["Settle discount", s.settleDiscount, C.amber]].map(([l, v, c]) => (
                 <div key={l} style={{ background: C.cardAlt, borderRadius: 10, padding: 12 }}>
                   <div style={{ fontSize: 10, color: C.gray, fontWeight: 800 }}>{l}</div>
                   <div style={{ fontSize: isMobile ? 15 : 18, fontWeight: 900, color: c, fontFamily: "monospace", marginTop: 4 }}>{inr(v)}</div>
@@ -6699,7 +6770,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
             {closes.map((c) => (
               <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "9px 0", borderTop: "1px dashed " + C.line, fontSize: 12, color: C.ink, fontWeight: 700 }}>
                 <div style={{ minWidth: 0 }}>
-                  <div>{c.date} <span style={{ color: C.gray, fontWeight: 600 }}>- Bikri {inr(c.revenue)} - Kharcha {inr(c.expenses)}</span></div>
+                  <div>{c.date} <span style={{ color: C.gray, fontWeight: 600 }}>- Bikri {inr(c.revenue)} - Settle discount {inr(c.settleDiscount)} - Kharcha {inr(c.expenses)}</span></div>
                   <div style={{ color: (c.profit || 0) >= 0 ? C.green : C.red, fontFamily: "monospace" }}>{(c.profit || 0) >= 0 ? "Profit " : "Loss "}{inr(Math.abs(c.profit || 0))}</div>
                 </div>
                 <span style={{ background: (c.cashDiff || 0) === 0 ? C.greenLight : C.amberLight, color: (c.cashDiff || 0) === 0 ? C.green : C.amber, padding: "3px 9px", borderRadius: 10, fontSize: 10, fontWeight: 800, flexShrink: 0 }}>{(c.cashDiff || 0) === 0 ? "Cash sahi" : "Fark " + ((c.cashDiff || 0) > 0 ? "+" : "-") + inr(Math.abs(c.cashDiff || 0))}</span>

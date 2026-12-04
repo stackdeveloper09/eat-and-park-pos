@@ -32,6 +32,11 @@ describe("calcBillTotals", () => {
     expect(calcBillTotals({ items, advanceReceived: "abc" }).advance).toBe(0);
     expect(calcBillTotals({ items, advanceReceived: -5 }).advance).toBe(0);
   });
+
+  test("subtracts and clamps settle discounts after GST", () => {
+    expect(calcBillTotals({ items: [{ price: 700, qty: 1 }], settleDiscount: 10 }).total).toBe(690);
+    expect(calcBillTotals({ items: [{ price: 700, qty: 1 }], settleDiscount: 800 }).total).toBe(0);
+  });
 });
 
 describe("outstandingDue", () => {
@@ -100,6 +105,16 @@ describe("splitPayment", () => {
   test("assigns regular payment totals to their method", () => {
     expect(paymentBreakdown({ finalTotal: 425, payment: "cash" }))
       .toEqual({ cash: 425, upi: 0, card: 0, split: 0 });
+  });
+
+  test("reports actual settled cash and preserves previous tender splits", () => {
+    expect(paymentBreakdown({
+      finalTotal: 690,
+      settleDiscount: 10,
+      cashReceived: 590,
+      payment: "cash",
+      paymentSplit: { cash: 590, online: 100, card: 0 },
+    })).toEqual({ cash: 590, upi: 100, card: 0, split: 0 });
   });
 });
 

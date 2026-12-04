@@ -38,6 +38,7 @@ export function calcBillTotals({
   gstPct = 0,
   advanceReceived = 0,
   postTaxDiscount = 0,
+  settleDiscount = 0,
   deliveryFee = 0,
 } = {}) {
   const subTotal = round2((Array.isArray(items) ? items : []).reduce((sum, item) => (
@@ -51,7 +52,9 @@ export function calcBillTotals({
   const delivery = round2(amount(deliveryFee));
   const taxableTotal = round2(taxable + cgst + sgst);
   const safePostTaxDiscount = round2(Math.min(taxableTotal, amount(postTaxDiscount)));
-  const total = round2(Math.max(0, taxableTotal - safePostTaxDiscount + delivery));
+  const beforeSettle = round2(Math.max(0, taxableTotal - safePostTaxDiscount + delivery));
+  const safeSettleDiscount = round2(Math.min(beforeSettle, amount(settleDiscount)));
+  const total = round2(Math.max(0, beforeSettle - safeSettleDiscount));
   const advance = round2(Math.min(total, amount(advanceReceived)));
   const balance = round2(Math.max(0, total - advance));
 
@@ -65,6 +68,7 @@ export function calcBillTotals({
     advance,
     balance,
     postTaxDiscount: safePostTaxDiscount,
+    settleDiscount: safeSettleDiscount,
     deliveryFee: delivery,
   };
 }
@@ -74,8 +78,9 @@ export function buildBillHTML(order = {}, opts = {}) {
   const gstPct = opts.gstPct ?? order.gstRate ?? 0;
   const discount = opts.discount ?? order.billDiscount ?? 0;
   const postTaxDiscount = opts.postTaxDiscount ?? order.cashDiscount ?? 0;
+  const settleDiscount = opts.settleDiscount ?? order.settleDiscount ?? 0;
   const deliveryFee = opts.deliveryFee ?? order.deliveryFee ?? 0;
-  const initialTotals = calcBillTotals({ items, discount, gstPct, postTaxDiscount, deliveryFee });
+  const initialTotals = calcBillTotals({ items, discount, gstPct, postTaxDiscount, settleDiscount, deliveryFee });
   const received = Object.prototype.hasOwnProperty.call(opts, "advanceReceived")
     ? opts.advanceReceived
     : order.advanceReceived ?? order.amountPaid ?? (order.paid ? initialTotals.total : 0);
@@ -85,6 +90,7 @@ export function buildBillHTML(order = {}, opts = {}) {
     gstPct,
     advanceReceived: received,
     postTaxDiscount,
+    settleDiscount,
     deliveryFee,
   });
   const date = asDate(opts.createdAt ?? order.createdAt);
@@ -160,6 +166,7 @@ export function buildBillHTML(order = {}, opts = {}) {
   ${Number(gstPct) > 0 ? `<tr><td>CGST @ ${formatAmount(Number(gstPct) / 2)}%</td><td class="num">₹${formatAmount(totals.cgst)}</td></tr><tr><td>SGST @ ${formatAmount(Number(gstPct) / 2)}%</td><td class="num">₹${formatAmount(totals.sgst)}</td></tr>` : ""}
   ${totals.postTaxDiscount > 0 ? `<tr><td>Cash Discount</td><td class="num">-₹${formatAmount(totals.postTaxDiscount)}</td></tr>` : ""}
   ${totals.deliveryFee > 0 ? `<tr><td>Delivery</td><td class="num">₹${formatAmount(totals.deliveryFee)}</td></tr>` : ""}
+  ${totals.settleDiscount > 0 ? `<tr><td>Round-off / Discount</td><td class="num">-₹${formatAmount(totals.settleDiscount)}</td></tr>` : ""}
   <tr class="grand"><td>TOTAL</td><td class="num">₹${formatAmount(totals.total)}</td></tr>
   ${totals.advance > 0 ? `<tr><td>Advance Received</td><td class="num">-₹${formatAmount(totals.advance)}</td></tr><tr class="balance"><td>Balance To Pay</td><td class="num">₹${formatAmount(totals.balance)}</td></tr>` : ""}
 </table>
