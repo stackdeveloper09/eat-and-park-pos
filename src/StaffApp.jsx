@@ -515,6 +515,65 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root .ep-payment-options { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
   .ep-pos-root .ep-payment-options button { padding: 4px 2px; font-size: 13px; }
 }
+@media (min-width: 769px) {
+  .ep-pos-root .ep-pos-order-panel { flex-basis: 500px; }
+  .ep-pos-root .ep-pos-order-header { min-height: 38px; padding: 3px 8px; }
+  .ep-pos-root .ep-pos-order-header strong { font-size: 15px; }
+  .ep-pos-root .ep-pos-order-header span { font-size: 10px; }
+  .ep-pos-root .ep-pos-customer { min-height: 44px; padding: 3px 7px; gap: 5px; }
+  .ep-pos-root .ep-pos-customer input { min-height: 32px; height: 32px; font-size: 11px; }
+  .ep-pos-root .ep-pos-customer label select { min-height: 28px; height: 28px; }
+  .ep-pos-root .ep-pos-guest-control > div { min-height: 28px; }
+  .ep-pos-root .ep-pos-guest-control button { height: 25px; }
+  .ep-pos-root .ep-pos-guest-control input { height: 25px; min-height: 25px; }
+  .ep-pos-root .ep-pos-cart-row { min-height: 32px; align-items: center; gap: 3px; padding: 0 5px; }
+  .ep-pos-root .ep-pos-cart-name { font-size: 12px; line-height: 1.15; }
+  .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper,
+  .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper button,
+  .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper input { min-height: 30px !important; height: 30px !important; }
+  .ep-pos-root .ep-pos-remove-item { min-height: 30px !important; height: 30px; }
+  .ep-pos-root .ep-pos-order-footer {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "rates payment"
+      "summary payment"
+      "summary actions";
+    grid-template-rows: 36px 30px auto;
+    align-content: end;
+    align-items: end;
+    gap: 3px 8px;
+    padding: 5px 7px !important;
+  }
+  .ep-pos-root .ep-pos-billing-rates { grid-area: rates; min-height: 38px; grid-template-rows: 36px; gap: 3px; padding: 0; border: 0; }
+  .ep-pos-root .ep-pos-detail-trigger,
+  .ep-pos-root .ep-pos-advance-control { min-height: 36px; padding: 2px 5px; font-size: 10px; }
+  .ep-pos-root .ep-pos-detail-trigger strong { font-size: 9px; }
+  .ep-pos-root .ep-pos-advance-control input { height: 18px; font-size: 11px; }
+  .ep-pos-root .ep-pos-payment-summary { grid-area: summary; align-self: stretch; gap: 2px; }
+  .ep-pos-root .ep-pos-payment-summary__lines { gap: 1px; font-size: 10px; line-height: 1.15; }
+  .ep-pos-root .ep-pos-summary-pair { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .ep-pos-root .ep-pos-summary-pair > span { display: flex; justify-content: space-between; gap: 3px; min-width: 0; white-space: nowrap; font-size: 9px; }
+  .ep-pos-root .ep-pos-summary-pair > span strong { white-space: nowrap; }
+  .ep-pos-root .ep-pos-payment-summary__total { padding-top: 2px; font-size: 11px; }
+  .ep-pos-root .ep-pos-amount-bar { min-height: 36px; padding: 0 7px; font-size: 11px; }
+  .ep-pos-root .ep-pos-amount-bar strong { font-size: 15px; }
+  .ep-pos-root .ep-pos-payment-controls { grid-area: payment; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; min-width: 0; }
+  .ep-pos-root .ep-payment-bar { padding: 0; border: 0; }
+  .ep-pos-root .ep-payment-bar > div { display: block !important; }
+  .ep-pos-root .ep-pos-payment-label { display: none; }
+  .ep-pos-root .ep-payment-options { gap: 3px; }
+  .ep-pos-root .ep-payment-options button { min-height: 34px; padding: 3px 2px; font-size: 11px; }
+  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs { gap: 3px; }
+  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs input { min-width: 70px; min-height: 30px; height: 30px; padding: 3px 5px; font-size: 10px; }
+  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs button { min-height: 30px; padding: 3px 5px; font-size: 9px; }
+  .ep-pos-root .ep-pos-primary-actions { grid-area: actions; min-width: 0; }
+  .ep-pos-root .ep-pos-primary-actions .ep-pos-collect-pay,
+  .ep-pos-root .ep-pos-primary-actions .ep-pos-place-order { min-height: 38px; margin: 0; padding: 6px; font-size: 12px; }
+  .ep-pos-root .ep-pos-order-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; margin-top: 3px; }
+  .ep-pos-root .ep-pos-order-actions button { min-height: 28px; padding: 3px; font-size: 9px; }
+  .ep-pos-root .ep-pos-cancel-order { margin-top: 0; padding: 2px 5px; font-size: 9px; }
+}
 `;
 
 // ===========================================================================
@@ -3798,7 +3857,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const cartSubtotal = calcBillTotals({ items: billItems }).subTotal;
   const grossSub = cartSubtotal;
   const discAmt = Math.round(grossSub * discount / 100);
-  const billAdvance = existingOrder && !addMoreMode ? advanceReceived : 0;
+  const billAdvance = !addMoreMode ? advanceReceived : 0;
   const billTotals = calcBillTotals({
     items: billItems,
     discount: discAmt,
@@ -3809,7 +3868,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const gstAmt = Math.round((billTotals.cgst + billTotals.sgst) * 100) / 100;
   const totalAmount = billTotals.total;
   const balanceDue = billTotals.balance;
-  const advanceInvalid = existingOrder && String(advanceReceived).trim() !== ""
+  const advanceInvalid = !addMoreMode && String(advanceReceived).trim() !== ""
     && (!Number.isFinite(Number(advanceReceived)) || Number(advanceReceived) < 0 || Number(advanceReceived) > totalAmount);
   const cashInvalid = existingOrder && payMode === "cash" && balanceDue > 0
     && (cashReceived === "" || !Number.isFinite(Number(cashReceived)) || Number(cashReceived) < balanceDue);
@@ -3941,6 +4000,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
 
   const handlePlaceOrder = async () => {
     if (cartItems.length === 0 || lockRef.current) return;
+    if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
     if (!existingOrder && !addMoreMode && activeTable !== "parcel") {
       const busy = orders.some(o => isOpenDineIn(o) && Number(o.table) === Number(activeTable));
       if (busy) { toast("Table " + activeTable + " par order chalu hai - 'Add to Running' use karo", "warning"); return; }
@@ -4021,17 +4081,17 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         waiter: selectedWaiter || waiterName || "Staff",
         kots: [{ id: uid("kot"), kotNumber: 1, items, createdAt: Date.now(), status: "new", isRunning: false }],
         status: "new",
-        paid: false,
+        paid: billTotals.balance === 0,
         subtotal: sub,
         billDiscountPct: discount,
         billDiscount: d,
         gstRate,
         gstAmount: g,
         finalTotal,
-        advanceReceived: 0,
-        amountPaid: 0,
-        amountDue: finalTotal,
-        paymentStatus: "pending",
+        advanceReceived: billTotals.advance,
+        amountPaid: billTotals.advance,
+        amountDue: billTotals.balance,
+        paymentStatus: billTotals.balance === 0 ? "paid" : billTotals.advance > 0 ? "partial" : "pending",
         payment: payMode,
         createdAt: Date.now(),
         createdBy: auth.currentUser?.uid,
@@ -4364,7 +4424,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         </div>
 
         {/* Header, item scroller, and fixed billing footer form the three panel regions. */}
-        <div className="ep-order-panel ep-card ep-pos-order-panel" style={{ display: isMobile && mobileBillingTab === "menu" ? "none" : "flex", background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, boxShadow: "0 12px 32px rgba(0,0,0,0.16)", width: isMobile ? "100%" : 432, minHeight: isMobile ? 0 : 0, height: isMobile ? "100%" : "100%" }}>
+        <div className="ep-order-panel ep-card ep-pos-order-panel" style={{ display: isMobile && mobileBillingTab === "menu" ? "none" : "flex", background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, boxShadow: "0 12px 32px rgba(0,0,0,0.16)", width: isMobile ? "100%" : 500, minHeight: isMobile ? 0 : 0, height: isMobile ? "100%" : "100%" }}>
           <div className="ep-pos-order-header">
             <div style={{ minWidth: 0 }}>
               <strong>{addMoreMode ? "Add items" : existingOrder ? `Order #${existingOrder.id.slice(1, 9).toUpperCase()}` : "New Order"}</strong>
@@ -4459,7 +4519,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   <span>GST</span>
                   <strong>{gstRate ? `${gstRate}% · +${inr(gstAmt)}` : "No GST"} <span aria-hidden="true">›</span></strong>
                 </button>
-                {existingOrder && (
+                {!addMoreMode && (
                   <label className="ep-pos-advance-control">
                     <span>Advance ₹</span>
                     <input
@@ -4481,21 +4541,25 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             )}
             <div className="ep-pos-payment-summary">
               <div className="ep-pos-payment-summary__lines">
-                <div><span>Subtotal</span><strong>{inr(billTotals.subTotal)}</strong></div>
-                {discAmt > 0 && <div><span>Discount</span><strong>−{inr(discAmt)}</strong></div>}
-                {gstRate > 0 && <>
-                  <div><span>CGST @{gstRate / 2}%</span><strong>{inr(billTotals.cgst)}</strong></div>
-                  <div><span>SGST @{gstRate / 2}%</span><strong>{inr(billTotals.sgst)}</strong></div>
-                </>}
-                {cashDiscount > 0 && <div><span>Cash discount</span><strong>−{inr(cashDiscount)}</strong></div>}
-                {existingOrder && billTotals.advance > 0 && <div><span>Advance Received</span><strong>−{inr(billTotals.advance)}</strong></div>}
+                <div className="ep-pos-summary-pair">
+                  <span>Subtotal <strong>{inr(billTotals.subTotal)}</strong></span>
+                  {discAmt > 0 && <span>Discount <strong>−{inr(discAmt)}</strong></span>}
+                </div>
+                {gstRate > 0 && <div className="ep-pos-summary-pair">
+                  <span>CGST @{gstRate / 2}% <strong>{inr(billTotals.cgst)}</strong></span>
+                  <span>SGST @{gstRate / 2}% <strong>{inr(billTotals.sgst)}</strong></span>
+                </div>}
+                {(cashDiscount > 0 || !addMoreMode && billTotals.advance > 0) && <div className="ep-pos-summary-pair">
+                  {cashDiscount > 0 && <span>Cash disc. <strong>−{inr(cashDiscount)}</strong></span>}
+                  {!addMoreMode && billTotals.advance > 0 && <span>Advance <strong>−{inr(billTotals.advance)}</strong></span>}
+                </div>}
                 {addMoreMode && <div><span>Running / New items</span><strong>{inr(existingSubtotal)} / {inr(cartSubtotal)}</strong></div>}
               </div>
               <div className="ep-pos-payment-summary__total"><span>Total</span><strong>{inr(addMoreMode ? grossSub : totalAmount)}</strong></div>
               <div className="ep-pos-amount-bar"><span>Amount to be paid</span><strong>{inr(addMoreMode ? grossSub : balanceDue)}</strong></div>
             </div>
             {!addMoreMode && (
-              <>
+              <div className="ep-pos-payment-controls">
                 <div className="ep-payment-bar">
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <strong className="ep-pos-payment-label" style={{ flex: "0 0 auto", color: "#332f2a", fontSize: 13 }}>Payment</strong>
@@ -4526,17 +4590,19 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                     {cashBalance !== null && Number.isFinite(cashBalance) && <span className="ep-pos-change" aria-live="polite">Change {inr(cashBalance)}</span>}
                   </div>
                 )}
-              </>
+              </div>
             )}
             {(!existingOrder || addMoreMode) && (
-              <PrimaryButton className="ep-pos-place-order" onClick={handlePlaceOrder} disabled={cartItems.length === 0 || placing}>
-                {placing ? <><Spinner /> {addMoreMode ? "Adding..." : "Placing..."}</> : addMoreMode ? "Add to Running KOT" : "Place an Order"}
-              </PrimaryButton>
+              <div className="ep-pos-primary-actions">
+                <PrimaryButton className="ep-pos-place-order" onClick={handlePlaceOrder} disabled={cartItems.length === 0 || placing || advanceInvalid}>
+                  {placing ? <><Spinner /> {addMoreMode ? "Adding..." : "Placing..."}</> : addMoreMode ? "Add to Running KOT" : "Place an Order"}
+                </PrimaryButton>
+              </div>
             )}
             {existingOrder && !addMoreMode && (
-              <div style={{ marginTop: 0 }}>
+              <div className="ep-pos-primary-actions">
                 {existingOrder.paid && <div style={{ padding: 8, borderRadius: 6, background: C.greenLight, color: C.green, fontWeight: 900, fontSize: 12, textAlign: "center", border: "1px solid " + C.green, marginBottom: 6 }}>PAID</div>}
-                {!existingOrder.paid && advanceInvalid && <small className="ep-pos-validation">Advance total se zyada hai ya valid number nahi hai.</small>}
+                {advanceInvalid && <small className="ep-pos-validation">Advance total se zyada hai ya valid number nahi hai.</small>}
                 {!existingOrder.paid && cashInvalid && <small className="ep-pos-validation">Cash received balance se kam hai.</small>}
                 {!existingOrder.paid && <button className="ep-pos-collect-pay" onClick={handlePaidPrint} disabled={placing || advanceInvalid || cashInvalid}>{placing ? <Spinner /> : balanceDue === 0 ? "Mark paid & print" : payMode === "due" ? `Record as due · ${inr(balanceDue)}` : `Collect ${inr(balanceDue)} & print`}</button>}
                 <div className="ep-pos-order-actions">
