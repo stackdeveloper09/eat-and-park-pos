@@ -9,7 +9,14 @@ import VendorManagement from "./VendorManagement";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
-import { calculateVendorDue } from "./lib/vendorLedger";
+import { formatVendorName } from "./lib/vendorDisplay";
+import {
+  calculateVendorDue,
+  calculateVendorExpectedDue,
+  calculateVendorReceivedStockTotal,
+  getConfirmedVendorPayments,
+  getConfirmedVendorPaymentTotal,
+} from "./lib/vendorLedger";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
@@ -5592,6 +5599,10 @@ function ExpensesView({ C, isMobile, isOwner, waiterName }) {
 
 
   const remove = async (e) => {
+    if (e.category === "Vendor Payment" && e.sourceId) {
+      toast("Vendor payments must be changed from Vendor Ledger.", "warning");
+      return;
+    }
     if (!isOwner) { toast("Sirf owner kharcha delete kar sakta hai", "warning"); return; }
     if (!window.confirm(e.category + " - " + inr(e.amount) + " delete karein?")) return;
     try {
@@ -5790,11 +5801,16 @@ function ExpensesView({ C, isMobile, isOwner, waiterName }) {
         {list.map((e) => (
           <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 10, background: C.card, border: "1px solid " + C.line, borderRadius: 10, padding: "10px 12px" }}>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 800, fontSize: 13, color: C.ink }}>{e.category}{e.note ? <span style={{ color: C.gray, fontWeight: 600 }}> - {e.note}</span> : ""}</div>
-              <div style={{ fontSize: 11, color: C.gray, marginTop: 2 }}>{e.date} - {String(e.mode || "cash").toUpperCase()}{e.by ? " - " + e.by : ""}</div>
+              <div style={{ fontWeight: 800, fontSize: 13, color: C.ink }}>
+                {e.category}
+                {e.category === "Vendor Payment" && e.sourceId && <span style={{ marginLeft: 6, padding: "2px 6px", borderRadius: 8, background: C.blueLight, color: C.blue, fontSize: 9 }}>Vendor</span>}
+                {e.vendorName && <span style={{ color: C.gray, fontWeight: 600 }}> - {formatVendorName(e.vendorName)}</span>}
+                {e.note ? <span style={{ color: C.gray, fontWeight: 600 }}> - {e.note}</span> : ""}
+              </div>
+              <div style={{ fontSize: 11, color: C.gray, marginTop: 2 }}>{e.date} - {String(e.mode || "cash").toUpperCase()}{e.by ? " - " + e.by : ""}{e.utr ? " - UTR " + e.utr : ""}</div>
             </div>
             <div style={{ fontWeight: 900, color: C.red, fontFamily: "monospace", fontSize: 15, flexShrink: 0 }}>{inr(e.amount)}</div>
-            {isOwner && <button onClick={() => remove(e)} style={{ border: "none", background: "transparent", color: C.gray, fontSize: 16, cursor: "pointer", padding: 4 }}>x</button>}
+            {isOwner && !(e.category === "Vendor Payment" && e.sourceId) && <button onClick={() => remove(e)} style={{ border: "none", background: "transparent", color: C.gray, fontSize: 16, cursor: "pointer", padding: 4 }}>x</button>}
           </div>
         ))}
       </div>
@@ -6178,11 +6194,20 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
       const [fo, fe] = await Promise.all([loadOrdersRange(todayKey, todayKey), loadExpensesRange(todayKey, todayKey)]);
       s = calcStats(fo, fe, menu); freshExp = fe;
     } catch (e) { toast("Fresh data load nahi hua, Day Close roka gaya: " + e.message, "error"); return; }
-    const cashExp = freshExp.filter((e) => (e.mode || "cash") === "cash").reduce((t, e) => t + (Number(e.amount) || 0), 0);
+    const cashExp = freshExp.filter((e) => (e.mode || "cash") === "cash"
+      && !(e.category === "Vendor Payment" && e.sourceId))
+      .reduce((t, e) => t + (Number(e.amount) || 0), 0);
     let cashVendorPay = 0;
     try {
-      const pSnap = await getDocs(query(collection(db, "vendorPayments"), where("date", "==", todayKey), where("mode", "==", "cash")));
-      cashVendorPay = pSnap.docs.reduce((t, d) => t + (Number(d.data().amount) || 0), 0);
+      const [pSnap, requestSnap] = await Promise.all([
+        getDocs(query(collection(db, "vendorPayments"), where("date", "==", todayKey), where("mode", "==", "cash"))),
+        getDocs(collection(db, "vendorPaymentRequests")),
+      ]);
+      const confirmedPayments = getConfirmedVendorPayments(
+        pSnap.docs.map((payment) => ({ id: payment.id, ...payment.data() })),
+        requestSnap.docs.map((request) => ({ id: request.id, ...request.data() })),
+      );
+      cashVendorPay = confirmedPayments.reduce((total, payment) => total + (Number(payment.amount) || 0), 0);
     } catch (e) { toast("Vendor payments load nahi hue, Day Close roka gaya: " + e.message, "error"); return; }
     // Aaj drawer me jo cash AAYA (paidAt aaj) - order kisi bhi din ka ho (jaise kal ka due aaj settle hua)
     let paymentsToday = [];
@@ -6394,52 +6419,64 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
 // VENDOR DUE TRACKING (patch 5)
 // collections: vendors/{id}, vendorPayments/{id}
 // Expense mode="credit" => due create, cash out NAHI, P&L expense HAAN
-// vendorPayments       => due kam, P&L expense NAHI, cash out HAAN
+// Confirmed vendorPayments => due kam; awaiting confirmations do not reduce due
 // ===========================================================================
 
 const modeLabel = (m) => ({ cash: "Cash", upi: "UPI", bank: "Bank", credit: "Udhaar" }[m] || m);
 
 async function loadVendorDues() {
-  const [vSnap, eSnap, rSnap, pSnap] = await Promise.all([
+  const [vSnap, eSnap, rSnap, pSnap, prSnap] = await Promise.all([
     getDocs(collection(db, "vendors")),
     getDocs(query(collection(db, "expenses"), where("mode", "==", "credit"))),
-    getDocs(query(collection(db, "vendorRequirements"), where("status", "==", "Approved"))),
+    getDocs(collection(db, "vendorRequirements")),
     getDocs(collection(db, "vendorPayments")),
+    getDocs(collection(db, "vendorPaymentRequests")),
   ]);
   const map = {};
   vSnap.docs.forEach((d) => {
     const v = { id: d.id, ...d.data() };
-    map[v.id] = { ...v, purchases: 0, paid: 0, legacyExpenses: [], approvedRequirements: [], paymentEntries: [] };
+    map[v.id] = {
+      ...v, creditPurchases: 0, receivedStock: 0, paid: 0, legacyExpenses: [], requirements: [],
+      paymentEntries: [], paymentRequests: [],
+    };
   });
   eSnap.docs.forEach((d) => {
     const e = d.data();
     if (e.vendorId && map[e.vendorId]) {
-      map[e.vendorId].purchases += Number(e.amount) || 0;
+      map[e.vendorId].creditPurchases += Number(e.amount) || 0;
       map[e.vendorId].legacyExpenses.push(e);
     }
   });
   rSnap.docs.forEach((d) => {
     const requirement = d.data();
     if (requirement.vendorId && map[requirement.vendorId]) {
-      map[requirement.vendorId].purchases += Number(requirement.amount) || 0;
-      map[requirement.vendorId].approvedRequirements.push(requirement);
+      map[requirement.vendorId].receivedStock += calculateVendorReceivedStockTotal([requirement]);
+      map[requirement.vendorId].requirements.push(requirement);
     }
   });
   pSnap.docs.forEach((d) => {
     const p = d.data();
     if (p.vendorId && map[p.vendorId]) {
-      map[p.vendorId].paid += Number(p.amount) || 0;
       map[p.vendorId].paymentEntries.push(p);
+    }
+  });
+  prSnap.docs.forEach((d) => {
+    const request = { id: d.id, ...d.data() };
+    if (request.vendorId && map[request.vendorId]) {
+      map[request.vendorId].paymentRequests.push(request);
     }
   });
   return Object.values(map)
     .map((v) => ({
       ...v,
+      paid: getConfirmedVendorPaymentTotal(v.paymentEntries, v.paymentRequests),
+      expectedDue: calculateVendorExpectedDue(v.requirements),
       due: calculateVendorDue({
         openingDue: v.openingDue,
         expenses: v.legacyExpenses,
-        requirements: v.approvedRequirements,
+        requirements: v.requirements,
         payments: v.paymentEntries,
+        paymentRequests: v.paymentRequests,
       }),
     }))
     .sort((a, b) => b.due - a.due);
@@ -6653,7 +6690,7 @@ function VendorView({ C, isMobile, isOwner, waiterName, onDuesChange }) {
                 {v.phone && <span style={{ color: C.gray, fontWeight: 600, fontSize: 12 }}> · {v.phone}</span>}
               </div>
               <div style={{ fontSize: 11, color: C.gray, marginTop: 6, lineHeight: 1.6 }}>
-                Opening {inr(v.openingDue || 0)} · Purchase {inr(v.purchases)} · Paid {inr(v.paid)}
+                Opening {inr(v.openingDue || 0)} · Credit bills {inr(v.creditPurchases)} · Received stock {inr(v.receivedStock)} · Paid {inr(v.paid)} · Expected due {inr(v.expectedDue)}
               </div>
             </div>
             <div style={{ textAlign: "right", flexShrink: 0 }}>

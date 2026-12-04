@@ -53,7 +53,7 @@ export function getAdvancePayrollMonth(advance) {
   const dateKey = advance?.date;
   if (isValidDateKey(dateKey)) {
     const [year, month, day] = dateKey.split("-").map(Number);
-    const payrollMonth = new Date(Date.UTC(year, month - (day <= 12 ? 1 : 0), 1));
+    const payrollMonth = new Date(Date.UTC(year, month - 1 - (day <= 12 ? 1 : 0), 1));
     return `${payrollMonth.getUTCFullYear()}-${String(payrollMonth.getUTCMonth() + 1).padStart(2, "0")}`;
   }
 
@@ -84,7 +84,7 @@ export function getSalaryAdvanceDateRange(salaryMonth) {
   const nextMonthDate = new Date(Date.UTC(year, month, 1));
   const nextMonth = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
   return {
-    startDate: `${salaryMonth}-${salaryMonth === "2026-11" ? "01" : "13"}`,
+    startDate: `${salaryMonth}-13`,
     endDate: `${nextMonth}-12`,
   };
 }
@@ -101,7 +101,10 @@ export function getSalaryAdvanceBreakdown(advances, salaryMonth) {
     const amount = Number(advance.amount || 0);
     if (!Number.isFinite(amount) || amount < 0) return totals;
 
-    if (!isValidDateKey(advance.date) || advance.date < startDate || advance.date > endDate) return totals;
+    if (!isValidDateKey(advance.date)
+      || getAdvancePayrollMonth(advance) !== salaryMonth
+      || advance.date < startDate
+      || advance.date > endDate) return totals;
     if (advance.date.startsWith(nextMonth)) totals.nextMonthFirstTwelveDays += amount;
     else totals.currentMonth += amount;
     return totals;

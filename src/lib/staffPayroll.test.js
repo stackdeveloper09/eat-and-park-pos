@@ -6,6 +6,9 @@ import {
   calculateStaffSalary,
   dateRangeInclusive,
   daysInMonth,
+  getAdvancePayrollMonth,
+  getSalaryAdvanceBreakdown,
+  getSalaryAdvanceDateRange,
   haversineDistanceMeters,
   normalizeAttendanceRadiusMeters,
   isValidDateKey,
@@ -36,6 +39,41 @@ describe("staff geofence", () => {
 });
 
 describe("staff salary", () => {
+  test("deducts a December 12 advance from November payroll", () => {
+    const advance = { amount: 1200, date: "2026-12-12", status: "approved" };
+
+    expect(getAdvancePayrollMonth(advance)).toBe("2026-11");
+    expect(getSalaryAdvanceBreakdown([advance], "2026-11")).toEqual({
+      currentMonth: 0,
+      nextMonthFirstTwelveDays: 1200,
+    });
+    expect(getSalaryAdvanceBreakdown([advance], "2026-12")).toEqual({
+      currentMonth: 0,
+      nextMonthFirstTwelveDays: 0,
+    });
+  });
+
+  test("deducts a December 13 advance from December payroll", () => {
+    const advance = { amount: 1300, date: "2026-12-13", status: "approved" };
+
+    expect(getAdvancePayrollMonth(advance)).toBe("2026-12");
+    expect(getSalaryAdvanceBreakdown([advance], "2026-11")).toEqual({
+      currentMonth: 0,
+      nextMonthFirstTwelveDays: 0,
+    });
+    expect(getSalaryAdvanceBreakdown([advance], "2026-12")).toEqual({
+      currentMonth: 1300,
+      nextMonthFirstTwelveDays: 0,
+    });
+  });
+
+  test("uses the 13th through the following 12th as the salary advance range", () => {
+    expect(getSalaryAdvanceDateRange("2026-11")).toEqual({
+      startDate: "2026-11-13",
+      endDate: "2026-12-12",
+    });
+  });
+
   test.each([
     [6, 0], [7, 1], [13, 1], [14, 2],
     [20, 2], [21, 3], [27, 3], [28, 4],
