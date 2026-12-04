@@ -1,4 +1,4 @@
-const CACHE_NAME = "eat-and-park-shell-v3";
+const CACHE_NAME = "eat-and-park-shell-v4";
 const APP_PAGES = ["/", "/staff", "/delivery", "/attendance", "/vendor", "/vendor/"];
 
 self.addEventListener("install", (event) => {
@@ -20,8 +20,25 @@ self.addEventListener("install", (event) => {
       }
     }
 
+    const manifestResponse = await fetch("/vite-manifest.json", { cache: "reload" });
+    if (!manifestResponse.ok) throw new Error(`Failed to load Vite asset manifest: ${manifestResponse.status}`);
+    const buildManifest = await manifestResponse.json();
+    const buildAssets = new Set();
+    for (const entry of Object.values(buildManifest)) {
+      if (entry.file) buildAssets.add(`/${entry.file}`);
+      for (const file of [...(entry.css || []), ...(entry.assets || [])]) {
+        buildAssets.add(`/${file}`);
+      }
+    }
+    for (const assetPath of buildAssets) {
+      const response = await fetch(assetPath, { cache: "reload" });
+      if (!response.ok) throw new Error(`Failed to cache app asset ${assetPath}: ${response.status}`);
+      await cache.put(assetPath, response);
+    }
+
     const staticAssets = [
       "/manifest.json",
+      "/vite-manifest.json",
       "/staff-manifest.json",
       "/delivery-manifest.json",
       "/attendance-manifest.json",

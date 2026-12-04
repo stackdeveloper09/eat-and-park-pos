@@ -11,6 +11,7 @@ export default defineConfig({
     target: 'esnext',
     sourcemap: true,
     minify: 'esbuild',
+    manifest: 'vite-manifest.json',
     rollupOptions: {
       output: {
         manualChunks(id) {
