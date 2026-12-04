@@ -20,6 +20,11 @@ describe("order rules", () => {
   test("due order active nahi", () => {
     expect(isActiveOrder(mk({ paymentStatus: "due" }))).toBe(false);
   });
+  test("partial order due hai aur active nahi", () => {
+    const order = mk({ paymentStatus: "partial" });
+    expect(isActiveOrder(order)).toBe(false);
+    expect(isDue(order)).toBe(true);
+  });
   test("cancelled order active nahi", () => {
     expect(isActiveOrder(mk({ status: "cancelled" }))).toBe(false);
   });

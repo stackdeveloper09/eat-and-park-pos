@@ -29,13 +29,14 @@ export const nextKitchenStatus = (order) => {
   return null;
 };
 
-// Due = udhaar, abhi paisa nahi aaya
-export const isDue = (o) => o.paymentStatus === "due" && !o.paid && !isCancelled(o);
+// Due and partial orders still have an outstanding balance.
+export const isDue = (o) =>
+  (o.paymentStatus === "due" || o.paymentStatus === "partial") && !o.paid && !isCancelled(o);
 
 // Chalu order (table/parcel): unpaid, due nahi, cancelled nahi, aur 18 ghante ke andar
 const isOpenBase = (o) =>
   !isCancelled(o) && !o.paid &&
-  o.paymentStatus !== "due" && !PAID_STATUSES.includes(o.paymentStatus) &&
+  o.paymentStatus !== "due" && o.paymentStatus !== "partial" && !PAID_STATUSES.includes(o.paymentStatus) &&
   Date.now() - (o.createdAt || 0) < OPEN_WINDOW_MS;
 
 export const isOpenParcel = (o) => o.orderType === "parcel" && isOpenBase(o);
@@ -43,7 +44,7 @@ export const isOpenDineIn = (o) => o.orderType === "dine_in" && isOpenBase(o);
 
 // "Active" = unpaid, due nahi, cancelled nahi (Tables, Dashboard, Orders tab teeno yahi)
 const isActiveOrderAt = (order, now) =>
-  !isCancelled(order) && !order.paid && order.paymentStatus !== "due" &&
+  !isCancelled(order) && !order.paid && order.paymentStatus !== "due" && order.paymentStatus !== "partial" &&
   now - (order.createdAt || 0) < OPEN_WINDOW_MS;
 export const isActiveOrder = (order) => isActiveOrderAt(order, Date.now());
 

@@ -67,18 +67,33 @@ export function outstandingDue(order) {
 
 export function collectedAmount(order) {
   if (!order || order.status === "cancelled") return 0;
-  const amount = Number(order.paid ? order.finalTotal : order.paymentStatus === "due" ? order.amountPaid : 0);
+  const hasPartialPayment = order.paymentStatus === "due" || order.paymentStatus === "partial";
+  const amount = Number(order.paid ? order.finalTotal : hasPartialPayment ? order.amountPaid : 0);
   return Number.isFinite(amount) ? Math.max(0, amount) : 0;
 }
 
 export function paymentBreakdown(order) {
-  const parsedTotal = Number(order.paymentStatus === "due" && order.amountPaid != null ? order.amountPaid : order.finalTotal);
+  const hasPartialPayment = order.paymentStatus === "due" || order.paymentStatus === "partial";
+  const parsedTotal = Number(hasPartialPayment && order.amountPaid != null ? order.amountPaid : order.finalTotal);
   const total = Number.isFinite(parsedTotal) ? Math.max(0, parsedTotal) : 0;
-  const mode = String(order.payment || "cash").toLowerCase();
+  const mode = String(hasPartialPayment ? order.duePaymentMode || order.payment || "cash" : order.payment || "cash").toLowerCase();
+  const recordedTenders = hasPartialPayment || order.settledFromDue
+    ? order.duePaymentSplit
+    : order.paymentSplit;
+
+  if ((hasPartialPayment || order.settledFromDue) && recordedTenders) {
+    const recordedCash = Number(recordedTenders.cash);
+    const recordedOnline = Number(recordedTenders.online);
+    const recordedCard = Number(recordedTenders.card);
+    const cash = Number.isFinite(recordedCash) ? Math.min(total, Math.max(0, recordedCash)) : 0;
+    const online = Number.isFinite(recordedOnline) ? Math.min(total - cash, Math.max(0, recordedOnline)) : 0;
+    const card = Number.isFinite(recordedCard) ? Math.min(total - cash - online, Math.max(0, recordedCard)) : 0;
+    return { cash, upi: online, card, split: total - cash - online - card };
+  }
 
   if (mode === "split") {
-    const recordedCash = Number(order.paymentSplit?.cash);
-    const recordedOnline = Number(order.paymentSplit?.online);
+    const recordedCash = Number(recordedTenders?.cash);
+    const recordedOnline = Number(recordedTenders?.online);
     const cash = Number.isFinite(recordedCash) ? Math.min(total, Math.max(0, recordedCash)) : 0;
     const online = Number.isFinite(recordedOnline) ? Math.min(total - cash, Math.max(0, recordedOnline)) : 0;
     return { cash, upi: online, card: 0, split: total - cash - online };

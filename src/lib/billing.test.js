@@ -53,6 +53,19 @@ describe("collectedAmount", () => {
     expect(collectedAmount({ finalTotal: 7509, amountPaid: 6000, amountDue: 1509, paymentStatus: "due" })).toBe(6000);
   });
 
+  test("counts partial collections without treating the remaining balance as collected", () => {
+    const order = {
+      finalTotal: 7509,
+      amountPaid: 2000,
+      amountDue: 5509,
+      paymentStatus: "partial",
+      payment: "cash",
+      duePaymentSplit: { cash: 1200, online: 800 },
+    };
+    expect(collectedAmount(order)).toBe(2000);
+    expect(paymentBreakdown(order)).toEqual({ cash: 1200, upi: 800, card: 0, split: 0 });
+  });
+
   test("counts fully paid bills and ignores unpaid or cancelled bills", () => {
     expect(collectedAmount({ finalTotal: 7509, paid: true })).toBe(7509);
     expect(collectedAmount({ finalTotal: 7509, paid: false, paymentStatus: "pending" })).toBe(0);

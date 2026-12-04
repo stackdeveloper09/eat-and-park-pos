@@ -1,0 +1,206 @@
+export const BILL_CFG = {
+  name: "Eat & Park",
+  address: "Girja More, Ara - Buxar Main Road, Pakri, Ara",
+  phone: "7303267750 / 8271918062",
+  gstin: import.meta.env.VITE_GSTIN || "GSTIN not configured",
+  footer: "Thank you! Visit again",
+};
+
+const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+const amount = (value) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+};
+const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+}[character]));
+
+const asDate = (value) => {
+  if (value && typeof value.toDate === "function") return value.toDate();
+  if (value && typeof value.seconds === "number") return new Date(value.seconds * 1000);
+  if (value instanceof Date) return value;
+  const date = value == null ? new Date() : new Date(value);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+};
+
+const formatAmount = (value) => new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+}).format(amount(value));
+
+export function calcBillTotals({
+  items = [],
+  discount = 0,
+  gstPct = 0,
+  advanceReceived = 0,
+  postTaxDiscount = 0,
+  deliveryFee = 0,
+} = {}) {
+  const subTotal = round2((Array.isArray(items) ? items : []).reduce((sum, item) => (
+    sum + amount(item?.price) * amount(item?.qty)
+  ), 0));
+  const safeDiscount = round2(Math.min(subTotal, amount(discount)));
+  const taxable = round2(Math.max(0, subTotal - safeDiscount));
+  const rate = amount(gstPct);
+  const cgst = round2(taxable * (rate / 2) / 100);
+  const sgst = round2(taxable * (rate / 2) / 100);
+  const delivery = round2(amount(deliveryFee));
+  const taxableTotal = round2(taxable + cgst + sgst);
+  const safePostTaxDiscount = round2(Math.min(taxableTotal, amount(postTaxDiscount)));
+  const total = round2(Math.max(0, taxableTotal - safePostTaxDiscount + delivery));
+  const advance = round2(Math.min(total, amount(advanceReceived)));
+  const balance = round2(Math.max(0, total - advance));
+
+  return {
+    subTotal,
+    discount: safeDiscount,
+    taxable,
+    cgst,
+    sgst,
+    total,
+    advance,
+    balance,
+    postTaxDiscount: safePostTaxDiscount,
+    deliveryFee: delivery,
+  };
+}
+
+export function buildBillHTML(order = {}, opts = {}) {
+  const items = Array.isArray(opts.items) ? opts.items : (Array.isArray(order.items) ? order.items : []);
+  const gstPct = opts.gstPct ?? order.gstRate ?? 0;
+  const discount = opts.discount ?? order.billDiscount ?? 0;
+  const postTaxDiscount = opts.postTaxDiscount ?? order.cashDiscount ?? 0;
+  const deliveryFee = opts.deliveryFee ?? order.deliveryFee ?? 0;
+  const initialTotals = calcBillTotals({ items, discount, gstPct, postTaxDiscount, deliveryFee });
+  const received = Object.prototype.hasOwnProperty.call(opts, "advanceReceived")
+    ? opts.advanceReceived
+    : order.advanceReceived ?? order.amountPaid ?? (order.paid ? initialTotals.total : 0);
+  const totals = calcBillTotals({
+    items,
+    discount,
+    gstPct,
+    advanceReceived: received,
+    postTaxDiscount,
+    deliveryFee,
+  });
+  const date = asDate(opts.createdAt ?? order.createdAt);
+  const customer = opts.customer ?? order.customer ?? {};
+  const customerName = typeof customer === "string" ? customer : (customer.name || opts.customerName || "");
+  const customerPhone = typeof customer === "string" ? (opts.customerPhone || "") : (customer.phone || opts.customerPhone || "");
+  const customerGstin = opts.customerGstin ?? order.customerGstin ?? "";
+  const notes = opts.notes ?? order.notes ?? "";
+  const table = opts.table ?? order.table;
+  const tableLabel = order.orderType === "parcel" ? "PARCEL" : `TABLE ${table || "—"}`;
+  const billNo = opts.billNo ?? order.billNo ?? (String(order.id || "").slice(1, 9).toUpperCase() || "—");
+  const paymentMode = String(opts.paymentMode ?? order.payment ?? "cash");
+  const paymentLabel = ({ cash: "Cash", upi: "UPI", card: "Card", split: "Split", due: "Due / Part" })[paymentMode.toLowerCase()] || paymentMode;
+  const status = totals.balance === 0 && (totals.total > 0 || order.paid)
+    ? "PAID" : totals.advance > 0 ? "PARTIAL" : "DUE";
+  const rows = items.map((item) => `<tr>
+    <td>${escapeHtml(item.name)}${item.portion ? ` <small>(${escapeHtml(item.portion)})</small>` : ""}</td>
+    <td class="num">₹${formatAmount(item.price)}</td>
+    <td class="num">${formatAmount(item.qty)}</td>
+    <td class="num">₹${formatAmount(amount(item.price) * amount(item.qty))}</td>
+  </tr>`).join("");
+  const cfg = { ...BILL_CFG, ...(opts.billConfig || {}) };
+  const customerRows = customerName || customerPhone
+    ? `<tr><td colspan="2">${customerName ? `Customer: ${escapeHtml(customerName)}` : ""}${customerPhone ? `<br>Phone: ${escapeHtml(customerPhone)}` : ""}</td></tr>`
+    : "";
+  const time = date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+  const printedDate = date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><title>Bill ${escapeHtml(billNo)}</title>
+<style>
+  *{box-sizing:border-box;color:#000}
+  @page{size:80mm auto;margin:0}
+  body{width:74mm;margin:0 auto;padding:3mm;font:11px Arial,sans-serif}
+  h1{font-size:19px;text-align:center;margin:0 0 3px}
+  h2{font-size:14px;text-align:center;letter-spacing:1px;margin:7px 0}
+  .center{text-align:center}
+  .muted{font-size:9px;line-height:1.35;overflow-wrap:anywhere}
+  .rule{border-top:1px dashed #333;margin:6px 0}
+  .meta,.totals{width:100%;border-collapse:collapse}
+  .meta td,.totals td{padding:2px 0;vertical-align:top}
+  table.items{width:100%;border-collapse:collapse;font-size:9px}
+  .items th,.items td{padding:4px 1px;border-bottom:1px dashed #999}
+  .items th{text-align:left;border-bottom:1px solid #333}
+  .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .totals{font-size:10px}
+  .grand td{font-size:14px;font-weight:700;border-top:2px solid #000;border-bottom:2px solid #000;padding:5px 2px}
+  .balance td{font-size:12px;font-weight:700;padding-top:4px}
+  .badge{display:inline-block;padding:3px 8px;border:1px solid #000;border-radius:10px;font-weight:700}
+  .footer{text-align:center;font-size:10px;margin-top:10px;line-height:1.4}
+</style></head><body>
+<h1>${escapeHtml(cfg.name)}</h1>
+<div class="center muted">${escapeHtml(cfg.address)}</div>
+<div class="center muted">Phone: ${escapeHtml(cfg.phone)}</div>
+<div class="center muted">GSTIN: ${escapeHtml(cfg.gstin)}</div>
+<div class="rule"></div>
+<h2>TAX INVOICE</h2>
+<table class="meta">
+  <tr><td>Bill No: ${escapeHtml(billNo)}</td><td class="num">${escapeHtml(tableLabel)}</td></tr>
+  <tr><td>Date: ${escapeHtml(printedDate)}</td><td class="num">Time: ${escapeHtml(time)}</td></tr>
+  ${customerRows}
+  ${customerGstin ? `<tr><td colspan="2">Customer GSTIN: ${escapeHtml(customerGstin)}</td></tr>` : ""}
+</table>
+<div class="rule"></div>
+<table class="items">
+  <thead><tr><th>Item</th><th class="num">Price</th><th class="num">Qty</th><th class="num">Total</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>
+<div class="rule"></div>
+<table class="totals">
+  <tr><td>Sub-Total</td><td class="num">₹${formatAmount(totals.subTotal)}</td></tr>
+  ${totals.discount > 0 ? `<tr><td>Discount</td><td class="num">-₹${formatAmount(totals.discount)}</td></tr>` : ""}
+  ${Number(gstPct) > 0 ? `<tr><td>CGST @ ${formatAmount(Number(gstPct) / 2)}%</td><td class="num">₹${formatAmount(totals.cgst)}</td></tr><tr><td>SGST @ ${formatAmount(Number(gstPct) / 2)}%</td><td class="num">₹${formatAmount(totals.sgst)}</td></tr>` : ""}
+  ${totals.postTaxDiscount > 0 ? `<tr><td>Cash Discount</td><td class="num">-₹${formatAmount(totals.postTaxDiscount)}</td></tr>` : ""}
+  ${totals.deliveryFee > 0 ? `<tr><td>Delivery</td><td class="num">₹${formatAmount(totals.deliveryFee)}</td></tr>` : ""}
+  <tr class="grand"><td>TOTAL</td><td class="num">₹${formatAmount(totals.total)}</td></tr>
+  ${totals.advance > 0 ? `<tr><td>Advance Received</td><td class="num">-₹${formatAmount(totals.advance)}</td></tr><tr class="balance"><td>Balance To Pay</td><td class="num">₹${formatAmount(totals.balance)}</td></tr>` : ""}
+</table>
+<div class="rule"></div>
+<div class="center">Payment Mode: ${escapeHtml(paymentLabel)} &nbsp; <span class="badge">${status}</span></div>
+${notes ? `<div class="muted" style="margin-top:8px">Notes: ${escapeHtml(notes)}</div>` : ""}
+<div class="footer">${escapeHtml(cfg.footer)}</div>
+</body></html>`;
+}
+
+export function printBill(order, opts = {}) {
+  if (!order) throw new Error("Cannot print a bill without an order.");
+  let iframe;
+  try {
+    iframe = document.createElement("iframe");
+    iframe.title = "Bill print";
+    iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
+    document.body.appendChild(iframe);
+    const printWindow = iframe.contentWindow;
+    const cleanup = () => {
+      window.setTimeout(() => {
+        if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      }, 1000);
+    };
+    printWindow.addEventListener("afterprint", cleanup, { once: true });
+    window.setTimeout(cleanup, 90000);
+    printWindow.document.open();
+    printWindow.document.write(buildBillHTML(order, opts));
+    printWindow.document.close();
+    window.setTimeout(() => {
+      try {
+        printWindow.focus();
+        printWindow.print();
+      } catch (error) {
+        console.error("Bill print failed:", error);
+        window.alert(`Print error: ${error.message}`);
+      }
+    }, 400);
+  } catch (error) {
+    if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    console.error("Bill print failed:", error);
+    window.alert(`Print error: ${error.message}`);
+  }
+}
