@@ -22,10 +22,17 @@ import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrde
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
 import { paymentBreakdown, partialPayment, splitPayment, outstandingDue, collectedAmount } from "./lib/billing";
 import { calcBillTotals, printBill as printReceipt } from "./billPrint";
+import {
+  applyPartyDueInTransaction,
+  calculatePartyDue,
+  newPartyLedgerEntryId,
+  receivePartyPayment,
+  reversePartyOrderDueInTransaction,
+} from "./lib/partyLedger";
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "firebase/auth";
 import {
   collection, doc, setDoc, onSnapshot, getDoc, updateDoc, addDoc,
-  query, where, runTransaction, deleteDoc, getDocs, orderBy, limit, writeBatch
+  query, where, runTransaction, deleteDoc, getDocs, orderBy, limit, startAfter, writeBatch
 } from "firebase/firestore";
 const csvCellSafe = (c) => {
   const s = String(c ?? "");
@@ -338,12 +345,29 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-order-header__actions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
 .ep-pos-root .ep-pos-order-header__actions button { min-height: 24px; height: 24px; padding: 2px 6px; font-size: 10px; white-space: nowrap; }
 .ep-pos-root .ep-pos-customer {
+  display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   min-height: 34px;
   height: 34px;
   padding: 2px 6px;
+  position: relative;
+  z-index: 5;
 }
+.ep-pos-root .ep-pos-party-picker { position: relative; min-width: 0; width: 100%; }
+.ep-pos-root .ep-pos-party-picker__input { padding-right: 42px !important; }
+.ep-pos-root .ep-pos-party-due-chip { position: absolute; top: 50%; right: 3px; display: flex; align-items: center; gap: 2px; max-width: 42px; transform: translateY(-50%); border-radius: 8px; padding: 2px 3px; background: #fff0df; color: #a64b0b; font-size: 8px; line-height: 1; white-space: nowrap; }
+.ep-pos-root .ep-pos-party-due-chip button { width: 11px; height: 12px; min-height: 12px; padding: 0; border: 0; background: transparent; color: #a64b0b; font-size: 10px; line-height: 1; }
+.ep-pos-root .ep-pos-party-dropdown { position: absolute; top: calc(100% + 2px); left: 0; z-index: 30; width: min(300px, calc(100vw - 32px)); max-height: 220px; overflow-y: auto; border: 1px solid #e8dfd3; border-radius: 8px; background: #fff; box-shadow: 0 8px 20px rgba(0,0,0,.2); }
+.ep-pos-root .ep-pos-party-dropdown button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 34px; padding: 6px 9px; border: 0; border-bottom: 1px solid #f1ece5; background: #fff; color: #332f2a; font-size: 11px; text-align: left; }
+.ep-pos-root .ep-pos-party-dropdown button:last-child { border-bottom: 0; }
+.ep-pos-root .ep-pos-party-dropdown button strong { flex: 0 0 auto; color: #a64b0b; font-variant-numeric: tabular-nums; }
+.ep-pos-root .ep-pos-party-new-option { color: #21744a !important; font-weight: 800; }
+.ep-pos-root .ep-pos-party-due-row { display: grid; grid-template-columns: minmax(0, 1fr) 80px; gap: 4px; width: 100%; min-height: 32px; }
+.ep-pos-root .ep-pos-party-due-row input,
+.ep-pos-root .ep-pos-party-due-row select { min-width: 0; width: 100%; height: 32px; min-height: 32px; padding: 2px 6px; font-size: 11px !important; }
+.ep-pos-root .ep-pos-party-due-hint { display: flex; align-items: center; justify-content: space-between; min-height: 13px; color: #514638; font-size: 10px; line-height: 13px; }
+.ep-pos-root .ep-pos-party-due-hint--error { color: #a33020; }
 .ep-pos-root .ep-pos-customer input,
 .ep-pos-root .ep-pos-customer select,
 .ep-pos-root .ep-pos-customer .ep-pos-address input { width: 100%; min-width: 0; min-height: 28px; height: 28px; padding: 0 5px; color: #332f2a; font-size: 11px; }
@@ -1352,6 +1376,7 @@ function StaffAppInner() {
   const C = VELOX_DARK;
   const isOwner = ADMIN_ROLES.includes(normalizeRole(staffData?.role));
   const roleKey = normalizeRole(staffData?.role);
+  const canManagePartyDue = ["admin", "owner", "manager", "cashier"].includes(roleKey);
   const preferredRoleTab = roleKey === "chef"
     ? "kot"
     : roleKey === "cashier"
@@ -1360,7 +1385,7 @@ function StaffAppInner() {
   const roleAllowedTabs = roleKey === "chef"
     ? new Set(["kot", "orders"])
     : roleKey === "cashier"
-      ? new Set(["tables", "parcel", "orders", "history"])
+      ? new Set(["tables", "parcel", "orders", "history", "parties"])
       : roleKey === "waiter"
         ? new Set(["tables", "parcel", "orders", "history"])
         : roleKey === "delivery"
@@ -1619,6 +1644,7 @@ function StaffAppInner() {
               { id: "kot", label: "Kitchen Display", icon: "🔥" },
               { id: "dashboard", label: "Reports", icon: "📊" },
               { id: "history", label: "Bills", icon: "🧾" },
+              { id: "parties", label: "Parties", icon: "👥" },
               { id: "vendors", label: "Vendors", icon: "🏪" },
               { id: "customers", label: "Customers", icon: "🎂" },
               { id: "inventory", label: "Stock", icon: "📦" }
@@ -1674,7 +1700,7 @@ function StaffAppInner() {
           { id: "dashboard", label: "📊 Dashboard" }, { id: "history", label: "🕘 History" },
           { id: "inventory", label: "🧾 Saman" + (lowCount ? " (" + lowCount + ")" : "") }, { id: "audit", label: "📝 Audit" },
           { id: "expenses", label: "💸 Kharcha" }, { id: "bookings", label: "📅 Bookings" },
-          { id: "reports", label: "📈 Reports" }, { id: "vendors", label: "🏪 Vendors" }, { id: "attendance", label: "👥 Staff & Payroll" }, { id: "import", label: "📥 Import" }, { id: "customers", label: "🎂 Customers" },
+          { id: "reports", label: "📈 Reports" }, { id: "parties", label: "👥 Parties" }, { id: "vendors", label: "🏪 Vendors" }, { id: "attendance", label: "👥 Staff & Payroll" }, { id: "import", label: "📥 Import" }, { id: "customers", label: "🎂 Customers" },
         ].filter(tab => (tab.id !== "attendance" || isOwner)
           && (tab.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
           <button key={tab.id} onClick={() => { haptic(); setActiveTab(tab.id); setSelectedTable(null); setOrdersRange(null); }} style={{ padding: isMobile ? "12px 12px" : "15px 20px", border: "none", background: "transparent", color: activeTab === tab.id ? C.gold : C.gray, fontWeight: 700, fontSize: isMobile ? 12 : 13, cursor: "pointer", borderBottom: activeTab === tab.id ? `3px solid ${C.gold}` : "3px solid transparent", whiteSpace: "nowrap", flexShrink: 0 }}>{tab.label}</button>
@@ -1751,7 +1777,7 @@ function StaffAppInner() {
 )}
 
 {(activeTab === "orders" || activeTab === "parcel") && (
-          <OrdersView C={C} isMobile={isMobile} orders={orders} menu={menu} waiterName={waiterName} isOwner={isOwner}
+          <OrdersView C={C} isMobile={isMobile} orders={orders} menu={menu} waiterName={waiterName} isOwner={isOwner} canManagePartyDue={canManagePartyDue}
             visible={activeTab === "orders"} detailOrderId={detailOrderId} statusMenuOrderId={statusMenuOrderId}
             onOpenOrder={(order, openStatusMenu = false) => { setDetailOrderId(order.id); setStatusMenuOrderId(openStatusMenu ? order.id : null); }}
             onCloseOrder={() => { setDetailOrderId(null); setStatusMenuOrderId(null); }}
@@ -1774,6 +1800,7 @@ function StaffAppInner() {
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} />}
         {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} />}
+        {activeTab === "parties" && canManagePartyDue && <PartiesView C={C} isMobile={isMobile} waiterName={waiterName} />}
         {activeTab === "attendance" && <AttendanceView C={C} isMobile={isMobile} isOwner={isOwner} />}
         {activeTab === "import" && <ImportView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDone={() => {}} />}
         {activeTab === "customers" && <CustomersView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} orders={orders} loyaltyUsers={loyaltyUsers} />}
@@ -1804,7 +1831,7 @@ function StaffAppInner() {
               <div style={{ fontWeight: 800, fontSize: 15, color: C.ink, marginTop: 4 }}>{staffData?.name || "Staff"}</div>
               <div style={{ fontSize: 12, color: C.gray, marginTop: 2 }}>{staffData?.role || "waiter"}</div>
             </div>
-            {[{ id: "parcel", label: "Parcel", icon: "🛍️" }, { id: "tables", label: "Tables", icon: "🍽️" }, { id: "orders", label: "Orders", icon: "📋" }, { id: "kot", label: "Kitchen", icon: "🍳" }, { id: "dashboard", label: "Dashboard", icon: "📊" }, { id: "history", label: "History", icon: "🕘" }, { id: "stock", label: "Stock", icon: "📦" }, { id: "bookings", label: "Bookings", icon: "📅" }, { id: "inventory", label: "Saman", icon: "🧾" }, { id: "audit", label: "Audit Log", icon: "📝" }, { id: "expenses", label: "Kharcha", icon: "💸" }, { id: "reports", label: "Reports / P&L", icon: "📈" }, { id: "vendors", label: "Vendors", icon: "🏪" }, { id: "attendance", label: "Staff & Payroll", icon: "👥" }, { id: "import", label: "Bulk Import", icon: "📥" }, { id: "customers", label: "Customers", icon: "🎂" }].filter(tab => (tab.id !== "attendance" || isOwner)
+            {[{ id: "parcel", label: "Parcel", icon: "🛍️" }, { id: "tables", label: "Tables", icon: "🍽️" }, { id: "orders", label: "Orders", icon: "📋" }, { id: "kot", label: "Kitchen", icon: "🍳" }, { id: "dashboard", label: "Dashboard", icon: "📊" }, { id: "history", label: "History", icon: "🕘" }, { id: "parties", label: "Parties", icon: "👥" }, { id: "stock", label: "Stock", icon: "📦" }, { id: "bookings", label: "Bookings", icon: "📅" }, { id: "inventory", label: "Saman", icon: "🧾" }, { id: "audit", label: "Audit Log", icon: "📝" }, { id: "expenses", label: "Kharcha", icon: "💸" }, { id: "reports", label: "Reports / P&L", icon: "📈" }, { id: "vendors", label: "Vendors", icon: "🏪" }, { id: "attendance", label: "Staff & Payroll", icon: "👥" }, { id: "import", label: "Import", icon: "📥" }, { id: "customers", label: "Customers", icon: "🎂" }].filter(tab => (tab.id !== "attendance" || isOwner)
               && (tab.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
               <button key={tab.id} onClick={() => { haptic(); setActiveTab(tab.id); setSidebarOpen(false); setSelectedTable(null); setOrdersRange(null); }} style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", border: "none", background: activeTab === tab.id ? C.goldLight : "transparent", color: activeTab === tab.id ? C.gold : C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
                 <span style={{ fontSize: 18 }}>{tab.icon}</span><span>{tab.label}</span>
@@ -1862,7 +1889,7 @@ function StaffAppInner() {
       <ConnectionBadge C={C} />
 
       {selectedTable && (
-        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} isOwner={isOwner} addMoreMode={addMoreMode}
+        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue}
           tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
           onGuestChange={async (order, guests) => {
             if (!order?.id || !Number.isInteger(guests) || guests < 1) return;
@@ -2557,7 +2584,7 @@ function OrderDetailDrawer({ C, isMobile, order, isOwner, openStatusOnOpen, onCl
 // ===========================================================================
 // ORDERS VIEW (with optimistic update + toast)
 // ===========================================================================
-function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, setFilter, rangeStart, rangeEnd, setOrdersRange, setOrders, onPaidSuccess, onAddMore, onEditBill, visible = true, detailOrderId, statusMenuOrderId, onOpenOrder, onCloseOrder }) {
+function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, canManagePartyDue = false, filter, setFilter, rangeStart, rangeEnd, setOrdersRange, setOrders, onPaidSuccess, onAddMore, onEditBill, visible = true, detailOrderId, statusMenuOrderId, onOpenOrder, onCloseOrder }) {
   const toast = useToast();
   const haptic = useHaptic();
   const defaultStart = useMemo(() => { const d = new Date(); d.setHours(0,0,0,0); return d.getTime(); }, []);
@@ -2666,11 +2693,30 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
     if (!reason.trim()) { toast("Reason likhna zaroori hai", "warning"); return; }
     setCancellingId(o.id);
     try {
-      await updateDoc(doc(db, "orders", o.id), {
-        status: "cancelled", cancelledAt: Date.now(),
-        cancelledBy: waiterName || "Staff",
-        cancelledReason: reason.trim(),
-        voidedWasPaid: !!o.paid,
+      const createdAt = Date.now();
+      const reversalEntryId = newPartyLedgerEntryId(db);
+      await runTransaction(db, async tx => {
+        const orderRef = doc(db, "orders", o.id);
+        const orderSnap = await tx.get(orderRef);
+        if (!orderSnap.exists()) throw new Error("Order ab maujood nahi hai");
+        const liveOrder = orderSnap.data();
+        const reversal = await reversePartyOrderDueInTransaction(tx, {
+          db,
+          order: liveOrder,
+          orderId: o.id,
+          billNo: liveOrder.billNo || o.id.slice(1, 9).toUpperCase(),
+          createdBy: auth.currentUser?.uid || "",
+          createdAt,
+          reversalEntryId,
+        });
+        tx.update(orderRef, {
+          status: "cancelled",
+          cancelledAt: createdAt,
+          cancelledBy: waiterName || "Staff",
+          cancelledReason: reason.trim(),
+          voidedWasPaid: !!o.paid,
+          ...(reversal.reversed > 0 ? { partyDueReversedAmount: reversal.reversed, dueAmount: 0, amountDue: 0 } : {}),
+        });
       });
       logAudit("void_order", { orderId: o.id, total: o.finalTotal || 0, wasPaid: !!o.paid, reason: reason.trim() });
       toast("Order delete ho gaya", "success");
@@ -2682,11 +2728,53 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
     if (!isOwner) { toast("Sirf owner restore kar sakta hai", "warning"); return; }
     if (!window.confirm("Is cancelled order ko restore karein?")) return;
     try {
-      await updateDoc(doc(db, "orders", o.id), {
-        status: o.voidedWasPaid ? "served" : "new",
-        cancelledAt: null, cancelledBy: null, cancelledReason: null, voidedWasPaid: null,
-        restoredAt: Date.now(), restoredBy: waiterName || "Staff",
-      });
+      const restoredAt = Date.now();
+      const restoreDue = Number(o.partyDueReversedAmount) || 0;
+      if (restoreDue > 0 && o.partyId) {
+        const dueEntryId = newPartyLedgerEntryId(db);
+        const reversalEntryId = newPartyLedgerEntryId(db);
+        await runTransaction(db, async tx => {
+          const orderRef = doc(db, "orders", o.id);
+          const orderSnap = await tx.get(orderRef);
+          if (!orderSnap.exists()) throw new Error("Order ab maujood nahi hai");
+          const liveOrder = orderSnap.data();
+          const partyDue = await applyPartyDueInTransaction(tx, {
+            db,
+            liveOrder,
+            orderId: o.id,
+            partyId: liveOrder.partyId,
+            dueAmount: restoreDue,
+            billNo: liveOrder.billNo || o.id.slice(1, 9).toUpperCase(),
+            createdBy: auth.currentUser?.uid || "",
+            createdAt: restoredAt,
+            reversalEntryId,
+            dueEntryId,
+          });
+          tx.update(orderRef, {
+            status: o.voidedWasPaid ? "served" : "new",
+            cancelledAt: null,
+            cancelledBy: null,
+            cancelledReason: null,
+            voidedWasPaid: null,
+            restoredAt,
+            restoredBy: waiterName || "Staff",
+            dueAmount: restoreDue,
+            amountDue: restoreDue,
+            paymentStatus: Number(liveOrder.amountPaid || 0) > 0 ? "partial" : "due",
+            paid: false,
+            partyDueLedgerId: partyDue.partyDueLedgerId,
+            partyPreviousDue: partyDue.previousDue,
+            partyTotalDue: partyDue.totalDue,
+            partyDueReversedAmount: 0,
+          });
+        });
+      } else {
+        await updateDoc(doc(db, "orders", o.id), {
+          status: o.voidedWasPaid ? "served" : "new",
+          cancelledAt: null, cancelledBy: null, cancelledReason: null, voidedWasPaid: null,
+          restoredAt, restoredBy: waiterName || "Staff",
+        });
+      }
       logAudit("restore_order", { orderId: o.id, wasPaid: !!o.voidedWasPaid });
       toast("Order restore ho gaya", "success");
     } catch (e) { toast(e.message, "error"); }
@@ -2707,6 +2795,17 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, filter, se
   };
 
   const markPaidWith = async (order, mode, paymentSplit = null) => {
+    if (order.partyId) {
+      if (!canManagePartyDue) {
+        toast("Party bill settle karne ke liye cashier ya manager se bolo", "warning");
+        return;
+      }
+      if (onEditBill) {
+        onEditBill(order);
+        toast("Party bill ko billing panel se settle karo", "info");
+        return;
+      }
+    }
     if (payLockRef.current) return;
     payLockRef.current = true;
     haptic(30);
@@ -3203,7 +3302,7 @@ function DashboardView({ C, isMobile, orders, dueOrders, menu, lowItems = [], on
           })}
         </div>
       </div>
-      <ReportsExtra C={C} isMobile={isMobile} orders={filtered} rangeLabel={rangeLabel} />
+      <ReportsExtra C={C} isMobile={isMobile} orders={filtered} rangeLabel={rangeLabel} rangeBounds={getRangeBounds(range, customDate)} />
       <DueLedger C={C} isMobile={isMobile} orders={dueOrders || orders} />
       <div className="ep-card" style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: isMobile ? 14 : 20 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
@@ -3406,6 +3505,9 @@ function TableMergeModal({ C, isMobile, primaryOrder, allOrders, onClose }) {
         if (!pS.exists() || !oS.exists()) throw new Error("Order ab maujood nahi hai");
         const p = pS.data(), q = oS.data();
         if (p.paid || q.paid || p.status === "cancelled" || q.status === "cancelled") throw new Error("Paid/cancelled order merge nahi ho sakta");
+        if ((p.partyId && Number(p.dueAmount) > 0) || (q.partyId && Number(q.dueAmount) > 0)) {
+          throw new Error("Party due wale bills ko merge se pehle settle karo.");
+        }
         tx.update(pRef, {
           items: [...(p.items || []), ...(q.items || [])],
           kots: [...(p.kots || []), ...(q.kots || [])],
@@ -3595,7 +3697,7 @@ function getMenuCategoryIcon(category) {
 const SETTLE_MAX_RS = 50;
 const SETTLE_MAX_PCT = 5;
 
-function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, isOwner, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange }) {
+function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange }) {
   const toast = useToast();
   const haptic = useHaptic();
   const [search, setSearch] = useState("");
@@ -3674,6 +3776,67 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
   const [custAddress, setCustAddress] = useState("");
+  const [parties, setParties] = useState([]);
+  const [partyId, setPartyId] = useState("");
+  const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
+  const [creatingParty, setCreatingParty] = useState(false);
+  const [paidNow, setPaidNow] = useState("0");
+  const [paidNowMode, setPaidNowMode] = useState("cash");
+  const debouncedPartyQuery = useDebounce(custName, 150);
+  const selectedParty = parties.find(party => party.id === partyId) || null;
+  const filteredParties = useMemo(() => {
+    const queryText = debouncedPartyQuery.trim().toLocaleLowerCase();
+    return [...parties]
+      .filter(party => !queryText
+        || String(party.name || "").toLocaleLowerCase().includes(queryText)
+        || String(party.phone || "").toLocaleLowerCase().includes(queryText))
+      .sort((a, b) => {
+        const dueDifference = Number(b.dueBalance || 0) - Number(a.dueBalance || 0);
+        if (dueDifference) return dueDifference;
+        return Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0);
+      });
+  }, [parties, debouncedPartyQuery]);
+  const exactPartyMatch = filteredParties.some(party =>
+    String(party.name || "").trim().toLocaleLowerCase() === debouncedPartyQuery.trim().toLocaleLowerCase()
+    || (party.phone && String(party.phone).trim() === debouncedPartyQuery.trim())
+  );
+  useEffect(() => {
+    if (!partiesAvailable) return undefined;
+    const unsubscribe = onSnapshot(collection(db, "parties"), snapshot => {
+      setParties(snapshot.docs.map(partyDoc => ({ id: partyDoc.id, ...partyDoc.data() })));
+    }, error => toast(`Parties load nahi hue: ${getErrorMessage(error)}`, "error"));
+    return () => unsubscribe();
+  }, [partiesAvailable]);
+  const selectParty = party => {
+    setPartyId(party.id);
+    setCustName(party.name || "");
+    setCustPhone(party.phone || "");
+    setPartyDropdownOpen(false);
+  };
+  const createParty = async () => {
+    const name = custName.trim();
+    if (!canManagePartyDue) { toast("Party create karne ki permission nahi hai", "warning"); return; }
+    if (!name) { toast("Party ka naam likho", "warning"); return; }
+    setCreatingParty(true);
+    try {
+      const now = Date.now();
+      const phone = custPhone.trim();
+      const created = await addDoc(collection(db, "parties"), {
+        name,
+        ...(phone ? { phone } : {}),
+        dueBalance: 0,
+        createdAt: now,
+        updatedAt: now,
+        updatedBy: auth.currentUser?.uid || "",
+      });
+      selectParty({ id: created.id, name, phone, dueBalance: 0, createdAt: now, updatedAt: now });
+      toast("Party ban gayi", "success");
+    } catch (error) {
+      toast(`Party create nahi hui: ${getErrorMessage(error)}`, "error");
+    } finally {
+      setCreatingParty(false);
+    }
+  };
   const changeGuestCount = (value) => {
     const next = Math.max(1, Math.floor(Number(value) || 1));
     setGuestCount(next);
@@ -3724,7 +3887,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     logAudit("rate_changed", { table: table === "parcel" ? "" : table, reason: (name || "Item") + ": " + cur + " -> " + n });
   };
   const [cancelReason, setCancelReason] = useState("");
-  const printAppliedBill = (applied, paymentMode, received = applied.totals.advance, paid = false, settleDiscount = 0, finalTotal = applied.finalTotal) => {
+  const printAppliedBill = (applied, paymentMode, received = applied.totals.advance, paid = false, settleDiscount = 0, finalTotal = applied.finalTotal, partyDue = null) => {
     const printedOrder = {
       ...existingOrder,
       items: applied.finalItems,
@@ -3737,6 +3900,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       settleDiscount,
       advanceReceived: received,
       payment: paymentMode === "due" ? existingOrder.payment || "cash" : paymentMode,
+      partyId: partyId || existingOrder?.partyId || "",
+      partyName: selectedParty?.name || custName.trim() || existingOrder?.partyName || "",
+      partyDue,
       paid,
     };
     printBill(printedOrder, {
@@ -3749,6 +3915,11 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       paymentMode,
       table: existingOrder.table,
       customer: { name: custName, phone: custPhone },
+      partyDue: partyDue || (partyId || existingOrder?.partyId ? {
+        previousDue: existingOrder?.partyPreviousDue ?? Math.max(0, Number(selectedParty?.dueBalance || 0) - Number(existingOrder?.dueAmount || 0)),
+        thisBillDue: existingOrder?.dueAmount || 0,
+        totalDue: existingOrder?.partyTotalDue ?? selectedParty?.dueBalance ?? 0,
+      } : null),
       billNo: existingOrder.id.slice(1, 9).toUpperCase(),
       createdAt: existingOrder.createdAt,
     });
@@ -3769,7 +3940,30 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     if (!existingOrder || placing) return;
     setPlacing(true);
     try {
-      await updateDoc(doc(db, "orders", existingOrder.id), { status: "cancelled", cancelledAt: Date.now(), cancelledBy: "staff", cancelledReason: cancelReason || "" });
+      const createdAt = Date.now();
+      const reversalEntryId = newPartyLedgerEntryId(db);
+      await runTransaction(db, async tx => {
+        const orderRef = doc(db, "orders", existingOrder.id);
+        const orderSnap = await tx.get(orderRef);
+        if (!orderSnap.exists()) throw new Error("Order ab maujood nahi hai");
+        const liveOrder = orderSnap.data();
+        const reversal = await reversePartyOrderDueInTransaction(tx, {
+          db,
+          order: liveOrder,
+          orderId: existingOrder.id,
+          billNo: liveOrder.billNo || existingOrder.id.slice(1, 9).toUpperCase(),
+          createdBy: auth.currentUser?.uid || "",
+          createdAt,
+          reversalEntryId,
+        });
+        tx.update(orderRef, {
+          status: "cancelled",
+          cancelledAt: createdAt,
+          cancelledBy: waiterName || "Staff",
+          cancelledReason: cancelReason || "",
+          ...(reversal.reversed > 0 ? { partyDueReversedAmount: reversal.reversed, dueAmount: 0, amountDue: 0 } : {}),
+        });
+      });
       logAudit("cancel_order", { orderId: existingOrder.id, table: existingOrder.table || "", total: existingOrder.finalTotal || 0, reason: cancelReason || "" });
       toast("Order cancelled", "success");
       setCancelOpen(false);
@@ -3807,12 +4001,20 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
 
   // Order ka customer bill me load karo (warna save par Walk-in se overwrite hota tha)
   useEffect(() => {
-    if (!existingOrder) return;
+    if (!existingOrder) {
+      setPartyId("");
+      setCustName("");
+      setCustPhone("");
+      setPaidNow("0");
+      return;
+    }
     const c = existingOrder.customer || {};
     const wi = (s) => /^walk-?in$/i.test(String(s || "").trim());
     setCustName(wi(c.name) ? "" : (c.name || ""));
     setCustPhone(wi(c.phone) ? "" : (c.phone || ""));
     setCustAddress(c.address || "");
+    setPartyId(existingOrder.partyId || "");
+    setPaidNow("0");
   }, [existingOrder?.id]);
 
   // Autosave cart to localStorage
@@ -3929,6 +4131,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const splitAmounts = splitPayment(balanceDue, splitCash === "" ? balanceDue : splitCash);
   const partialAmounts = partialPayment(balanceDue, splitCash, partialOnline);
   const cashBalance = Number.isFinite(enteredCash) && enteredCash > baseBalanceDue ? enteredCash - baseBalanceDue : null;
+  const parsedPaidNow = paidNow.trim() === "" ? 0 : Number(paidNow);
+  const partyDueAmount = Math.round(Math.max(0, balanceDue - (Number.isFinite(parsedPaidNow) ? parsedPaidNow : 0)) * 100) / 100;
+  const partyPaidNowInvalid = payMode === "due" && canManagePartyDue
+    && (!Number.isFinite(parsedPaidNow) || parsedPaidNow < 0 || parsedPaidNow > balanceDue);
   const cashSuggestions = [
     { label: "Exact", amount: baseBalanceDue },
     { label: "+100", amount: Math.ceil(baseBalanceDue / 100) * 100 },
@@ -3965,7 +4171,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     });
   };
 
-  const applyCartChanges = async () => {
+  const applyCartChanges = async ({ partySettlement = null } = {}) => {
     if (!existingOrder) throw new Error("No existing order to update");
     const existing = existingOrder.items || [];
     const oldQty = {}, oldFirst = {};
@@ -4008,9 +4214,19 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     });
     const g = Math.round((totals.cgst + totals.sgst) * 100) / 100;
     const finalTotal = totals.total;
-    const paymentStatus = totals.balance === 0
+    const partyPaymentTotals = partySettlement
+      ? calcBillTotals({
+        items: finalItems,
+        discount: d,
+        gstPct: gstRate,
+        advanceReceived: totals.advance + partySettlement.paidNow,
+        postTaxDiscount: cashDiscount,
+        settleDiscount: partySettlement.settleDiscount || 0,
+      })
+      : totals;
+    const paymentStatus = partyPaymentTotals.balance === 0
       ? "paid"
-      : totals.advance > 0 ? "partial" : payMode === "due" ? "due" : existingOrder.paymentStatus || "pending";
+      : partyPaymentTotals.advance > 0 ? "partial" : payMode === "due" ? "due" : existingOrder.paymentStatus || "pending";
     const paymentMode = payMode === "due" ? existingOrder.payment || "cash" : payMode;
 
     /*P9*/ if (removedItems.length) {
@@ -4029,20 +4245,137 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       extra.kots = [...baseKots, editKot];
       if (newKotItems.length) { extra.status = "new"; extra.lastKotAt = Date.now(); }
     }
+    let partyDueResult = null;
+    const partyReversalEntryId = partySettlement ? newPartyLedgerEntryId(db) : "";
+    const partyDueEntryId = partySettlement ? newPartyLedgerEntryId(db) : "";
     await runTransaction(db, async (tx) => {
       const oref = doc(db, "orders", existingOrder.id);
       const osnap = await tx.get(oref);
       assertEditable(osnap.exists() ? osnap.data() : null, existingOrder);
-      tx.update(oref, { items: finalItems, subtotal: sub, billDiscountPct: discount, billDiscount: d, gstRate, gstAmount: g, finalTotal, payment: paymentMode, cashDiscount: Number(cashDiscount || 0), advanceReceived: totals.advance, amountPaid: totals.advance, amountDue: totals.balance, paymentStatus, paid: totals.balance === 0, paymentSplit: payMode === "due" ? existingOrder.paymentSplit || null : payMode === "split" ? splitPayment(totals.balance, splitCash === "" ? totals.balance : splitCash) : null, customer: { ...(existingOrder.customer || {}), name: custName || "Walk-in", phone: custPhone || "", address: custAddress || "" }, waiter: selectedWaiter || waiterName || "Staff", billEditedAt: Date.now(), ...extra });
+      const liveOrder = osnap.data();
+      const now = Date.now();
+      let partyFields = {};
+      if (partySettlement) {
+        partyDueResult = await applyPartyDueInTransaction(tx, {
+          db,
+          liveOrder,
+          orderId: existingOrder.id,
+          partyId: partySettlement.partyId,
+          dueAmount: partySettlement.dueAmount,
+          billNo: existingOrder.billNo || existingOrder.id.slice(1, 9).toUpperCase(),
+          createdBy: auth.currentUser?.uid || "",
+          createdAt: now,
+          reversalEntryId: partyReversalEntryId,
+          dueEntryId: partyDueEntryId,
+        });
+        const priorPaid = Math.max(0, Number(liveOrder.amountPaid ?? liveOrder.advanceReceived) || 0);
+        const previousSplit = liveOrder.duePaymentSplit || (
+          liveOrder.paymentStatus === "due" || liveOrder.paymentStatus === "partial"
+            ? liveOrder.paymentSplit
+            : null
+        );
+        const previousMode = String(liveOrder.duePaymentMode || liveOrder.payment || "cash").toLowerCase();
+        const previousTenders = previousSplit ? {
+          cash: Number(previousSplit.cash) || 0,
+          online: Number(previousSplit.online) || 0,
+          card: Number(previousSplit.card) || 0,
+        } : {
+          cash: previousMode === "cash" ? priorPaid : 0,
+          online: previousMode === "upi" ? priorPaid : 0,
+          card: previousMode === "card" ? priorPaid : 0,
+        };
+        const extraAdvance = Math.max(0, totals.advance - priorPaid);
+        const extraMode = previousMode === "upi" ? "online" : previousMode;
+        const collectedNow = partySettlement.paidNow;
+        const newTenders = partySettlement.tenders || {
+          cash: partySettlement.mode === "cash" ? collectedNow : 0,
+          online: partySettlement.mode === "upi" ? collectedNow : 0,
+          card: partySettlement.mode === "card" ? collectedNow : 0,
+        };
+        const receivedByMode = {
+          cash: previousTenders.cash + (extraMode === "cash" ? extraAdvance : 0) + (Number(newTenders.cash) || 0),
+          online: previousTenders.online + (extraMode === "online" ? extraAdvance : 0) + (Number(newTenders.online) || 0),
+          card: previousTenders.card + (extraMode === "card" ? extraAdvance : 0) + (Number(newTenders.card) || 0),
+        };
+        const paymentEvents = Array.isArray(liveOrder.partyPaymentEvents) ? [...liveOrder.partyPaymentEvents] : [];
+        if (extraAdvance > 0) paymentEvents.push({ amount: extraAdvance, mode: previousMode === "upi" ? "upi" : previousMode === "card" ? "card" : "cash", createdAt: now });
+        if (Number(newTenders.cash) > 0) paymentEvents.push({ amount: Number(newTenders.cash), mode: "cash", createdAt: now });
+        if (Number(newTenders.online) > 0) paymentEvents.push({ amount: Number(newTenders.online), mode: "upi", createdAt: now });
+        if (Number(newTenders.card) > 0) paymentEvents.push({ amount: Number(newTenders.card), mode: "card", createdAt: now });
+        const paidFields = partySettlement.dueAmount === 0
+          ? buildPaidPatch(liveOrder, liveOrder.payment || partySettlement.mode, waiterName)
+          : {};
+        partyFields = {
+          partyId: partySettlement.partyId,
+          partyName: selectedParty?.name || custName.trim(),
+          partyDueLedgerId: partyDueResult.partyDueLedgerId,
+          partyPreviousDue: partyDueResult.previousDue,
+          partyTotalDue: partyDueResult.totalDue,
+          paidNow: collectedNow,
+          dueAmount: partySettlement.dueAmount,
+          duePaymentMode: partySettlement.mode,
+          duePaymentSplit: receivedByMode,
+          dueAt: now,
+          partyPaymentEvents: paymentEvents,
+          status: partyPaymentTotals.balance > 0 ? "served" : liveOrder.status,
+          ...paidFields,
+        };
+      }
+      tx.update(oref, {
+        items: finalItems,
+        subtotal: sub,
+        billDiscountPct: discount,
+        billDiscount: d,
+        gstRate,
+        gstAmount: g,
+        finalTotal: partyPaymentTotals.total,
+        payment: paymentMode,
+        cashDiscount: Number(cashDiscount || 0),
+        ...(partySettlement ? { settleDiscount: partySettlement.settleDiscount || 0 } : {}),
+        advanceReceived: partyPaymentTotals.advance,
+        amountPaid: partyPaymentTotals.advance,
+        amountDue: partySettlement ? partySettlement.dueAmount : totals.balance,
+        paymentStatus: partySettlement
+          ? partySettlement.dueAmount > 0 ? (partyPaymentTotals.advance > 0 ? "partial" : "due") : "paid"
+          : paymentStatus,
+        paid: partySettlement ? partySettlement.dueAmount === 0 : totals.balance === 0,
+        paymentSplit: partySettlement ? null : payMode === "due" ? existingOrder.paymentSplit || null : payMode === "split" ? splitPayment(totals.balance, splitCash === "" ? totals.balance : splitCash) : null,
+        customer: { ...(liveOrder.customer || {}), name: custName || "Walk-in", phone: custPhone || "", address: custAddress || "" },
+        partyId: partyId || "",
+        partyName: partyId ? (selectedParty?.name || custName.trim()) : "",
+        waiter: selectedWaiter || waiterName || "Staff",
+        billEditedAt: now,
+        ...partyFields,
+        ...extra,
+      });
     });
     if (newKotItems.length) printKOT({ ...existingOrder, items: newKotItems, kots: [] });
     /*P8*/ if (removedItems.length) printKOT({ ...existingOrder, items: removedItems.map((i) => ({ ...i, name: "CANCEL >> " + i.name })), kots: [] });
-    return { finalItems, sub, discAmt: d, gstAmt: g, cashDiscount: Number(cashDiscount || 0), finalTotal, totals };
+    return {
+      finalItems,
+      sub,
+      discAmt: d,
+      gstAmt: g,
+      cashDiscount: Number(cashDiscount || 0),
+      finalTotal: partyPaymentTotals.total,
+      totals: partySettlement ? partyPaymentTotals : totals,
+      preSettlementTotals: totals,
+      partyDue: partyDueResult,
+    };
   };
 
   const handlePlaceOrder = async () => {
     if (cartItems.length === 0 || lockRef.current) return;
     if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
+    if (payMode === "due" && canManagePartyDue && !partyId) {
+      setPartyDropdownOpen(true);
+      toast("Due save karne se pehle party chuno", "warning");
+      return;
+    }
+    if (payMode === "due" && canManagePartyDue && partyPaidNowInvalid) {
+      toast("Paid now bill balance se zyada ya invalid hai", "warning");
+      return;
+    }
     if (!existingOrder && !addMoreMode && activeTable !== "parcel") {
       const busy = orders.some(o => isOpenDineIn(o) && Number(o.table) === Number(activeTable));
       if (busy) { toast("Table " + activeTable + " par order chalu hai - 'Add to Running' use karo", "warning"); return; }
@@ -4106,6 +4439,19 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       const g = Math.round((billTotals.cgst + billTotals.sgst) * 100) / 100;
       const finalTotal = billTotals.total;
       const isDineIn = orderMode === "dine_in";
+      const newPartyDue = payMode === "due" && canManagePartyDue
+        ? calculatePartyDue(billTotals.balance, parsedPaidNow)
+        : null;
+      const newPartyTotals = newPartyDue
+        ? calcBillTotals({
+          items,
+          discount: d,
+          gstPct: gstRate,
+          postTaxDiscount: cashDiscount,
+          advanceReceived: billTotals.advance + newPartyDue.paidNow,
+        })
+        : billTotals;
+      let partyDueResult = null;
       const order = {
         id: orderId,
         table: isDineIn ? activeTable : "",
@@ -4117,31 +4463,68 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           phone: custPhone || "",
           address: orderMode === "takeaway" ? "TAKEAWAY (At Table)" : orderMode === "delivery" ? custAddress : "",
         },
+        ...(partyId ? { partyId, partyName: selectedParty?.name || custName.trim() } : {}),
         cashDiscount: Number(cashDiscount || 0),
         paymentSplit: payMode === "split" ? splitAmounts : null,
         items,
         waiter: selectedWaiter || waiterName || "Staff",
         kots: [{ id: uid("kot"), kotNumber: 1, items, createdAt: Date.now(), status: "new", isRunning: false }],
         status: "new",
-        paid: billTotals.balance === 0,
+        paid: newPartyDue ? newPartyDue.dueAmount === 0 : billTotals.balance === 0,
         subtotal: sub,
         billDiscountPct: discount,
         billDiscount: d,
         gstRate,
         gstAmount: g,
         finalTotal,
-        advanceReceived: billTotals.advance,
-        amountPaid: billTotals.advance,
-        amountDue: billTotals.balance,
-        paymentStatus: billTotals.balance === 0 ? "paid" : billTotals.advance > 0 ? "partial" : "pending",
-        payment: payMode,
+        advanceReceived: newPartyTotals.advance,
+        amountPaid: newPartyTotals.advance,
+        amountDue: newPartyDue ? newPartyDue.dueAmount : billTotals.balance,
+        paymentStatus: newPartyDue
+          ? newPartyDue.dueAmount === 0 ? "paid" : newPartyTotals.advance > 0 ? "partial" : "due"
+          : billTotals.balance === 0 ? "paid" : billTotals.advance > 0 ? "partial" : "pending",
+        payment: newPartyDue ? paidNowMode : payMode,
+        ...(newPartyDue ? {
+          dueAmount: newPartyDue.dueAmount,
+          paidNow: newPartyDue.paidNow,
+          duePaymentMode: paidNowMode,
+          dueAt: Date.now(),
+          partyPaymentEvents: newPartyTotals.advance > 0
+            ? [{ amount: newPartyTotals.advance, mode: paidNowMode, createdAt: Date.now() }]
+            : [],
+          duePaymentSplit: {
+            cash: paidNowMode === "cash" ? newPartyTotals.advance : 0,
+            online: paidNowMode === "upi" ? newPartyTotals.advance : 0,
+            card: paidNowMode === "card" ? newPartyTotals.advance : 0,
+          },
+          settledFromDue: newPartyDue.dueAmount === 0,
+        } : {}),
         createdAt: Date.now(),
         createdBy: auth.currentUser?.uid,
       };
+      const newPartyReversalEntryId = newPartyDue ? newPartyLedgerEntryId(db) : "";
+      const newPartyDueEntryId = newPartyDue ? newPartyLedgerEntryId(db) : "";
       await runTransaction(db, async (tx) => {
         const ref = doc(db, "orders", orderId);
         const snap = await tx.get(ref);
         if (!snap.exists()) {
+          if (newPartyDue) {
+            partyDueResult = await applyPartyDueInTransaction(tx, {
+              db,
+              liveOrder: {},
+              orderId,
+              partyId,
+              dueAmount: newPartyDue.dueAmount,
+              billNo: orderId.slice(1, 9).toUpperCase(),
+              createdBy: auth.currentUser?.uid || "",
+              createdAt: order.createdAt,
+              reversalEntryId: newPartyReversalEntryId,
+              dueEntryId: newPartyDueEntryId,
+            });
+            order.partyDueLedgerId = partyDueResult.partyDueLedgerId;
+            order.partyPreviousDue = partyDueResult.previousDue;
+            order.partyTotalDue = partyDueResult.totalDue;
+          }
           tx.set(ref, order);
         } else {
           throw new Error("Ye order pehle se hai, dobara create nahi hoga.");
@@ -4149,6 +4532,22 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       });
       if (setOrders) setOrders(prev => prev.some(x => x.id === order.id) ? prev : [...prev, order]);
       printKOT(order);
+      if (newPartyDue) {
+        printBill(order, {
+          partyDue: {
+            previousDue: partyDueResult?.previousDue || 0,
+            thisBillDue: newPartyDue.dueAmount,
+            totalDue: partyDueResult?.totalDue || newPartyDue.dueAmount,
+          },
+        });
+        logAudit("party_due_recorded", {
+          orderId,
+          partyId,
+          amount: newPartyDue.dueAmount,
+          paidNow: newPartyDue.paidNow,
+          balance: partyDueResult?.totalDue || newPartyDue.dueAmount,
+        });
+      }
       try { localStorage.removeItem(`staff_draft_${table}`); } catch (e) {}
       haptic(30);
       toast("Order placed! KOT printing", "success");
@@ -4167,6 +4566,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     if (existingOrder && existingOrder.paid) { toast("Order paid ho chuka hai - edit nahi ho sakta", "warning"); return; }
     if (!existingOrder || addMoreMode || placing) return;
     if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
+    if (payMode === "due" && canManagePartyDue) {
+      await handlePaidPrint();
+      return;
+    }
     setPlacing(true);
     try { await applyCartChanges(); toast("Bill saved", "success"); onBack(); }
     catch (e) { toast(e.message, "error"); } finally { setPlacing(false); }
@@ -4174,7 +4577,20 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
 
   const handlePaidPrint = async () => {
     if (!existingOrder || addMoreMode || placing) return;
+    if (existingOrder.partyId && !canManagePartyDue) {
+      toast("Party bill settle karne ke liye cashier ya manager se bolo", "warning");
+      return;
+    }
     if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
+    if (payMode === "due" && canManagePartyDue && !partyId) {
+      setPartyDropdownOpen(true);
+      toast("Due save karne se pehle party chuno", "warning");
+      return;
+    }
+    if (payMode === "due" && canManagePartyDue && partyPaidNowInvalid) {
+      toast("Paid now bill balance se zyada ya invalid hai", "warning");
+      return;
+    }
     if (payMode === "cash" && cashInvalid) {
       toast(`Cash received ${inr(baseBalanceDue)} se kam nahi ho sakta`, "warning");
       return;
@@ -4183,6 +4599,42 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     lockRef.current = true;
     setPlacing(true);
     try {
+      if (payMode === "due" && canManagePartyDue) {
+        const dueBreakdown = calculatePartyDue(balanceDue, parsedPaidNow);
+        const applied = await applyCartChanges({
+          partySettlement: {
+            partyId,
+            paidNow: dueBreakdown.paidNow,
+            dueAmount: dueBreakdown.dueAmount,
+            mode: paidNowMode,
+          },
+        });
+        const partyDue = {
+          previousDue: applied.partyDue?.previousDue || 0,
+          thisBillDue: dueBreakdown.dueAmount,
+          totalDue: applied.partyDue?.totalDue || dueBreakdown.dueAmount,
+        };
+        printAppliedBill(
+          applied,
+          paidNowMode,
+          applied.totals.advance,
+          dueBreakdown.dueAmount === 0,
+          0,
+          applied.finalTotal,
+          partyDue,
+        );
+        logAudit("party_due_recorded", {
+          orderId: existingOrder.id,
+          partyId,
+          amount: dueBreakdown.dueAmount,
+          paidNow: dueBreakdown.paidNow,
+          balance: partyDue.totalDue,
+        });
+        if (dueBreakdown.dueAmount === 0 && onPaidSuccess) onPaidSuccess();
+        toast(dueBreakdown.dueAmount > 0 ? "Party due save ho gaya" : "Payment received! Bill printing", "success");
+        onBack();
+        return;
+      }
       if (payMode === "due") {
         if (cartItems.length === 0) { toast("Bill me kam se kam 1 item hona chahiye", "warning"); setPlacing(false); return; }
         const applied = await applyCartChanges();
@@ -4259,7 +4711,25 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         onBack();
         return;
       }
-      const applied = await applyCartChanges();
+      const settlementPartyId = partyId || existingOrder.partyId || "";
+      const settlementAmount = balanceDue;
+      const settlementTenders = payMode === "cash"
+        ? { cash: settlementAmount, online: 0, card: 0 }
+        : payMode === "upi"
+          ? { cash: 0, online: settlementAmount, card: 0 }
+          : payMode === "card"
+            ? { cash: 0, online: 0, card: settlementAmount }
+            : { cash: splitAmounts.cash, online: splitAmounts.online, card: 0 };
+      const applied = await applyCartChanges(settlementPartyId ? {
+        partySettlement: {
+          partyId: settlementPartyId,
+          paidNow: settlementAmount,
+          dueAmount: 0,
+          mode: payMode,
+          settleDiscount,
+          tenders: settlementTenders,
+        },
+      } : {});
       const finalTotals = calcBillTotals({
         items: applied.finalItems,
         discount: applied.discAmt,
@@ -4268,9 +4738,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         settleDiscount,
         advanceReceived: applied.totals.advance,
       });
-      const receivedCash = cashReceived.trim() === "" ? applied.totals.balance : Number(cashReceived);
+      const receivedCash = cashReceived.trim() === "" ? applied.preSettlementTotals.balance : Number(cashReceived);
       const priorPaid = Math.min(
-        applied.totals.advance,
+        applied.preSettlementTotals.advance,
         Math.max(0, Number(existingOrder.amountPaid ?? existingOrder.advanceReceived) || 0),
       );
       const priorTenders = paymentBreakdown({
@@ -4281,10 +4751,17 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         duePaymentMode: existingOrder.duePaymentMode || existingOrder.payment || "cash",
         duePaymentSplit: existingOrder.duePaymentSplit || existingOrder.paymentSplit,
       });
+      const actualTenders = payMode === "cash"
+        ? { cash: receivedCash, online: 0, card: 0 }
+        : payMode === "upi"
+          ? { cash: 0, online: applied.preSettlementTotals.balance, card: 0 }
+          : payMode === "card"
+            ? { cash: 0, online: 0, card: applied.preSettlementTotals.balance }
+            : { cash: splitAmounts.cash, online: splitAmounts.online, card: 0 };
       const settledTenders = {
-        cash: priorTenders.cash + receivedCash,
-        online: priorTenders.upi,
-        card: priorTenders.card,
+        cash: priorTenders.cash + actualTenders.cash,
+        online: priorTenders.upi + actualTenders.online,
+        card: priorTenders.card + actualTenders.card,
       };
       const paidPatch = buildPaidPatch(existingOrder, payMode, waiterName);
       // status "served" ka rule: buildPaidPatch (orderRules.js) - billing
@@ -4302,7 +4779,19 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           online: splitAmounts.online,
         } : null,
       });
-      printAppliedBill(applied, payMode, finalTotals.total, true, settleDiscount, finalTotals.total);
+      printAppliedBill(
+        applied,
+        payMode,
+        finalTotals.total,
+        true,
+        settleDiscount,
+        finalTotals.total,
+        applied.partyDue ? {
+          previousDue: applied.partyDue.previousDue,
+          thisBillDue: 0,
+          totalDue: applied.partyDue.totalDue,
+        } : null,
+      );
       haptic(80);
       if (settleDiscount > 0) {
         logAudit("settle_discount", {
@@ -4311,7 +4800,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           amount: settleDiscount,
           staffUid: auth.currentUser?.uid || "",
           cashReceived: receivedCash,
-          balance: applied.totals.balance,
+          balance: applied.preSettlementTotals.balance,
         });
       }
       logAudit("paid", { orderId: existingOrder.id, total: finalTotals.total, mode: payMode }); toast("Payment received! Bill printing", "success");
@@ -4517,7 +5006,49 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             </div>
           </div>
           <div className="ep-order-customer ep-pos-customer">
-            <input aria-label="Customer name" placeholder="Customer name" value={custName} onChange={e => setCustName(e.target.value)} />
+            {partiesAvailable ? (
+              <div className="ep-pos-party-picker">
+                <input
+                  className="ep-pos-party-picker__input"
+                  aria-label="Customer name"
+                  aria-expanded={partyDropdownOpen}
+                  aria-controls="ep-pos-party-options"
+                  placeholder="Customer name"
+                  value={custName}
+                  onFocus={() => setPartyDropdownOpen(true)}
+                  onBlur={() => window.setTimeout(() => setPartyDropdownOpen(false), 150)}
+                  onChange={event => {
+                    setCustName(event.target.value);
+                    if (partyId && event.target.value !== selectedParty?.name) setPartyId("");
+                    setPartyDropdownOpen(true);
+                  }}
+                />
+                {selectedParty && (
+                  <span className="ep-pos-party-due-chip">
+                    Due {inr(selectedParty.dueBalance || 0)}
+                    <button type="button" aria-label="Remove selected party" title="Remove party" onMouseDown={event => event.preventDefault()} onClick={() => setPartyId("")}>×</button>
+                  </span>
+                )}
+                {partyDropdownOpen && (
+                  <div className="ep-pos-party-dropdown" id="ep-pos-party-options" role="listbox">
+                    {filteredParties.map(party => (
+                      <button key={party.id} type="button" role="option" aria-selected={partyId === party.id} onMouseDown={event => event.preventDefault()} onClick={() => selectParty(party)}>
+                        <span>{party.name}{party.phone ? ` · ${party.phone}` : ""}</span>
+                        {Number(party.dueBalance) > 0 && <strong>Due {inr(party.dueBalance)}</strong>}
+                      </button>
+                    ))}
+                    {debouncedPartyQuery.trim() && !exactPartyMatch && (
+                      <button type="button" className="ep-pos-party-new-option" onMouseDown={event => event.preventDefault()} onClick={createParty} disabled={creatingParty}>
+                        {creatingParty ? "Creating..." : `+ Naya party banao: '${debouncedPartyQuery.trim()}'`}
+                      </button>
+                    )}
+                    {filteredParties.length === 0 && !debouncedPartyQuery.trim() && <div style={{ padding: 9, color: "#73685d", fontSize: 11 }}>Koi party nahi mili</div>}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <input aria-label="Customer name" placeholder="Customer name" value={custName} onChange={e => setCustName(e.target.value)} />
+            )}
             <input aria-label="Customer phone number" placeholder="Phone number" value={custPhone} onChange={e => setCustPhone(e.target.value)} type="tel" />
             <label>
               <span>Waiter</span>
@@ -4644,8 +5175,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <strong className="ep-pos-payment-label" style={{ flex: "0 0 auto", color: "#332f2a", fontSize: 13 }}>Payment</strong>
                     <div className="ep-payment-options" aria-label="Payment method">
-                      {[["cash", "Cash"], ["upi", "UPI"], ["card", "Card"], ["split", "Split"], ["due", "Due/Part"]].map(([id, label]) => (
-                        <button key={id} type="button" aria-pressed={payMode === id} onClick={() => { if (id === "split" && payMode !== "split") setSplitCash(String(balanceDue)); if (id === "due") { setSplitCash("0"); setPartialOnline("0"); } if (id === "cash") setCashReceived(""); setPayMode(id); }} style={{ borderRadius: 9, border: `1px solid ${payMode === id ? "#e88732" : "#e8dfd3"}`, background: payMode === id ? "#fff0df" : "#f7f7f5", color: payMode === id ? "#a64b0b" : "#332f2a", fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>{label}</button>
+                      {[["cash", "Cash"], ["upi", "UPI"], ["card", "Card"], ["split", "Split"], ["due", "Due/Part"]]
+                        .filter(([id]) => id !== "due" || canManagePartyDue)
+                        .map(([id, label]) => (
+                        <button key={id} type="button" aria-pressed={payMode === id} onClick={() => { if (id === "split" && payMode !== "split") setSplitCash(String(balanceDue)); if (id === "due") { setSplitCash("0"); setPartialOnline("0"); if (!partyId) setPartyDropdownOpen(true); } if (id === "cash") setCashReceived(""); setPayMode(id); }} style={{ borderRadius: 9, border: `1px solid ${payMode === id ? "#e88732" : "#e8dfd3"}`, background: payMode === id ? "#fff0df" : "#f7f7f5", color: payMode === id ? "#a64b0b" : "#332f2a", fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>{label}</button>
                       ))}
                     </div>
                   </div>
@@ -4656,7 +5189,21 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                     <input aria-label="UPI or online portion" type="number" min={0} max={balanceDue} value={splitAmounts.online} onChange={event => { const online = Math.min(balanceDue, Math.max(0, Number(event.target.value) || 0)); setSplitCash(String(balanceDue - online)); }} placeholder="UPI / Online" />
                   </div>
                 )}
-                {payMode === "due" && (
+                {payMode === "due" && canManagePartyDue && (
+                  <>
+                    <div className="ep-pos-party-due-row">
+                      <input aria-label="Paid now" type="number" min={0} max={balanceDue} step="0.01" value={paidNow} onChange={event => setPaidNow(event.target.value)} placeholder="Paid now (₹)" />
+                      <select aria-label="Paid now payment mode" value={paidNowMode} onChange={event => setPaidNowMode(event.target.value)}>
+                        <option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option>
+                      </select>
+                    </div>
+                    <div className={`ep-pos-party-due-hint${partyPaidNowInvalid ? " ep-pos-party-due-hint--error" : ""}`}>
+                      {!partyId ? <span>Due ke liye pehle party chuno</span> : partyPaidNowInvalid ? <span>Paid now balance se zyada hai</span> : <span>Due {inr(partyDueAmount)}</span>}
+                      {partyId && <span>{selectedParty?.name || custName}</span>}
+                    </div>
+                  </>
+                )}
+                {payMode === "due" && !canManagePartyDue && (
                   <div className="ep-payment-inputs">
                     <input aria-label="Partial cash received" type="number" min={0} max={balanceDue} value={splitCash} onChange={event => setSplitCash(event.target.value)} placeholder="Cash received" />
                     <input aria-label="Partial online received" type="number" min={0} max={balanceDue} value={partialOnline} onChange={event => setPartialOnline(event.target.value)} placeholder="Online received" />
@@ -4679,8 +5226,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             )}
             {(!existingOrder || addMoreMode) && (
               <div className="ep-pos-primary-actions">
-                <PrimaryButton className="ep-pos-place-order" onClick={handlePlaceOrder} disabled={cartItems.length === 0 || placing || advanceInvalid}>
-                  {placing ? <><Spinner /> {addMoreMode ? "Adding..." : "Placing..."}</> : addMoreMode ? "Add to Running KOT" : "Place an Order"}
+                <PrimaryButton className="ep-pos-place-order" onClick={handlePlaceOrder} disabled={cartItems.length === 0 || placing || advanceInvalid || partyPaidNowInvalid || (payMode === "due" && canManagePartyDue && !partyId)}>
+                  {placing ? <><Spinner /> {addMoreMode ? "Adding..." : "Placing..."}</> : addMoreMode ? "Add to Running KOT" : payMode === "due" && canManagePartyDue ? `Save ${inr(partyDueAmount)} due & print` : "Place an Order"}
                 </PrimaryButton>
               </div>
             )}
@@ -4688,7 +5235,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               <div className="ep-pos-primary-actions">
                 {existingOrder.paid && <div style={{ padding: 8, borderRadius: 6, background: C.greenLight, color: C.green, fontWeight: 900, fontSize: 12, textAlign: "center", border: "1px solid " + C.green, marginBottom: 6 }}>PAID</div>}
                 {advanceInvalid && <small className="ep-pos-validation">Advance total se zyada hai ya valid number nahi hai.</small>}
-                {!existingOrder.paid && <button className="ep-pos-collect-pay" onClick={handlePaidPrint} disabled={placing || advanceInvalid || cashInvalid}>{placing ? <Spinner /> : balanceDue === 0 ? "Mark paid & print" : payMode === "due" ? `Record as due · ${inr(balanceDue)}` : `Collect ${inr(balanceDue)} & print${settleDiscount > 0 ? ` (${inr(settleDiscount)} discount)` : ""}`}</button>}
+                {!existingOrder.paid && <button className="ep-pos-collect-pay" onClick={handlePaidPrint} disabled={placing || advanceInvalid || cashInvalid || partyPaidNowInvalid || (payMode === "due" && canManagePartyDue && !partyId)}>{placing ? <Spinner /> : payMode === "due" && canManagePartyDue ? `Save ${inr(partyDueAmount)} due & print` : balanceDue === 0 ? "Mark paid & print" : payMode === "due" ? `Record as due · ${inr(balanceDue)}` : `Collect ${inr(balanceDue)} & print${settleDiscount > 0 ? ` (${inr(settleDiscount)} discount)` : ""}`}</button>}
                 <div className="ep-pos-order-actions">
                   <button title="Save changes" aria-label="Save changes" onClick={handleSaveBill} disabled={placing || !!existingOrder.paid}>💾 Save</button>
                   <button title="Print KOT" aria-label="Print KOT" onClick={() => printKOT(existingOrder)} disabled={placing}>🧾 KOT</button>
@@ -4819,7 +5366,22 @@ const logAudit = async (action, details = {}) => {
 // ===========================================================================
 // REPORTS / DUE / STOCK (unchanged from previous premium version)
 // ===========================================================================
-function ReportsExtra({ C, isMobile, orders, rangeLabel }) {
+function ReportsExtra({ C, isMobile, orders, rangeLabel, rangeBounds }) {
+  const toast = useToast();
+  const [partyLedgerEntries, setPartyLedgerEntries] = useState([]);
+  useEffect(() => {
+    let active = true;
+    getDocs(query(
+      collection(db, "partyLedger"),
+      where("createdAt", ">=", rangeBounds.start),
+      where("createdAt", "<", rangeBounds.end),
+    )).then(snapshot => {
+      if (active) setPartyLedgerEntries(snapshot.docs.map(entry => entry.data()));
+    }).catch(error => {
+      if (active) toast(`Party ledger report load nahi hui: ${getErrorMessage(error)}`, "error");
+    });
+    return () => { active = false; };
+  }, [rangeBounds.start, rangeBounds.end]);
   const valid = orders.filter(o => o.status !== "cancelled");
   const paidOrders = valid.filter(o => o.paid);
   const collectedOrders = valid.filter(o => collectedAmount(o) > 0);
@@ -4837,8 +5399,17 @@ function ReportsExtra({ C, isMobile, orders, rangeLabel }) {
     const breakdown = paymentBreakdown(o);
     Object.keys(pay).forEach((mode) => { pay[mode] += breakdown[mode]; });
   });
+  const creditSales = partyLedgerEntries.reduce((total, entry) => (
+    total + (entry.type === "due" ? Number(entry.amount) || 0 : entry.type === "reversal" ? -(Number(entry.amount) || 0) : 0)
+  ), 0);
+  const partyPayments = partyLedgerEntries.filter(entry => entry.type === "payment").reduce((total, entry) => {
+    const amount = Number(entry.amount) || 0;
+    const mode = entry.mode === "upi" ? "upi" : entry.mode === "card" ? "card" : entry.mode === "cash" ? "cash" : "split";
+    pay[mode] += amount;
+    return total + amount;
+  }, 0);
   const dueTotal = valid.filter(o => (o.paymentStatus === "due" || o.paymentStatus === "partial") && !o.paid).reduce((s, o) => s + outstandingDue(o), 0);
-  const collected = collectedOrders.reduce((s, o) => s + collectedAmount(o), 0);
+  const collected = collectedOrders.reduce((s, o) => s + collectedAmount(o), partyPayments);
   const settleDiscount = collectedOrders.reduce((s, o) => s + (Number(o.settleDiscount) || 0), 0);
   const cancelled = orders.length - valid.length;
 
@@ -4846,7 +5417,7 @@ function ReportsExtra({ C, isMobile, orders, rangeLabel }) {
 
   const closeDay = () => {
     const row = (k, v) => `<tr><td>${k}</td><td style="text-align:right">${v}</td></tr>`;
-    printHtml("Day Close", `<h2>${RESTAURANT.name}</h2><div class="c">DAY CLOSING - ${rangeLabel}</div><div class="c">${new Date().toLocaleString("en-IN")}</div><div class="line"></div><table>${row("Total orders", orders.length)}${row("Cancelled", cancelled)}${row("Paid orders", paidOrders.length)}</table><div class="line"></div><table>${row("Cash", inr(pay.cash))}${row("UPI", inr(pay.upi))}${row("Card", inr(pay.card))}${row("Split (unallocated)", inr(pay.split))}${row("Settle discount", inr(settleDiscount))}${row("<b>Total collected</b>", "<b>" + inr(collected) + "</b>")}${row("Due pending", inr(dueTotal))}</table><div class="line"></div><div class="c">- End of report -</div>`);
+    printHtml("Day Close", `<h2>${RESTAURANT.name}</h2><div class="c">DAY CLOSING - ${rangeLabel}</div><div class="c">${new Date().toLocaleString("en-IN")}</div><div class="line"></div><table>${row("Total orders", orders.length)}${row("Cancelled", cancelled)}${row("Paid orders", paidOrders.length)}</table><div class="line"></div><table>${row("Cash", inr(pay.cash))}${row("UPI", inr(pay.upi))}${row("Card", inr(pay.card))}${row("Split (unallocated)", inr(pay.split))}${row("Credit sales", inr(creditSales))}${row("Settle discount", inr(settleDiscount))}${row("<b>Total collected</b>", "<b>" + inr(collected) + "</b>")}${row("Due pending", inr(dueTotal))}</table><div class="line"></div><div class="c">- End of report -</div>`);
   };
 
   const box = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: isMobile ? 14 : 20, marginBottom: 24 };
@@ -4861,7 +5432,7 @@ function ReportsExtra({ C, isMobile, orders, rangeLabel }) {
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(auto-fit, minmax(110px, 1fr))", gap: 10 }}>
-          {[["Cash", pay.cash, C.green], ["UPI", pay.upi, C.blue], ["Card", pay.card, C.amber], ["Split (unallocated)", pay.split, C.gray], ["Settle discount", settleDiscount, C.amber], ["Due", dueTotal, C.red]].map(([l, v, c]) => (
+          {[["Cash", pay.cash, C.green], ["UPI", pay.upi, C.blue], ["Card", pay.card, C.amber], ["Split (unallocated)", pay.split, C.gray], ["Credit sales", creditSales, C.red], ["Settle discount", settleDiscount, C.amber], ["Due", dueTotal, C.red]].map(([l, v, c]) => (
             <div key={l} style={{ background: C.cardAlt, borderRadius: 10, padding: isMobile ? 10 : 12 }}>
               <div style={{ fontSize: 10, color: C.gray, fontWeight: 800 }}>{l}</div>
               <div style={{ fontSize: isMobile ? 15 : 18, fontWeight: 900, color: c, fontFamily: "monospace", marginTop: 4 }}>{inr(v)}</div>
@@ -5628,6 +6199,245 @@ function StockPanel({ C, isMobile, menu }) {
 // ===========================================================================
 // AUDIT LOG VIEW
 // ===========================================================================
+function PartiesView({ C, isMobile, waiterName }) {
+  const toast = useToast();
+  const [parties, setParties] = useState([]);
+  const [selectedPartyId, setSelectedPartyId] = useState("");
+  const [partySearch, setPartySearch] = useState("");
+  const [ledger, setLedger] = useState([]);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerError, setLedgerError] = useState("");
+  const [hasMore, setHasMore] = useState(false);
+  const [sortMode, setSortMode] = useState("date");
+  const [dateFilter, setDateFilter] = useState("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentMode, setPaymentMode] = useState("cash");
+  const [savingPayment, setSavingPayment] = useState(false);
+  const cursorRef = useRef(null);
+  const selectedParty = parties.find(party => party.id === selectedPartyId) || null;
+
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "parties"), snapshot => {
+      setParties(snapshot.docs.map(partyDoc => ({ id: partyDoc.id, ...partyDoc.data() }))
+        .sort((a, b) => Number(b.dueBalance || 0) - Number(a.dueBalance || 0)
+          || Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)));
+    }, error => toast(`Parties load nahi hue: ${getErrorMessage(error)}`, "error"));
+    return () => unsubscribe();
+  }, []);
+
+  const loadLedgerPage = async (reset = false) => {
+    if (!selectedPartyId || ledgerLoading) return;
+    setLedgerLoading(true);
+    setLedgerError("");
+    try {
+      const constraints = [
+        where("partyId", "==", selectedPartyId),
+        orderBy("createdAt", "desc"),
+        ...(!reset && cursorRef.current ? [startAfter(cursorRef.current)] : []),
+        limit(100),
+      ];
+      const snapshot = await getDocs(query(collection(db, "partyLedger"), ...constraints));
+      const page = snapshot.docs.map(entryDoc => ({ id: entryDoc.id, ...entryDoc.data(), _snapshot: entryDoc }));
+      setLedger(previous => reset ? page : [...previous, ...page]);
+      cursorRef.current = snapshot.docs[snapshot.docs.length - 1] || null;
+      setHasMore(snapshot.docs.length === 100);
+    } catch (error) {
+      setLedgerError(`Ledger load nahi hua: ${getErrorMessage(error)}`);
+      toast(`Ledger load nahi hua: ${getErrorMessage(error)}`, "error");
+    } finally {
+      setLedgerLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedPartyId) return;
+    cursorRef.current = null;
+    setLedger([]);
+    setHasMore(false);
+    loadLedgerPage(true);
+  }, [selectedPartyId]);
+
+  const filteredParties = parties.filter(party => !partySearch.trim()
+    || String(party.name || "").toLocaleLowerCase().includes(partySearch.trim().toLocaleLowerCase())
+    || String(party.phone || "").includes(partySearch.trim()));
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const getEntryTime = entry => Number(entry.createdAt) || 0;
+  const rangeStart = dateFilter === "today" ? todayStart
+    : dateFilter === "7days" ? todayStart - 6 * 86400000
+      : dateFilter === "month" ? new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+        : dateFilter === "custom" && customFrom ? new Date(`${customFrom}T00:00:00`).getTime() : 0;
+  const rangeEnd = dateFilter === "custom" && customTo
+    ? new Date(`${customTo}T23:59:59.999`).getTime()
+    : Number.POSITIVE_INFINITY;
+  const filteredLedger = ledger
+    .filter(entry => getEntryTime(entry) >= rangeStart && getEntryTime(entry) <= rangeEnd)
+    .sort((a, b) => getEntryTime(b) - getEntryTime(a));
+  const dueGiven = filteredLedger.reduce((sum, entry) => sum + (entry.type === "due" ? Number(entry.amount) || 0 : entry.type === "reversal" ? -(Number(entry.amount) || 0) : 0), 0);
+  const paymentsReceived = filteredLedger.reduce((sum, entry) => sum + (entry.type === "payment" ? Number(entry.amount) || 0 : 0), 0);
+  const entryDayLabel = entry => {
+    const date = new Date(getEntryTime(entry));
+    const key = invDateKey(date);
+    if (key === invDateKey()) return "Aaj";
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    return key === invDateKey(yesterday) ? "Kal" : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  };
+  const entryTimeLabel = entry => new Date(getEntryTime(entry)).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+  const groupedLedger = sortMode === "date"
+    ? filteredLedger.reduce((groups, entry) => {
+      const key = entryDayLabel(entry);
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(entry);
+      return groups;
+    }, {})
+    : { "Time-wise": filteredLedger };
+
+  const receivePayment = async () => {
+    if (!selectedParty || savingPayment) return;
+    setSavingPayment(true);
+    try {
+      await receivePartyPayment(db, {
+        partyId: selectedParty.id,
+        amount: paymentAmount,
+        mode: paymentMode,
+        createdBy: auth.currentUser?.uid || "",
+        createdAt: Date.now(),
+        ledgerEntryId: newPartyLedgerEntryId(db),
+      });
+      logAudit("party_payment_received", {
+        partyId: selectedParty.id,
+        amount: Number(paymentAmount),
+        mode: paymentMode,
+      });
+      setPaymentAmount("");
+      toast("Payment entry save ho gayi", "success");
+      cursorRef.current = null;
+      setLedger([]);
+      setHasMore(false);
+      await loadLedgerPage(true);
+    } catch (error) {
+      toast(`Payment save nahi hui: ${getErrorMessage(error)}`, "error");
+    } finally {
+      setSavingPayment(false);
+    }
+  };
+
+  const openLedgerBill = async entry => {
+    if (!entry.orderId) return;
+    try {
+      const orderSnap = await getDoc(doc(db, "orders", entry.orderId));
+      if (!orderSnap.exists()) throw new Error("Is entry ka bill ab maujood nahi hai.");
+      printBill({ id: entry.orderId, ...orderSnap.data() });
+    } catch (error) {
+      toast(`Bill open nahi hua: ${getErrorMessage(error)}`, "error");
+    }
+  };
+
+  const statementRows = filteredLedger.slice(0, 100).map(entry => (
+    `<tr><td>${esc(entryDayLabel(entry))} ${esc(entryTimeLabel(entry))}</td><td>${esc(entry.type)}</td><td>${esc(entry.billNo || entry.orderId || "—")}</td><td style="text-align:right">${esc(inr(entry.amount))}</td><td style="text-align:right">${esc(inr(entry.balanceAfter))}</td></tr>`
+  )).join("");
+  const printStatement = () => {
+    if (!selectedParty) return;
+    const html = `<h2>Party Statement</h2><div class="c">${esc(selectedParty.name)}${selectedParty.phone ? ` · ${esc(selectedParty.phone)}` : ""}</div><div class="c">Total Due: ${esc(inr(selectedParty.dueBalance))}</div><div class="line"></div><table><thead><tr><th>Date / Time</th><th>Type</th><th>Bill</th><th>Amount</th><th>Balance</th></tr></thead><tbody>${statementRows}</tbody></table><div class="c">Generated ${esc(new Date().toLocaleString("en-IN"))}</div>`;
+    printHtml(`Party Statement - ${selectedParty.name}`, html, {
+      css: "@page{size:A4;margin:12mm}*{color:#000!important;box-sizing:border-box}body{font-family:Arial,sans-serif;font-size:11px;margin:0}h2{text-align:center;margin:0 0 6px;font-size:20px}.c{text-align:center;margin:3px 0}.line{border-top:1px dashed #333;margin:8px 0}table{width:100%;border-collapse:collapse;font-size:10px}th,td{padding:5px;border-bottom:1px solid #bbb;text-align:left}th{background:#eee}",
+    });
+  };
+  const shareStatement = () => {
+    if (!selectedParty) return;
+    const entries = filteredLedger.slice(0, 10).map(entry =>
+      `${entryDayLabel(entry)} ${entryTimeLabel(entry)} · ${entry.type.toUpperCase()} ${inr(entry.amount)} · Balance ${inr(entry.balanceAfter)}`
+    );
+    const message = `*${selectedParty.name} - Party Statement*\n${selectedParty.phone ? `Phone: ${selectedParty.phone}\n` : ""}Total Due: ${inr(selectedParty.dueBalance)}\n\n${entries.join("\n") || "No ledger entries"}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank");
+  };
+  const card = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14 };
+  const field = { width: "100%", boxSizing: "border-box", padding: "9px 10px", border: `1px solid ${C.line}`, borderRadius: 8, background: C.card, color: C.ink, fontSize: 13 };
+
+  if (!selectedPartyId) {
+    const totalOutstanding = parties.reduce((sum, party) => sum + (Number(party.dueBalance) || 0), 0);
+    return (
+      <div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+          <div><h2 style={{ margin: 0, color: C.ink, fontSize: isMobile ? 19 : 23 }}>Parties</h2><div style={{ color: C.gray, fontSize: 12 }}>Total outstanding: <strong>{inr(totalOutstanding)}</strong></div></div>
+          <input value={partySearch} onChange={event => setPartySearch(event.target.value)} placeholder="Search name or phone" style={{ ...field, width: isMobile ? "100%" : 260 }} />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(240px, 1fr))", gap: 8 }}>
+          {filteredParties.map(party => (
+            <button key={party.id} type="button" onClick={() => setSelectedPartyId(party.id)} style={{ ...card, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}>
+              <span style={{ minWidth: 0 }}><strong style={{ display: "block", overflow: "hidden", color: C.ink, textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{party.name}</strong><small style={{ color: C.gray }}>{party.phone || "No phone"}</small></span>
+              <strong style={{ color: Number(party.dueBalance) > 0 ? C.red : C.green, whiteSpace: "nowrap" }}>{inr(party.dueBalance || 0)}</strong>
+            </button>
+          ))}
+          {filteredParties.length === 0 && <div style={{ ...card, color: C.gray }}>Koi party nahi mili.</div>}
+        </div>
+      </div>
+    );
+  }
+
+  const badgeColor = type => type === "payment" ? C.green : type === "reversal" ? C.gray : C.red;
+  return (
+    <div>
+      <button type="button" onClick={() => setSelectedPartyId("")} style={{ border: 0, padding: "4px 0", marginBottom: 10, background: "transparent", color: C.blue, fontWeight: 800, cursor: "pointer" }}>‹ Parties</button>
+      <div style={{ ...card, marginBottom: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+          <div><h2 style={{ margin: 0, color: C.ink, fontSize: isMobile ? 19 : 23 }}>{selectedParty?.name}</h2><div style={{ color: C.gray, fontSize: 12 }}>{selectedParty?.phone || "No phone"}</div><strong style={{ display: "block", marginTop: 7, color: C.red, fontSize: isMobile ? 19 : 23 }}>Total Due {inr(selectedParty?.dueBalance || 0)}</strong></div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button type="button" onClick={printStatement} style={{ ...field, width: "auto", cursor: "pointer", fontWeight: 800 }}>🖨 Statement</button>
+            <button type="button" onClick={shareStatement} style={{ ...field, width: "auto", cursor: "pointer", fontWeight: 800 }}>Share</button>
+          </div>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) 92px" : "minmax(0, 1fr) 120px 110px auto", gap: 6, marginTop: 12 }}>
+          <input type="number" min="0.01" step="0.01" value={paymentAmount} onChange={event => setPaymentAmount(event.target.value)} placeholder="Payment amount" style={field} />
+          <select value={paymentMode} onChange={event => setPaymentMode(event.target.value)} style={field}><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option></select>
+          {!isMobile && <span />}
+          <button type="button" onClick={receivePayment} disabled={savingPayment} style={{ border: 0, borderRadius: 8, padding: "8px 12px", background: C.green, color: "#fff", fontWeight: 800, cursor: savingPayment ? "wait" : "pointer", whiteSpace: "nowrap" }}>{savingPayment ? "Saving..." : "Payment mila"}</button>
+        </div>
+      </div>
+      <div style={{ ...card, marginBottom: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+          <strong style={{ color: C.ink }}>Ledger summary</strong>
+          <div style={{ color: C.gray, fontSize: 12 }}>Due diya {inr(dueGiven)} · Payment mila {inr(paymentsReceived)}</div>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 8 }}>
+          {[["today", "Aaj"], ["7days", "7 din"], ["month", "Is mahine"], ["all", "Sab"], ["custom", "Custom"]].map(([value, label]) => (
+            <button key={value} type="button" onClick={() => setDateFilter(value)} style={{ border: `1px solid ${dateFilter === value ? C.gold : C.line}`, borderRadius: 14, padding: "5px 9px", background: dateFilter === value ? C.goldLight : C.card, color: C.ink, fontSize: 11, fontWeight: 800 }}>{label}</button>
+          ))}
+          <button type="button" onClick={() => setSortMode(value => value === "date" ? "time" : "date")} style={{ marginLeft: "auto", border: `1px solid ${C.line}`, borderRadius: 14, padding: "5px 9px", background: C.card, color: C.ink, fontSize: 11, fontWeight: 800 }}>{sortMode === "date" ? "Date-wise" : "Time-wise"}</button>
+        </div>
+        {dateFilter === "custom" && <div style={{ display: "flex", gap: 6, marginBottom: 8 }}><input aria-label="From date" type="date" value={customFrom} onChange={event => setCustomFrom(event.target.value)} style={field} /><input aria-label="To date" type="date" value={customTo} onChange={event => setCustomTo(event.target.value)} style={field} /></div>}
+        {ledgerError && <div role="alert" style={{ color: C.red, fontSize: 12, marginBottom: 8 }}>{ledgerError}</div>}
+        {ledgerLoading && ledger.length === 0 && <div style={{ padding: 18, textAlign: "center", color: C.gray }}>Ledger load ho raha hai...</div>}
+        {!ledgerLoading && filteredLedger.length === 0 && <div style={{ padding: 18, textAlign: "center", color: C.gray }}>Is period me koi entry nahi.</div>}
+        {Object.entries(groupedLedger).map(([group, entries]) => (
+          <div key={group}>
+            {sortMode === "date" && <div style={{ padding: "8px 0 4px", color: C.gray, fontSize: 11, fontWeight: 900 }}>{group}</div>}
+            {entries.map(entry => (
+              <button key={entry.id} type="button" onClick={() => openLedgerBill(entry)} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8, width: "100%", padding: "8px 2px", border: 0, borderTop: `1px solid ${C.line}`, background: "transparent", textAlign: "left", cursor: entry.orderId ? "pointer" : "default", fontFamily: "inherit" }}>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6, color: C.ink, fontSize: 12, fontWeight: 800 }}>
+                    <span style={{ borderRadius: 10, padding: "2px 6px", color: "#fff", background: badgeColor(entry.type), fontSize: 9 }}>{entry.type === "due" ? "Due" : entry.type === "payment" ? "Payment" : "Reversal"}</span>
+                    <span>{entry.billNo ? `Bill ${entry.billNo}` : entry.orderId ? `Bill ${entry.orderId.slice(1, 9).toUpperCase()}` : entry.note || "Party payment"}</span>
+                  </span>
+                  <small style={{ color: C.gray }}>{entryTimeLabel(entry)}{entry.mode ? ` · ${entry.mode.toUpperCase()}` : ""}</small>
+                </span>
+                <span style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  <strong style={{ color: entry.type === "payment" ? C.green : C.red }}>{entry.type === "payment" ? "−" : "+"}{inr(entry.amount)}</strong>
+                  <small style={{ display: "block", color: C.gray }}>Balance {inr(entry.balanceAfter)}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        ))}
+        {hasMore && <button type="button" onClick={() => loadLedgerPage(false)} disabled={ledgerLoading} style={{ display: "block", width: "100%", marginTop: 8, padding: 9, border: `1px solid ${C.line}`, borderRadius: 8, background: C.card, color: C.ink, fontWeight: 800 }}>{ledgerLoading ? "Loading..." : "Aur dikhao"}</button>}
+      </div>
+    </div>
+  );
+}
+
 function AuditLogView({ C, isMobile }) {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -5718,6 +6528,12 @@ const loadOrdersRange = async (fromKey, toKey) => {
 const loadExpensesRange = async (fromKey, toKey) => {
   const snap = await getDocs(query(collection(db, "expenses"), where("date", ">=", fromKey), where("date", "<=", toKey)));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+};
+const loadPartyLedgerRange = async (fromKey, toKey) => {
+  const start = new Date(fromKey + "T00:00:00").getTime();
+  const end = new Date(toKey + "T00:00:00").getTime() + 86400000;
+  const snap = await getDocs(query(collection(db, "partyLedger"), where("createdAt", ">=", start), where("createdAt", "<", end)));
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 };
 
 function calcStats(orders, expenses, menu = []) {
@@ -6462,6 +7278,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
   const [to, setTo] = useState(invDateKey());
   const [orders, setOrders] = useState([]);
   const [expenses, setExpenses] = useState([]);
+  const [partyLedgerEntries, setPartyLedgerEntries] = useState([]);
   const [closes, setCloses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [rTab, setRTab] = useState("pnl");
@@ -6472,9 +7289,10 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     try {
       const a = from <= to ? from : to;
       const b = from <= to ? to : from;
-      const [o, e] = await Promise.all([loadOrdersRange(a, b), loadExpensesRange(a, b)]);
+      const [o, e, ledgerEntries] = await Promise.all([loadOrdersRange(a, b), loadExpensesRange(a, b), loadPartyLedgerRange(a, b)]);
       setOrders(o);
       setExpenses(e);
+      setPartyLedgerEntries(ledgerEntries);
     } catch (err) { toast("Report load nahi hui: " + err.message, "error"); }
     finally { setLoading(false); }
   }, [from, to]);
@@ -6487,7 +7305,46 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     return () => unsub();
   }, [isOwner]);
 
-  const stats = useMemo(() => calcStats(orders, expenses, menu), [orders, expenses, menu]);
+  const stats = useMemo(() => {
+    const base = calcStats(orders, expenses, menu);
+    const creditSales = partyLedgerEntries.reduce((total, entry) => (
+      total + (entry.type === "due" ? Number(entry.amount) || 0 : entry.type === "reversal" ? -(Number(entry.amount) || 0) : 0)
+    ), 0);
+    const partyPayments = partyLedgerEntries.filter(entry => entry.type === "payment").reduce((totals, entry) => {
+      const amount = Number(entry.amount) || 0;
+      if (entry.mode === "cash") totals.cash += amount;
+      else if (entry.mode === "upi") totals.upi += amount;
+      else if (entry.mode === "card") totals.card += amount;
+      else totals.split += amount;
+      return totals;
+    }, { cash: 0, upi: 0, card: 0, split: 0 });
+    const dayMap = new Map(base.daily.map(day => [day.date, { ...day }]));
+    partyLedgerEntries.forEach(entry => {
+      if (entry.type !== "due" && entry.type !== "reversal") return;
+      const date = invDateKey(new Date(Number(entry.createdAt) || 0));
+      if (!dayMap.has(date)) dayMap.set(date, { date, orders: 0, revenue: 0, expense: 0, profit: 0 });
+      dayMap.get(date).revenue += entry.type === "due" ? Number(entry.amount) || 0 : -(Number(entry.amount) || 0);
+    });
+    const daily = [...dayMap.values()].map(day => ({ ...day, profit: day.revenue - day.expense })).sort((a, b) => a.date.localeCompare(b.date));
+    const revenue = base.revenue + creditSales;
+    const pay = {
+      cash: base.pay.cash + partyPayments.cash,
+      upi: base.pay.upi + partyPayments.upi,
+      card: base.pay.card + partyPayments.card,
+      split: base.pay.split + partyPayments.split,
+    };
+    const profit = revenue - base.expTotal;
+    return {
+      ...base,
+      creditSales,
+      partyPayments,
+      revenue,
+      pay,
+      profit,
+      margin: revenue > 0 ? profit / revenue * 100 : 0,
+      daily,
+    };
+  }, [orders, expenses, menu, partyLedgerEntries]);
   const rangeLabel = from === to ? from : from + " se " + to;
   const todayKey = invDateKey();
   const isTodayOnly = from === todayKey && to === todayKey;
@@ -6514,7 +7371,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     downloadXls("EatPark-PnL-" + from + "_" + to + ".xls", [
       { name: "Summary", rows: [
         [RESTAURANT.name + " - Profit & Loss"], ["Period", rangeLabel], [],
-        ["Revenue collected", s.revenue], ["Kharcha", s.expTotal], ["Net Profit", s.profit], ["Margin %", Math.round(s.margin * 10) / 10], [],
+        ["Sales", s.revenue], ["Credit sales", s.creditSales], ["Kharcha", s.expTotal], ["Net Profit", s.profit], ["Margin %", Math.round(s.margin * 10) / 10], [],
         ["Orders (cancelled nahi)", s.valid.length], ["Paid orders", s.paid.length], ["Avg bill", s.avg], ["Discount diya", s.discount], ["Settle discount", s.settleDiscount], ["GST", s.gst],
         ["Due baaki", s.duePending], ["Cancelled orders", s.cancelled], [],
         ["Cash", s.pay.cash], ["UPI", s.pay.upi], ["Card", s.pay.card], ["Split (unallocated)", s.pay.split],
@@ -6534,7 +7391,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     const s = stats;
     const row = (k, v, b) => "<tr><td>" + (b ? "<b>" + k + "</b>" : k) + "</td><td style='text-align:right'>" + (b ? "<b>" + v + "</b>" : v) + "</td></tr>";
     const body = "<h1>" + esc(RESTAURANT.name) + "</h1><div class='sub'>Profit &amp; Loss - " + esc(rangeLabel) + "</div>" +
-      "<table>" + row("Revenue collected", rs(s.revenue)) + row("Kharcha", rs(s.expTotal)) + row(s.profit >= 0 ? "NET PROFIT" : "NET LOSS", rs(Math.abs(s.profit)), true) + row("Margin", (Math.round(s.margin * 10) / 10) + "%") + "</table>" +
+      "<table>" + row("Sales", rs(s.revenue)) + row("Credit sales", rs(s.creditSales)) + row("Kharcha", rs(s.expTotal)) + row(s.profit >= 0 ? "NET PROFIT" : "NET LOSS", rs(Math.abs(s.profit)), true) + row("Margin", (Math.round(s.margin * 10) / 10) + "%") + "</table>" +
       "<h3>Payment</h3><table>" + row("Cash", rs(s.pay.cash)) + row("UPI", rs(s.pay.upi)) + row("Card", rs(s.pay.card)) + row("Split (unallocated)", rs(s.pay.split)) + row("Due baaki", rs(s.duePending)) + row("Discount diya", rs(s.discount)) + row("Settle discount", rs(s.settleDiscount)) + row("GST", rs(s.gst)) + "</table>" +
       "<h3>Kharcha (category)</h3><table>" + (s.catRows.map(([c, v]) => row(esc(c), rs(v))).join("") || row("-", "-")) + "</table>" +
       "<h3>Bikri (category)</h3><table>" + (s.categorySales.map((c) => row(esc(c.category), c.qty + " pcs / " + rs(c.amt))).join("") || row("-", "-")) + "</table>" +
@@ -6547,7 +7404,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
 
   const shareWhatsapp = () => {
     const s = stats;
-    const msg = "*" + RESTAURANT.name + " - P&L*\n" + rangeLabel + "\n\nRevenue: " + rs(s.revenue) + "\nKharcha: " + rs(s.expTotal) + "\n*" + (s.profit >= 0 ? "Profit: " : "Loss: ") + rs(Math.abs(s.profit)) + "*\nMargin: " + (Math.round(s.margin * 10) / 10) + "%\n\nCash: " + rs(s.pay.cash) + "\nUPI: " + rs(s.pay.upi) + "\nCard: " + rs(s.pay.card) + "\nSplit (unallocated): " + rs(s.pay.split) + "\nSettle discount: " + rs(s.settleDiscount) + "\nDue baaki: " + rs(s.duePending);
+    const msg = "*" + RESTAURANT.name + " - P&L*\n" + rangeLabel + "\n\nSales: " + rs(s.revenue) + "\nCredit sales: " + rs(s.creditSales) + "\nKharcha: " + rs(s.expTotal) + "\n*" + (s.profit >= 0 ? "Profit: " : "Loss: ") + rs(Math.abs(s.profit)) + "*\nMargin: " + (Math.round(s.margin * 10) / 10) + "%\n\nCash: " + rs(s.pay.cash) + "\nUPI: " + rs(s.pay.upi) + "\nCard: " + rs(s.pay.card) + "\nSplit (unallocated): " + rs(s.pay.split) + "\nSettle discount: " + rs(s.settleDiscount) + "\nDue baaki: " + rs(s.duePending);
     window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank");
   };
 
@@ -6584,29 +7441,62 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     try {
       const t0 = new Date(todayKey + "T00:00:00").getTime();
       const paidSnap = await getDocs(query(collection(db, "orders"), where("paidAt", ">=", t0), where("paidAt", "<", t0 + 86400000)));
-      paymentsToday = paidSnap.docs.map((d) => d.data()).filter((x) => x.paid && x.status !== "cancelled");
+      paymentsToday = paidSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(x => x.paid && (x.status !== "cancelled" || x.partyId));
     } catch (e) { toast("Aaj ka cash load nahi hua, Day Close roka gaya: " + e.message, "error"); return; }
     const duePaymentsToday = dueOrders.filter(order => {
       const receivedAt = toMillis(order.dueAt);
-      return !order.paid && order.status !== "cancelled" &&
-        (order.paymentStatus === "due" || order.paymentStatus === "partial") && collectedAmount(order) > 0 &&
+      return !order.paid && (order.status !== "cancelled" || order.partyId) &&
+        (order.paymentStatus === "due" || order.paymentStatus === "partial") && (collectedAmount(order) > 0 || order.partyId) &&
         receivedAt >= t0 && receivedAt < t0 + 86400000;
     });
-    paymentsToday = [...paymentsToday, ...duePaymentsToday];
-    const paidTodayTotals = paymentsToday.reduce((totals, order) => {
+    const paymentOrderMap = new Map([...paymentsToday, ...duePaymentsToday].map(order => [order.id, order]));
+    paymentsToday = [...paymentOrderMap.values()];
+    const paidTodayTotals = paymentsToday.filter(order => !order.partyId).reduce((totals, order) => {
       const breakdown = paymentBreakdown(order);
       Object.keys(totals).forEach((mode) => { totals[mode] += breakdown[mode]; });
       return totals;
     }, { cash: 0, upi: 0, card: 0, split: 0 });
+    paymentsToday.filter(order => order.partyId).forEach(order => {
+      const events = Array.isArray(order.partyPaymentEvents)
+        ? order.partyPaymentEvents.filter(event => Number(event.createdAt) >= t0 && Number(event.createdAt) < t0 + 86400000)
+        : [];
+      if (events.length) {
+        events.forEach(event => {
+          const mode = event.mode === "upi" ? "upi" : event.mode === "card" ? "card" : event.mode === "cash" ? "cash" : "split";
+          paidTodayTotals[mode] += Number(event.amount) || 0;
+        });
+      } else {
+        const breakdown = paymentBreakdown(order);
+        Object.keys(paidTodayTotals).forEach(mode => { paidTodayTotals[mode] += breakdown[mode]; });
+      }
+    });
+    let partyLedgerToday = [];
+    try {
+      const ledgerSnap = await getDocs(query(
+        collection(db, "partyLedger"),
+        where("createdAt", ">=", t0),
+        where("createdAt", "<", t0 + 86400000),
+      ));
+      partyLedgerToday = ledgerSnap.docs.map(entry => entry.data());
+    } catch (e) { toast("Party ledger load nahi hua, Day Close roka gaya: " + e.message, "error"); return; }
+    const partyCreditSales = partyLedgerToday.reduce((total, entry) => (
+      total + (entry.type === "due" ? Number(entry.amount) || 0 : entry.type === "reversal" ? -(Number(entry.amount) || 0) : 0)
+    ), 0);
+    partyLedgerToday.filter(entry => entry.type === "payment").forEach(entry => {
+      const mode = entry.mode === "upi" ? "upi" : entry.mode === "card" ? "card" : entry.mode === "cash" ? "cash" : "split";
+      paidTodayTotals[mode] += Number(entry.amount) || 0;
+    });
+    const dailySales = s.revenue + partyCreditSales;
+    const dailyProfit = dailySales - s.expTotal;
     const paidTodaySettleDiscount = paymentsToday.reduce((total, order) => total + (Number(order.settleDiscount) || 0), 0);
     const cashIn = paidTodayTotals.cash;
     const opening = Number(op) || 0;
     const counted = Number(cc) || 0;
     const expected = opening + cashIn - cashExp - cashVendorPay;
-    const rec = { date: todayKey, revenue: s.revenue, cash: cashIn, upi: paidTodayTotals.upi, card: paidTodayTotals.card, split: paidTodayTotals.split, settleDiscount: paidTodaySettleDiscount, cashVendorPayments: cashVendorPay, duePending: s.duePending, expenses: s.expTotal, cashExpenses: cashExp, profit: s.profit, orders: s.valid.length, openingCash: opening, countedCash: counted, expectedCash: expected, cashDiff: counted - expected, by: waiterName || "Staff", at: Date.now() };
+    const rec = { date: todayKey, revenue: dailySales, creditSales: partyCreditSales, cash: cashIn, upi: paidTodayTotals.upi, card: paidTodayTotals.card, split: paidTodayTotals.split, settleDiscount: paidTodaySettleDiscount, cashVendorPayments: cashVendorPay, duePending: s.duePending, expenses: s.expTotal, cashExpenses: cashExp, profit: dailyProfit, orders: s.valid.length, openingCash: opening, countedCash: counted, expectedCash: expected, cashDiff: counted - expected, by: waiterName || "Staff", at: Date.now() };
     try {
       await setDoc(doc(db, "dayClose", todayKey), rec);
-      logAudit("day_closed", { total: s.revenue, reason: "Cash fark: " + (counted - expected) });
+      logAudit("day_closed", { total: dailySales, reason: "Cash fark: " + (counted - expected) });
       haptic(40);
       toast(counted === expected ? "Din band - cash bilkul sahi!" : "Din band - cash fark: " + inr(counted - expected), counted === expected ? "success" : "warning", { duration: 4500 });
     } catch (e) { toast(e.message, "error"); }
@@ -6662,7 +7552,8 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
       {!loading && (
         <>
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: isMobile ? 10 : 14, marginBottom: 16 }}>
-            <StatCard C={C} isMobile={isMobile} label="Revenue" value={inr(s.revenue)} color={C.green} sub={s.collectedOrders.length + " orders with payments"} />
+            <StatCard C={C} isMobile={isMobile} label="Sales" value={inr(s.revenue)} color={C.green} sub={s.collectedOrders.length + " orders with payments"} />
+            <StatCard C={C} isMobile={isMobile} label="Credit sales" value={inr(s.creditSales)} color={C.amber} sub="Party due added" />
             <StatCard C={C} isMobile={isMobile} label="Kharcha" value={inr(s.expTotal)} color={C.red} sub={expenses.length + " entries"} />
             <StatCard C={C} isMobile={isMobile} label={s.profit >= 0 ? "Net Profit" : "Net Loss"} value={(s.profit < 0 ? "-" : "") + inr(Math.abs(s.profit))} color={s.profit >= 0 ? C.green : C.red} sub={"Margin " + (Math.round(s.margin * 10) / 10) + "%"} />
             <StatCard C={C} isMobile={isMobile} label="Due baaki" value={inr(s.duePending)} color={C.amber} sub={"Avg bill " + inr(s.avg)} />
@@ -6677,7 +7568,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
           <div style={box}>
             <div style={boxTitle}>Payment Split</div>
             <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3, 1fr)", gap: 10 }}>
-              {[["Cash", s.pay.cash, C.green], ["UPI", s.pay.upi, C.blue], ["Card", s.pay.card, C.amber], ["Split (unallocated)", s.pay.split, C.gray], ["Discount diya", s.discount, C.gray], ["Settle discount", s.settleDiscount, C.amber]].map(([l, v, c]) => (
+              {[["Cash", s.pay.cash, C.green], ["UPI", s.pay.upi, C.blue], ["Card", s.pay.card, C.amber], ["Split (unallocated)", s.pay.split, C.gray], ["Credit sales", s.creditSales, C.red], ["Discount diya", s.discount, C.gray], ["Settle discount", s.settleDiscount, C.amber]].map(([l, v, c]) => (
                 <div key={l} style={{ background: C.cardAlt, borderRadius: 10, padding: 12 }}>
                   <div style={{ fontSize: 10, color: C.gray, fontWeight: 800 }}>{l}</div>
                   <div style={{ fontSize: isMobile ? 15 : 18, fontWeight: 900, color: c, fontFamily: "monospace", marginTop: 4 }}>{inr(v)}</div>
@@ -6770,7 +7661,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
             {closes.map((c) => (
               <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "9px 0", borderTop: "1px dashed " + C.line, fontSize: 12, color: C.ink, fontWeight: 700 }}>
                 <div style={{ minWidth: 0 }}>
-                  <div>{c.date} <span style={{ color: C.gray, fontWeight: 600 }}>- Bikri {inr(c.revenue)} - Settle discount {inr(c.settleDiscount)} - Kharcha {inr(c.expenses)}</span></div>
+                  <div>{c.date} <span style={{ color: C.gray, fontWeight: 600 }}>- Bikri {inr(c.revenue)} - Credit sales {inr(c.creditSales || 0)} - Settle discount {inr(c.settleDiscount)} - Kharcha {inr(c.expenses)}</span></div>
                   <div style={{ color: (c.profit || 0) >= 0 ? C.green : C.red, fontFamily: "monospace" }}>{(c.profit || 0) >= 0 ? "Profit " : "Loss "}{inr(Math.abs(c.profit || 0))}</div>
                 </div>
                 <span style={{ background: (c.cashDiff || 0) === 0 ? C.greenLight : C.amberLight, color: (c.cashDiff || 0) === 0 ? C.green : C.amber, padding: "3px 9px", borderRadius: 10, fontSize: 10, fontWeight: 800, flexShrink: 0 }}>{(c.cashDiff || 0) === 0 ? "Cash sahi" : "Fark " + ((c.cashDiff || 0) > 0 ? "+" : "-") + inr(Math.abs(c.cashDiff || 0))}</span>

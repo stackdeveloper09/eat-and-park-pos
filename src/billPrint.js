@@ -97,6 +97,12 @@ export function buildBillHTML(order = {}, opts = {}) {
   const customer = opts.customer ?? order.customer ?? {};
   const customerName = typeof customer === "string" ? customer : (customer.name || opts.customerName || "");
   const customerPhone = typeof customer === "string" ? (opts.customerPhone || "") : (customer.phone || opts.customerPhone || "");
+  const partyName = opts.partyName ?? order.partyName ?? "";
+  const partyDue = opts.partyDue ?? order.partyDue ?? null;
+  const partyDueRows = partyName ? `<tr><td colspan="2">Party: ${escapeHtml(partyName)}</td></tr>
+    <tr><td>Previous Due</td><td class="num">₹${formatAmount(partyDue?.previousDue ?? order.partyPreviousDue ?? 0)}</td></tr>
+    <tr><td>This Bill Due</td><td class="num">₹${formatAmount(partyDue?.thisBillDue ?? order.dueAmount ?? totals.balance)}</td></tr>
+    <tr><td>Total Due</td><td class="num">₹${formatAmount(partyDue?.totalDue ?? order.partyTotalDue ?? 0)}</td></tr>` : "";
   const customerGstin = opts.customerGstin ?? order.customerGstin ?? "";
   const notes = opts.notes ?? order.notes ?? "";
   const table = opts.table ?? order.table;
@@ -152,6 +158,7 @@ export function buildBillHTML(order = {}, opts = {}) {
   <tr><td>Bill No: ${escapeHtml(billNo)}</td><td class="num">${escapeHtml(tableLabel)}</td></tr>
   <tr><td>Date: ${escapeHtml(printedDate)}</td><td class="num">Time: ${escapeHtml(time)}</td></tr>
   ${customerRows}
+  ${partyDueRows}
   ${customerGstin ? `<tr><td colspan="2">Customer GSTIN: ${escapeHtml(customerGstin)}</td></tr>` : ""}
 </table>
 <div class="rule"></div>

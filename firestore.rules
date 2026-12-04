@@ -13,6 +13,7 @@ service cloud.firestore {
     function isStaff() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager', 'chef', 'cashier', 'waiter', 'delivery', 'staff']; }
     function isAdmin() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager']; }
     function isAdminOrOwner() { return hasStaffDoc() && staffRole() in ['admin', 'owner']; }
+    function canManagePartyDue() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager', 'cashier']; }
     function vendorPhoneMatches(phone) {
       return signedIn()
         && phone is string
@@ -989,6 +990,41 @@ service cloud.firestore {
     match /auditLogs/{id} {
       allow read: if isAdmin();
       allow create: if isStaff();
+      allow update, delete: if false;
+    }
+    match /parties/{id} {
+      function validParty(data) {
+        return data.keys().hasAll(['name', 'dueBalance', 'createdAt', 'updatedAt', 'updatedBy'])
+          && data.keys().hasOnly(['name', 'phone', 'dueBalance', 'createdAt', 'updatedAt', 'updatedBy'])
+          && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+          && (!('phone' in data) || (data.phone is string && data.phone.size() <= 20))
+          && data.dueBalance is number && data.dueBalance >= 0
+          && data.createdAt is int && data.updatedAt is int
+          && data.updatedBy == request.auth.uid;
+      }
+      allow read: if isStaff();
+      allow create: if canManagePartyDue() && validParty(request.resource.data);
+      allow update: if canManagePartyDue()
+        && validParty(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+    match /partyLedger/{id} {
+      function validPartyLedger(data) {
+        return data.keys().hasAll(['partyId', 'type', 'amount', 'createdAt', 'createdBy', 'balanceAfter'])
+          && data.keys().hasOnly(['partyId', 'type', 'amount', 'orderId', 'billNo', 'note', 'mode', 'createdAt', 'createdBy', 'balanceAfter'])
+          && data.partyId is string && data.partyId.size() > 0
+          && data.type in ['due', 'payment', 'reversal']
+          && data.amount is number && data.amount > 0
+          && (!('orderId' in data) || data.orderId is string)
+          && (!('billNo' in data) || data.billNo is string)
+          && (!('note' in data) || data.note is string)
+          && (!('mode' in data) || data.mode in ['cash', 'upi', 'card', 'split'])
+          && data.createdAt is int && data.createdBy == request.auth.uid
+          && data.balanceAfter is number && data.balanceAfter >= 0;
+      }
+      allow read: if isStaff();
+      allow create: if canManagePartyDue() && validPartyLedger(request.resource.data);
       allow update, delete: if false;
     }
     match /staffAttendance/{id} {
