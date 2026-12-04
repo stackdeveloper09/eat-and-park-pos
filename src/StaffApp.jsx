@@ -327,36 +327,49 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-customer,
 .ep-pos-root .ep-pos-address,
 .ep-pos-root .ep-pos-order-footer { flex: 0 0 auto; }
-.ep-pos-root .ep-pos-order-items { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.ep-pos-root .ep-pos-order-items { flex: 1 1 45%; min-height: 45%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .ep-pos-root .ep-pos-order-header strong { font-size: 17px; }
 .ep-pos-root .ep-pos-order-header span { font-size: 12px; }
-.ep-pos-root .ep-pos-order-header { min-height: 42px; padding: 4px 9px; }
+.ep-pos-root .ep-pos-order-header { display: flex; align-items: center; justify-content: space-between; min-height: 30px; height: 30px; padding: 2px 7px; gap: 6px; }
+.ep-pos-root .ep-pos-order-header > div:first-child { display: flex; align-items: baseline; gap: 5px; min-width: 0; white-space: nowrap; }
+.ep-pos-root .ep-pos-order-header strong { flex: 0 0 auto; font-size: 16px; line-height: 1; }
+.ep-pos-root .ep-pos-order-header span { min-width: 0; overflow: hidden; font-size: 10px; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
+.ep-pos-root .ep-pos-order-header span::before { content: "/ "; }
+.ep-pos-root .ep-pos-order-header__actions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
+.ep-pos-root .ep-pos-order-header__actions button { min-height: 24px; height: 24px; padding: 2px 6px; font-size: 10px; white-space: nowrap; }
 .ep-pos-root .ep-pos-customer {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  min-height: 48px;
-  padding: 4px 8px;
+  gap: 4px;
+  min-height: 34px;
+  height: 34px;
+  padding: 2px 6px;
 }
 .ep-pos-root .ep-pos-customer input,
-.ep-pos-root .ep-pos-customer select { min-height: 36px; height: 36px; padding: 0 7px; color: #332f2a; font-size: 13px; }
-.ep-pos-root .ep-pos-customer label { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 0; font-size: 10px; }
-.ep-pos-root .ep-pos-customer label select { height: 32px; min-height: 32px; }
-.ep-pos-root .ep-pos-guest-control { display: grid; align-content: center; gap: 2px; min-width: 0; color: #5b5146; font-size: 10px; font-weight: 800; }
-.ep-pos-root .ep-pos-guest-control > div { display: flex; align-items: center; justify-content: space-between; gap: 3px; min-height: 32px; }
-.ep-pos-root .ep-pos-guest-control button { width: 25px; height: 28px; border: 1px solid #e8dfd3; border-radius: 7px; background: #fff8ec; color: #252525; cursor: pointer; font-size: 15px; font-weight: 900; }
+.ep-pos-root .ep-pos-customer select,
+.ep-pos-root .ep-pos-customer .ep-pos-address input { width: 100%; min-width: 0; min-height: 28px; height: 28px; padding: 0 5px; color: #332f2a; font-size: 11px; }
+.ep-pos-root .ep-pos-customer label { display: flex; align-items: center; gap: 3px; min-width: 0; font-size: 9px; white-space: nowrap; }
+.ep-pos-root .ep-pos-customer label select { flex: 1 1 auto; height: 28px; min-height: 28px; padding: 0 3px; }
+.ep-pos-root .ep-pos-customer .ep-pos-address { min-width: 0; }
+.ep-pos-root .ep-pos-guest-control { display: flex; align-items: center; gap: 3px; min-width: 0; color: #5b5146; font-size: 9px; font-weight: 800; white-space: nowrap; }
+.ep-pos-root .ep-pos-guest-control > div { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: 2px; min-width: 0; min-height: 28px; }
+.ep-pos-root .ep-pos-guest-control button { width: 22px; height: 24px; border: 1px solid #e8dfd3; border-radius: 5px; background: #fff8ec; color: #252525; cursor: pointer; font-size: 13px; font-weight: 900; }
 .ep-pos-root .ep-pos-guest-control button:disabled { cursor: not-allowed; opacity: .5; }
-.ep-pos-root .ep-pos-guest-control input { width: 34px; min-width: 0; height: 28px; min-height: 28px; border: 1px solid #e8dfd3; border-radius: 6px; padding: 0 2px; background: #fff; color: #1f1f1f; font-size: 12px; font-weight: 900; text-align: center; }
+.ep-pos-root .ep-pos-guest-control input { width: 26px; min-width: 0; height: 24px; min-height: 24px; border: 1px solid #e8dfd3; border-radius: 5px; padding: 0 1px; background: #fff; color: #1f1f1f; font-size: 11px; font-weight: 900; text-align: center; }
 .ep-pos-root .ep-pos-guest-control input:disabled { opacity: .7; }
-.ep-pos-root .ep-pos-cart-row { min-height: 44px; grid-template-columns: minmax(0, 1fr) 78px 84px 36px; grid-template-areas: "info controls price remove"; align-items: start; gap: 4px; padding: 3px 5px; }
-.ep-pos-root .ep-pos-cart-row:not(.no-image) { grid-template-columns: 36px minmax(0, 1fr) 78px 84px 36px; grid-template-areas: "image info controls price remove"; }
+.ep-pos-root .ep-pos-cart-row,
+.ep-pos-root .ep-pos-cart-row:not(.no-image) { min-height: 32px; height: 32px; grid-template-columns: minmax(0, 1fr) 68px 76px 22px 24px; grid-template-areas: "info controls price edit remove"; align-items: center; gap: 3px; padding: 2px 4px; overflow: hidden; }
+.ep-pos-root .ep-pos-cart-row { position: relative; }
+.ep-pos-root .ep-pos-cart-image { display: none !important; }
 .ep-pos-root .ep-pos-cart-row.no-image .ep-pos-note-input { grid-column: 1 / -1; }
-.ep-pos-root .ep-pos-cart-info { display: flex; align-items: center; min-width: 0; }
-.ep-pos-root .ep-pos-cart-name { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; min-width: 0; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
-.ep-pos-root .ep-pos-cart-name { overflow: visible; }
-.ep-pos-root .ep-pos-note-toggle { flex: 0 0 24px; min-height: 24px; width: 24px; padding: 0; border: 0; background: transparent; color: #a64b0b; font-size: 15px; }
-.ep-pos-root .ep-pos-cart-controls .ep-pos-stepper { width: 78px; min-height: 36px; height: 36px; }
-.ep-pos-root .ep-pos-cart-controls .ep-pos-stepper button { width: 26px; min-height: 36px !important; height: 36px; }
-.ep-pos-root .ep-pos-cart-controls .ep-pos-stepper input { height: 36px !important; }
+.ep-pos-root .ep-pos-cart-info { grid-area: info; display: flex; align-items: center; min-width: 0; overflow: hidden; }
+.ep-pos-root .ep-pos-cart-name { display: flex; flex-wrap: nowrap; align-items: center; gap: 3px; min-width: 0; overflow: hidden; font-size: 11px; white-space: nowrap; }
+.ep-pos-root .ep-pos-cart-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-pos-root .ep-pos-new-item { flex: 0 0 auto; padding: 1px 3px; border-radius: 3px; font-size: 8px; line-height: 1; }
+.ep-pos-root .ep-pos-note-toggle { flex: 0 0 18px; min-height: 20px; width: 18px; padding: 0; border: 0; background: transparent; color: #a64b0b; font-size: 12px; }
+.ep-pos-root .ep-pos-cart-controls { grid-area: controls; min-width: 0; }
+.ep-pos-root .ep-pos-cart-controls .ep-pos-stepper { width: 68px; min-height: 26px; height: 26px; flex-basis: 68px; }
+.ep-pos-root .ep-pos-cart-controls .ep-pos-stepper button { width: 26px; min-width: 26px; min-height: 26px !important; height: 26px; padding: 0; font-size: 13px; }
+.ep-pos-root .ep-pos-cart-controls .ep-pos-stepper input { width: 16px; min-width: 16px; height: 26px !important; min-height: 26px !important; padding: 0; font-size: 11px !important; }
 .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper {
   justify-content: space-between;
   border-color: #e5d6c3;
@@ -368,10 +381,12 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   font-size: 15px !important;
   font-weight: 800 !important;
 }
-.ep-pos-root .ep-pos-cart-price { grid-area: price; display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
-.ep-pos-root .ep-pos-cart-price > strong { color: #332f2a; font-size: 12px; font-weight: 800; overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
+.ep-pos-root .ep-pos-cart-price { grid-area: price; display: flex; align-items: center; justify-content: flex-end; min-width: 0; overflow: hidden; }
+.ep-pos-root .ep-pos-cart-price > strong { color: #332f2a; font-size: 10px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ep-pos-root .ep-pos-cart-edit { grid-area: edit; width: 22px; min-width: 22px; height: 26px; min-height: 26px !important; padding: 0; border: 0; background: transparent; color: #a64b0b; font-size: 12px; }
 .ep-pos-root .ep-pos-rate { flex: 0 0 20px; width: 20px; min-height: 24px; padding: 0; border: 0; background: transparent; color: #a64b0b; font-size: 12px; }
-.ep-pos-root .ep-pos-remove-item { width: 36px; height: 36px; min-height: 36px !important; font-size: 17px; }
+.ep-pos-root .ep-pos-remove-item { grid-area: remove; width: 24px; height: 26px; min-height: 26px !important; padding: 0; font-size: 15px; }
+.ep-pos-root .ep-pos-note-input { position: absolute; top: 100%; left: 4px; z-index: 4; width: calc(100% - 32px); height: 26px; min-height: 26px; padding: 2px 5px; border: 1px solid #e8dfd3; border-radius: 4px; background: #fff; font-size: 11px; }
 .ep-pos-root .ep-order-extras {
   flex: 0 0 auto;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -517,87 +532,61 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 }
 @media (min-width: 769px) {
   .ep-pos-root .ep-pos-order-panel { flex-basis: 500px; }
-  .ep-pos-root .ep-pos-order-header { min-height: 38px; padding: 3px 8px; }
-  .ep-pos-root .ep-pos-order-header strong { font-size: 15px; }
-  .ep-pos-root .ep-pos-order-header span { font-size: 10px; }
-  .ep-pos-root .ep-pos-customer { min-height: 44px; padding: 3px 7px; gap: 5px; }
-  .ep-pos-root .ep-pos-customer input { min-height: 32px; height: 32px; font-size: 11px; }
-  .ep-pos-root .ep-pos-customer label select { min-height: 28px; height: 28px; }
-  .ep-pos-root .ep-pos-guest-control > div { min-height: 28px; }
-  .ep-pos-root .ep-pos-guest-control button { height: 25px; }
-  .ep-pos-root .ep-pos-guest-control input { height: 25px; min-height: 25px; }
-  .ep-pos-root .ep-pos-cart-row { min-height: 32px; align-items: center; gap: 3px; padding: 0 5px; }
-  .ep-pos-root .ep-pos-cart-name { font-size: 12px; line-height: 1.15; }
-  .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper,
-  .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper button,
-  .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper input { min-height: 30px !important; height: 30px !important; }
-  .ep-pos-root .ep-pos-remove-item { min-height: 30px !important; height: 30px; }
-  .ep-pos-root .ep-pos-order-footer {
-    display: flex !important;
-    flex: 0 0 auto !important;
-    flex-shrink: 0 !important;
-    flex-direction: column !important;
-    align-items: stretch;
-    gap: 4px;
-    max-height: none;
-    overflow: visible;
-    padding: 6px 8px !important;
-  }
-  .ep-pos-root .ep-pos-billing-rates { flex: 0 0 auto; width: 100%; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 40px; gap: 5px; padding: 2px 0; border: 0; }
-  .ep-pos-root .ep-pos-detail-trigger,
-  .ep-pos-root .ep-pos-advance-control { min-width: 0; min-height: 40px; padding: 3px 6px; font-size: 10px; }
-  .ep-pos-root .ep-pos-detail-trigger strong { max-width: 100%; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-  .ep-pos-root .ep-pos-advance-control { line-height: 1.1; }
-  .ep-pos-root .ep-pos-advance-control input { min-width: 0; height: 20px; font-size: 11px; }
-  .ep-pos-root .ep-pos-payment-summary { width: 100%; gap: 2px; }
-  .ep-pos-root .ep-pos-payment-summary__lines { gap: 1px; font-size: 10px; line-height: 1.15; }
-  .ep-pos-root .ep-pos-summary-pair { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-  .ep-pos-root .ep-pos-summary-pair > span { display: flex; justify-content: space-between; gap: 3px; min-width: 0; white-space: nowrap; font-size: 10px; }
-  .ep-pos-root .ep-pos-summary-pair > span strong { white-space: nowrap; }
-  .ep-pos-root .ep-pos-payment-summary__total { padding-top: 2px; font-size: 11px; }
-  .ep-pos-root .ep-pos-amount-bar { width: 100%; min-height: 40px; margin: 0; padding: 0 8px; box-sizing: border-box; font-size: 12px; }
-  .ep-pos-root .ep-pos-amount-bar strong { font-size: 16px; }
-  .ep-pos-root .ep-pos-payment-controls { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
-  .ep-pos-root .ep-payment-bar { padding: 0; border: 0; }
-  .ep-pos-root .ep-payment-bar > div { display: flex !important; align-items: center; gap: 6px !important; }
-  .ep-pos-root .ep-pos-payment-label { display: block; flex: 0 0 auto; }
-  .ep-pos-root .ep-payment-options { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
-  .ep-pos-root .ep-payment-options button { flex: 1 1 72px; min-width: 0; min-height: 40px; padding: 4px; font-size: 12px; white-space: nowrap; }
-  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; min-width: 0; }
-  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs input { flex: 1 1 220px; width: auto; min-width: 0; min-height: 36px; height: 36px; padding: 5px 8px; font-size: 12px; }
-  .ep-pos-root .ep-pos-payment-controls .ep-payment-inputs button { flex: 0 0 auto; min-height: 36px; padding: 4px 7px; font-size: 10px; }
-  .ep-pos-root .ep-pos-primary-actions { width: 100%; min-width: 0; }
-  .ep-pos-root .ep-pos-primary-actions .ep-pos-collect-pay,
-  .ep-pos-root .ep-pos-primary-actions .ep-pos-place-order { min-height: 44px; margin: 0; padding: 8px 10px; font-size: 14px; }
-  .ep-pos-root .ep-pos-order-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 4px; }
-  .ep-pos-root .ep-pos-order-actions button { min-height: 40px; padding: 5px; font-size: 13px; }
-  .ep-pos-root .ep-pos-cancel-order { margin-top: 2px; padding: 4px 8px; font-size: 11px; }
 }
 .ep-pos-root .ep-pos-order-footer { display: flex !important; flex: 0 0 auto !important; flex-shrink: 0 !important; flex-direction: column !important; align-items: stretch; gap: 4px; max-height: none; overflow: visible; }
-.ep-pos-root .ep-pos-order-items { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
-.ep-pos-root .ep-pos-billing-rates { display: grid; flex: 0 0 auto; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 40px; gap: 5px; }
+.ep-pos-root .ep-pos-order-items { flex: 1 1 45%; min-height: 45%; overflow-x: hidden; overflow-y: auto; }
+.ep-pos-root .ep-pos-billing-rates { display: grid; flex: 0 0 34px; min-height: 34px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 34px; gap: 3px; padding: 0; border: 0; }
 .ep-pos-root .ep-pos-detail-trigger,
-.ep-pos-root .ep-pos-advance-control { min-width: 0; overflow: hidden; }
+.ep-pos-root .ep-pos-advance-control { min-width: 0; min-height: 34px; height: 34px; overflow: hidden; padding: 2px 5px; }
+.ep-pos-root .ep-pos-detail-trigger { min-height: 34px; height: 34px; gap: 0; }
 .ep-pos-root .ep-pos-detail-trigger > span,
-.ep-pos-root .ep-pos-advance-control > span { max-width: 100%; overflow: hidden; font-size: 10px; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
-.ep-pos-root .ep-pos-advance-control input { min-width: 0; }
-.ep-pos-root .ep-pos-payment-summary { gap: 2px; width: 100%; }
-.ep-pos-root .ep-pos-payment-summary__lines { gap: 1px; }
-.ep-pos-root .ep-pos-payment-summary__total { display: flex; }
-.ep-pos-root .ep-pos-amount-bar { width: 100%; margin: 0; box-sizing: border-box; }
-.ep-pos-root .ep-pos-payment-controls { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
-.ep-pos-root .ep-payment-options { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; min-width: 0; }
-.ep-pos-root .ep-payment-options button { flex: 1 1 64px; min-width: 0; white-space: nowrap; }
-.ep-pos-root .ep-payment-inputs { display: flex; flex-wrap: wrap; width: 100%; min-width: 0; gap: 4px; }
-.ep-pos-root .ep-payment-inputs input { flex: 1 1 220px; width: auto; min-width: 0; }
-.ep-pos-root .ep-pos-payment-summary__advance { display: flex; justify-content: space-between; gap: 8px; padding-top: 2px; color: #514638; font-size: 11px; }
+.ep-pos-root .ep-pos-advance-control > span { max-width: 100%; overflow: hidden; font-size: 9px; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
+.ep-pos-root .ep-pos-detail-trigger strong { max-width: 100%; overflow: hidden; font-size: 9px; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
+.ep-pos-root .ep-pos-advance-control input { min-width: 0; height: 17px; font-size: 10px; line-height: 1; }
+.ep-pos-root .ep-pos-order-footer { gap: 2px; max-height: 250px; overflow: visible; padding: 2px 6px !important; }
+.ep-pos-root .ep-pos-payment-summary { display: grid; gap: 0; width: 100%; min-width: 0; }
+.ep-pos-root .ep-pos-payment-summary__lines { display: grid; gap: 0; min-width: 0; color: #514638; font-size: 9px; line-height: 10px; }
+.ep-pos-root .ep-pos-summary-pair { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 1px 3px; min-width: 0; }
+.ep-pos-root .ep-pos-summary-pair > span { display: flex; justify-content: space-between; gap: 2px; min-width: 0; overflow: hidden; font-size: 8px; line-height: 10px; white-space: nowrap; }
+.ep-pos-root .ep-pos-summary-pair > span strong { min-width: 0; overflow: hidden; font-size: 8px; line-height: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.ep-pos-root .ep-pos-payment-summary__total { display: none !important; }
+.ep-pos-root .ep-pos-payment-summary__advance { display: flex; justify-content: space-between; gap: 4px; padding: 0; color: #514638; font-size: 9px; line-height: 10px; }
 .ep-pos-root .ep-pos-payment-summary__advance strong { color: #332f2a; font-variant-numeric: tabular-nums; }
-.ep-pos-root .ep-pos-primary-actions { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
-.ep-pos-root .ep-pos-order-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-.ep-pos-root .ep-pos-order-actions button { min-width: 0; min-height: 40px; padding: 5px; font-size: 13px; overflow-wrap: anywhere; }
-.ep-pos-root .ep-pos-cancel-order { align-self: center; margin: 0; }
+.ep-pos-root .ep-pos-amount-bar { width: 100%; min-height: 38px; height: 38px; margin: 0; padding: 0 8px; box-sizing: border-box; font-size: 12px; }
+.ep-pos-root .ep-pos-amount-bar strong { font-size: 15px; }
+.ep-pos-root .ep-pos-payment-controls { display: flex; flex-direction: column; gap: 0; width: 100%; min-width: 0; }
+.ep-pos-root .ep-payment-bar { flex: 0 0 32px; height: 32px; padding: 0; border: 0; }
+.ep-pos-root .ep-payment-bar > div { display: flex !important; height: 32px; align-items: center; gap: 0 !important; }
+.ep-pos-root .ep-pos-payment-label { display: none !important; }
+.ep-pos-root .ep-payment-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; width: 100%; min-width: 0; }
+.ep-pos-root .ep-payment-options button { min-width: 0; min-height: 32px; height: 32px; padding: 1px 2px; font-size: 11px; line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-pos-root .ep-payment-inputs { display: flex; flex-wrap: nowrap; align-items: center; width: 100%; min-width: 0; height: 32px; gap: 3px; margin: 0; padding: 0; }
+.ep-pos-root .ep-payment-inputs input { flex: 1 1 0; width: auto; min-width: 0; min-height: 32px; height: 32px; padding: 2px 5px; font-size: 11px; }
+.ep-pos-root .ep-payment-inputs button { flex: 0 0 auto; min-width: 34px; min-height: 28px; height: 28px; padding: 2px 4px; font-size: 9px; white-space: nowrap; }
+.ep-pos-root .ep-pos-cash-inputs { display: grid; grid-template-columns: minmax(150px, 1fr) repeat(4, auto) auto; gap: 3px; }
+.ep-pos-root .ep-pos-cash-inputs input { min-width: 0; }
+.ep-pos-root .ep-pos-cash-inputs .ep-pos-change { position: static; padding: 0 2px; font-size: 9px; }
+.ep-pos-root .ep-pos-validation { position: absolute; top: -10px; right: 2px; z-index: 4; padding: 0 3px; background: #fff; font-size: 9px; line-height: 10px; white-space: nowrap; }
+.ep-pos-root .ep-pos-primary-actions { position: relative; display: flex; flex-direction: column; gap: 0; width: 100%; min-width: 0; }
+.ep-pos-root .ep-pos-primary-actions .ep-pos-collect-pay,
+.ep-pos-root .ep-pos-primary-actions .ep-pos-place-order { min-height: 42px; height: 42px; margin: 0; padding: 4px 8px; font-size: 13px; }
+.ep-pos-root .ep-pos-order-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; margin-top: 0; }
+.ep-pos-root .ep-pos-order-actions button { min-width: 0; min-height: 30px; height: 30px; padding: 2px 3px; font-size: 11px; line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-pos-root .ep-pos-cancel-order { align-self: center; min-height: 20px; height: 20px; margin: 0; padding: 0 5px; font-size: 10px; line-height: 20px; }
+.ep-pos-root .ep-pos-items-heading { display: grid !important; grid-template-columns: minmax(0, 1fr) 68px 76px 22px 24px; align-items: center; gap: 3px; height: 16px; min-height: 16px; padding: 1px 4px !important; font-size: 8px !important; line-height: 12px; }
+.ep-pos-root .ep-pos-items-heading > :nth-child(2) { width: auto !important; text-align: center !important; }
+.ep-pos-root .ep-pos-items-heading > :nth-child(3) { width: auto !important; text-align: right !important; }
+.ep-pos-root .ep-pos-order-header,
+.ep-pos-root .ep-pos-customer { flex: 0 0 auto; }
+.ep-pos-root .ep-pos-order-header { min-height: 30px; max-height: 30px; }
+.ep-pos-root .ep-pos-customer { min-height: 34px; max-height: 34px; }
+.ep-pos-root .ep-pos-cart-row,
+.ep-pos-root .ep-pos-cart-row:not(.no-image) { min-height: 32px; max-height: 32px; }
+.ep-pos-root .ep-pos-cart-controls .ep-pos-stepper,
+.ep-pos-root .ep-pos-cart-controls .ep-pos-stepper button,
+.ep-pos-root .ep-pos-cart-controls .ep-pos-stepper input { min-height: 26px !important; height: 26px !important; }
 @media (min-width: 769px) {
-  .ep-pos-root .ep-pos-order-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ep-pos-root .ep-pos-order-panel { flex-basis: 500px; }
 }
 `;
 
@@ -1657,7 +1646,7 @@ function StaffAppInner() {
         <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 8 : 14, minWidth: 0, flex: 1 }}>
           <button type="button" aria-label="Open navigation menu" aria-expanded={sidebarOpen} aria-controls="staff-navigation-drawer" onClick={() => { haptic(); setSidebarOpen(true); }} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", width: isMobile ? 34 : 38, height: isMobile ? 34 : 38, borderRadius: 8, fontSize: 22, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>≡</button>
           {!isMobile && <div style={{ width: 42, height: 42, background: "rgba(255,255,255,0.2)", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22 }}>🍽️</div>}
-          <div style={{ minWidth: 0 }}>
+          <div className="ep-pos-order-header__title" style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 800, fontSize: isMobile ? 14 : 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Eat & Park Restaurant</div>
             {!isMobile && <div style={{ fontSize: 11, opacity: 0.9, marginTop: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{staffData?.name || "Staff"} - {staffData?.role || "waiter"}</div>}
           </div>
@@ -4474,6 +4463,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 {waiterOptions.map(name => <option key={name} value={name}>{name}</option>)}
               </select>
             </label>
+            {orderMode === "delivery" && <div className="ep-pos-address"><input aria-label="Delivery address" placeholder="Delivery address" value={custAddress} onChange={e => setCustAddress(e.target.value)} /></div>}
             {orderMode === "dine_in" && (
               <div className="ep-pos-guest-control">
                 <span>Guests</span>
@@ -4488,15 +4478,15 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </div>
             )}
           </div>
-          {orderMode === "delivery" && <div className="ep-pos-address"><input aria-label="Delivery address" placeholder="Delivery address" value={custAddress} onChange={e => setCustAddress(e.target.value)} /></div>}
           <div className="ep-order-items ep-pos-order-items">
             {cartItems.length === 0 && <div className="ep-pos-empty-cart"><span>🧾</span><strong>Menu se item tap karo</strong><small>Selected dishes yahan dikhenge</small></div>}
             {cartItems.length > 0 && (
-              <div className="ep-order-items-header" style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 8px", background: C.cardAlt, borderBottom: "1px solid " + C.line, fontSize: 10, fontWeight: 800, color: C.gray, letterSpacing: 0.5, textTransform: "uppercase" }}>
-                <div style={{ flex: 1 }}>Item</div>
-                <div style={{ width: 82, textAlign: "center" }}>Qty</div>
-                <div style={{ width: 62, textAlign: "right" }}>Amount</div>
-                <div style={{ width: 18 }} />
+              <div className="ep-order-items-header ep-pos-items-heading" style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 8px", background: C.cardAlt, borderBottom: "1px solid " + C.line, fontSize: 10, fontWeight: 800, color: C.gray, letterSpacing: 0.5, textTransform: "uppercase" }}>
+                <span>Item</span>
+                <span>Qty</span>
+                <span>Amount</span>
+                <span aria-hidden="true" />
+                <span aria-hidden="true" />
               </div>
             )}
             {cartItems.map(([id, q]) => {
@@ -4514,7 +4504,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   )}
                   <div className="ep-pos-cart-info">
                     <div className="ep-pos-cart-name">
-                      {m.name}{m.portion ? " (" + m.portion + ")" : ""}
+                      <span className="ep-pos-cart-title">{m.name}{m.portion ? " (" + m.portion + ")" : ""}</span>
                       {isNew && <span className="ep-pos-new-item">NEW</span>}
                       <button type="button" className="ep-pos-note-toggle" aria-label={`${itemNotes[id] ? "Edit" : "Add"} note for ${m.name}`} title={itemNotes[id] || "Add note"} onClick={() => setNoteOpenId(noteOpenId === id ? null : id)}>{itemNotes[id] ? "✎" : "＋"}</button>
                     </div>
@@ -4527,9 +4517,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                     </div>
                   </div>
                   <div className="ep-pos-cart-price">
-                    <button type="button" className="ep-pos-rate" aria-label={`Edit price for ${m.name}`} title={`Unit price ${inr(rates[id] ?? m.price)}`} onClick={() => editRate(id, rates[id] ?? m.price, m.name)}>✎</button>
                     <strong>{inr((rates[id] ?? m.price) * (Number(q) || 0))}</strong>
                   </div>
+                  <button type="button" className="ep-pos-rate ep-pos-cart-edit" aria-label={`Edit price for ${m.name}`} title={`Unit price ${inr(rates[id] ?? m.price)}`} onClick={() => editRate(id, rates[id] ?? m.price, m.name)}>✎</button>
                   <button type="button" className="ep-pos-remove-item" aria-label={`Remove ${m.name}`} onClick={() => setQty(id, 0)}>×</button>
                   {noteOpenId === id && <input className="ep-pos-note-input" aria-label={`Note for ${m.name}`} placeholder="Add preparation note..." value={itemNotes[id] || ""} onChange={event => setItemNotes(previous => ({ ...previous, [id]: event.target.value }))} />}
                 </div>
@@ -4573,18 +4563,15 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 <div className="ep-pos-summary-pair">
                   <span>Subtotal <strong>{inr(billTotals.subTotal)}</strong></span>
                   {discAmt > 0 && <span>Discount <strong>−{inr(discAmt)}</strong></span>}
-                </div>
-                {gstRate > 0 && <div className="ep-pos-summary-pair">
-                  <span>CGST @{gstRate / 2}% <strong>{inr(billTotals.cgst)}</strong></span>
-                  <span>SGST @{gstRate / 2}% <strong>{inr(billTotals.sgst)}</strong></span>
-                </div>}
-                {cashDiscount > 0 && <div className="ep-pos-summary-pair">
+                  {gstRate > 0 && <>
+                    <span>CGST <strong>{inr(billTotals.cgst)}</strong></span>
+                    <span>SGST <strong>{inr(billTotals.sgst)}</strong></span>
+                  </>}
                   {cashDiscount > 0 && <span>Cash disc. <strong>−{inr(cashDiscount)}</strong></span>}
-                </div>}
+                  {!addMoreMode && billTotals.advance > 0 && <span>Advance <strong>−{inr(billTotals.advance)}</strong></span>}
+                </div>
                 {addMoreMode && <div><span>Running / New items</span><strong>{inr(existingSubtotal)} / {inr(cartSubtotal)}</strong></div>}
               </div>}
-              {showBillTotal && <div className="ep-pos-payment-summary__total"><span>Total</span><strong>{inr(addMoreMode ? grossSub : totalAmount)}</strong></div>}
-              {!addMoreMode && billTotals.advance > 0 && <div className="ep-pos-payment-summary__advance"><span>Advance Received</span><strong>−{inr(billTotals.advance)}</strong></div>}
               <div className="ep-pos-amount-bar"><span>Amount to be paid</span><strong>{inr(addMoreMode ? grossSub : balanceDue)}</strong></div>
             </div>
             {!addMoreMode && (
@@ -4613,7 +4600,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   </div>
                 )}
                 {existingOrder && payMode === "cash" && (
-                  <div className="ep-payment-inputs">
+                  <div className="ep-payment-inputs ep-pos-cash-inputs">
                     <input aria-label="Cash received" type="number" min={0} value={cashReceived} onChange={event => setCashReceived(event.target.value)} placeholder={`Cash received (${inr(balanceDue)})`} />
                     {cashSuggestions.map(option => <button key={`${option.label}-${option.amount}`} type="button" onClick={() => setCashReceived(String(option.amount))}>{option.label}</button>)}
                     {cashBalance !== null && Number.isFinite(cashBalance) && <span className="ep-pos-change" aria-live="polite">Change {inr(cashBalance)}</span>}
@@ -4635,18 +4622,19 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 {!existingOrder.paid && cashInvalid && <small className="ep-pos-validation">Cash received balance se kam hai.</small>}
                 {!existingOrder.paid && <button className="ep-pos-collect-pay" onClick={handlePaidPrint} disabled={placing || advanceInvalid || cashInvalid}>{placing ? <Spinner /> : balanceDue === 0 ? "Mark paid & print" : payMode === "due" ? `Record as due · ${inr(balanceDue)}` : `Collect ${inr(balanceDue)} & print`}</button>}
                 <div className="ep-pos-order-actions">
-                  <button onClick={handleSaveBill} disabled={placing || !!existingOrder.paid}>Save changes</button>
-                  <button onClick={() => printKOT(existingOrder)} disabled={placing}>Print KOT</button>
-                  <button onClick={handlePrintBill} disabled={placing}>Print invoice</button>
+                  <button title="Save changes" aria-label="Save changes" onClick={handleSaveBill} disabled={placing || !!existingOrder.paid}>💾 Save</button>
+                  <button title="Print KOT" aria-label="Print KOT" onClick={() => printKOT(existingOrder)} disabled={placing}>🧾 KOT</button>
+                  <button title="Print invoice" aria-label="Print invoice" onClick={handlePrintBill} disabled={placing}>🖨 Bill</button>
                   {onSplit && !existingOrder.paid && (
                     <button
                       onClick={() => onSplit(existingOrder)}
                       disabled={placing || (existingOrder.items || []).length <= 1}
                       title={(existingOrder.items || []).length <= 1 ? "Add another item to split this bill" : "Split bill"}
-                    >✂ Split bill</button>
+                      aria-label="Split bill"
+                    >✂ Split</button>
                   )}
                   {!existingOrder.paid && onSwitchAdd && (
-                    <button onClick={onSwitchAdd} disabled={placing}>+ Add items</button>
+                    <button onClick={onSwitchAdd} disabled={placing} title="Add items" aria-label="Add items">+ Items</button>
                   )}
                 </div>
                 {isOwner && !existingOrder.paid && (
