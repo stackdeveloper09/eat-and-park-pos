@@ -6291,6 +6291,7 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
   const [billFilter, setBillFilter] = useState("all");
   const [billDetail, setBillDetail] = useState(null);
   const [historyEntries, setHistoryEntries] = useState([]);
+  const [historyLoadError, setHistoryLoadError] = useState(false);
   const [historyPaper, setHistoryPaper] = useState("A4");
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState("");
@@ -6315,28 +6316,36 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     return () => unsubscribe();
   }, []);
 
+  const loadLedgerHistory = async () => {
+    const snapshot = await getDocs(query(
+      collection(db, "partyLedger"),
+      where("type", "in", ["payment", "reversal"]),
+    ));
+    return snapshot.docs
+      .map(entryDoc => ({ id: entryDoc.id, ...entryDoc.data() }))
+      .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+  };
   const refreshLedgerHistory = async () => {
     try {
-      const snapshot = await getDocs(query(
-        collection(db, "partyLedger"),
-        where("type", "in", ["payment", "reversal"]),
-        orderBy("createdAt", "desc"),
-      ));
-      setHistoryEntries(snapshot.docs.map(entryDoc => ({ id: entryDoc.id, ...entryDoc.data() })));
+      setHistoryEntries(await loadLedgerHistory());
+      setHistoryLoadError(false);
     } catch (error) {
+      setHistoryLoadError(true);
       toast(`Payment summary load nahi hui: ${getErrorMessage(error)}`, "error");
     }
   };
   useEffect(() => {
     let active = true;
-    getDocs(query(
-      collection(db, "partyLedger"),
-      where("type", "in", ["payment", "reversal"]),
-      orderBy("createdAt", "desc"),
-    )).then(snapshot => {
-      if (active) setHistoryEntries(snapshot.docs.map(entryDoc => ({ id: entryDoc.id, ...entryDoc.data() })));
+    loadLedgerHistory().then(entries => {
+      if (active) {
+        setHistoryEntries(entries);
+        setHistoryLoadError(false);
+      }
     }).catch(error => {
-      if (active) toast(`Payment summary load nahi hui: ${getErrorMessage(error)}`, "error");
+      if (active) {
+        setHistoryLoadError(true);
+        toast(`Payment summary load nahi hui: ${getErrorMessage(error)}`, "error");
+      }
     });
     return () => { active = false; };
   }, []);
@@ -6783,7 +6792,7 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3,minmax(0,1fr))", gap: 8, marginBottom: 14 }}>
           {[
             ["Total due", inr(totalOutstanding), C.red],
-            ["Aaj recovery", inr(todayRecovery), C.green],
+            ["Aaj recovery", historyLoadError ? "--" : inr(todayRecovery), C.green],
             ["30+ din due", String(overdueParties), C.amber],
           ].map(([label, value, color]) => (
             <div key={label} style={{ ...card, padding: 12 }}>
@@ -6810,7 +6819,7 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
             return (
               <div key={party.id} style={{ ...card, padding: 12 }}>
                 <button type="button" onClick={() => { setSelectedPartyId(party.id); setBillFilter("all"); }} style={{ display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", gap: 10, padding: 0, border: 0, background: "transparent", textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}>
-                  <span style={{ minWidth: 0 }}><strong style={{ display: "block", overflow: "hidden", color: C.ink, textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{party.name}</strong><small style={{ color: C.gray }}>{party.phone || "No phone"}{lastPaidAt ? ` · Last paid ${new Date(lastPaidAt).toLocaleDateString("en-IN")}` : ""}</small></span>
+                  <span style={{ minWidth: 0 }}><strong style={{ display: "block", overflow: "hidden", color: C.ink, textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{party.name}</strong><small style={{ color: C.gray }}>{party.phone || "No phone"}{historyLoadError ? " · Last paid --" : lastPaidAt ? ` · Last paid ${new Date(lastPaidAt).toLocaleDateString("en-IN")}` : ""}</small></span>
                   <strong style={{ color: Number(party.dueBalance) > 0 ? C.red : C.green, whiteSpace: "nowrap" }}>{inr(party.dueBalance || 0)}</strong>
                 </button>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginTop: 10 }}>
@@ -6874,7 +6883,7 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
             ["Total due", inr(selectedParty?.dueBalance || 0), C.red],
             ["Total billed", inr(totalBilled), C.ink],
             ["Total paid", inr(totalPaid), C.green],
-            ["Last payment", lastPaid ? new Date(lastPaid).toLocaleDateString("en-IN") : "—", C.gray],
+            ["Last payment", historyLoadError ? "--" : lastPaid ? new Date(lastPaid).toLocaleDateString("en-IN") : "—", C.gray],
           ].map(([label, value, color]) => <div key={label} style={{ background: C.cardAlt, borderRadius: 9, padding: 9 }}><small style={{ display: "block", color: C.gray }}>{label}</small><strong style={{ color, fontSize: 14 }}>{value}</strong></div>)}
         </div>
       </div>
