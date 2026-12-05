@@ -1014,17 +1014,25 @@ service cloud.firestore {
         return data.keys().hasAll(['partyId', 'type', 'amount', 'createdAt', 'createdBy', 'balanceAfter'])
           && data.keys().hasOnly(['partyId', 'type', 'amount', 'orderId', 'billNo', 'note', 'mode', 'createdAt', 'createdBy', 'balanceAfter'])
           && data.partyId is string && data.partyId.size() > 0
-          && data.type in ['due', 'payment', 'reversal']
-          && data.amount is number && data.amount > 0
+          && data.type in ['due', 'payment', 'reversal', 'adjust']
+          && data.amount is number
+          && (data.type == 'adjust' ? data.amount != 0 : data.amount > 0)
           && (!('orderId' in data) || data.orderId is string)
           && (!('billNo' in data) || data.billNo is string)
           && (!('note' in data) || data.note is string)
           && (!('mode' in data) || data.mode in ['cash', 'upi', 'card', 'split'])
+          && (data.type != 'adjust'
+            || (data.note == 'Opening balance (purana due)'
+              && !('orderId' in data)
+              && !('mode' in data)))
           && data.createdAt is int && data.createdBy == request.auth.uid
           && data.balanceAfter is number && data.balanceAfter >= 0;
       }
       allow read: if isStaff();
-      allow create: if canManagePartyDue() && validPartyLedger(request.resource.data);
+      allow create: if validPartyLedger(request.resource.data)
+        && (request.resource.data.type == 'adjust'
+          ? hasStaffDoc() && staffRole() == 'admin'
+          : canManagePartyDue());
       allow update, delete: if false;
     }
     match /staffAttendance/{id} {

@@ -202,6 +202,38 @@ export async function reversePartyOrderDueInTransaction(tx, {
   return { reversed, balanceAfter };
 }
 
+export async function createPartyOpeningBalanceEntryInTransaction(tx, {
+  db,
+  partyId,
+  billsDue,
+  createdBy,
+  createdAt,
+}) {
+  const partyRef = doc(db, "parties", partyId);
+  const entryRef = doc(db, "partyLedger", `${partyId}_opening_balance`);
+  const [partySnap, entrySnap] = await Promise.all([tx.get(partyRef), tx.get(entryRef)]);
+  if (!partySnap.exists()) throw new Error("Party maujood nahi hai.");
+  if (entrySnap.exists()) {
+    return { created: false, duplicate: true, balanceAfter: nonNegativeAmount(partySnap.data().dueBalance) };
+  }
+
+  const balance = roundAmount(nonNegativeAmount(partySnap.data().dueBalance));
+  const billDueTotal = roundAmount(nonNegativeAmount(billsDue));
+  const adjustment = roundAmount(balance - billDueTotal);
+  if (adjustment === 0) return { created: false, duplicate: false, balanceAfter: balance };
+
+  tx.set(entryRef, ledgerEntry({
+    partyId,
+    type: "adjust",
+    amount: adjustment,
+    note: "Opening balance (purana due)",
+    createdAt,
+    createdBy,
+    balanceAfter: balance,
+  }));
+  return { created: true, duplicate: false, adjustment, balanceAfter: balance };
+}
+
 export async function receivePartyPayment(db, {
   partyId,
   amount,

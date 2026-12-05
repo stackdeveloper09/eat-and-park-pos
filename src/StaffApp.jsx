@@ -26,6 +26,7 @@ import {
   applyPartyDueInTransaction,
   calculatePartyDue,
   collectPartyDuePaymentInTransaction,
+  createPartyOpeningBalanceEntryInTransaction,
   newPartyLedgerEntryId,
   reversePartyPaymentInTransaction,
   reversePartyOrderDueInTransaction,
@@ -6288,8 +6289,10 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
   const [customTo, setCustomTo] = useState("");
   const [partyBills, setPartyBills] = useState([]);
   const [billsLoading, setBillsLoading] = useState(false);
+  const [partyBillsError, setPartyBillsError] = useState("");
   const [billFilter, setBillFilter] = useState("all");
   const [billDetail, setBillDetail] = useState(null);
+  const [syncingOpeningBalance, setSyncingOpeningBalance] = useState(false);
   const [historyEntries, setHistoryEntries] = useState([]);
   const [historyLoadError, setHistoryLoadError] = useState(false);
   const [historyPaper, setHistoryPaper] = useState("A4");
@@ -6306,8 +6309,11 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
   const [partyNameDraft, setPartyNameDraft] = useState("");
   const [partyPhoneDraft, setPartyPhoneDraft] = useState("");
   const [savingParty, setSavingParty] = useState(false);
-  const cursorRef = useRef(null);
+  const cursorRef = useRef(0);
+  const ledgerDocsRef = useRef({ partyId: "", entries: [] });
   const selectedParty = parties.find(party => party.id === selectedPartyId) || null;
+  const normalizePartyName = value => String(value || "").trim().toLocaleLowerCase();
+  const normalizePartyPhone = value => normalizeIndianPhone(value);
 
   useEffect(() => {
     const unsubscribe = onSnapshot(collection(db, "parties"), snapshot => {
@@ -6350,28 +6356,37 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     return () => { active = false; };
   }, []);
 
+  const loadPartyBillsForParty = async party => {
+    const queries = [
+      query(collection(db, "orders"), where("partyId", "==", party.id)),
+    ];
+    if (party.phone) queries.push(query(collection(db, "orders"), where("duePhone", "!=", "")));
+    if (party.name) queries.push(query(collection(db, "orders"), where("dueName", "!=", "")));
+    const snapshots = await Promise.all(queries.map(getDocs));
+    const ordersById = new Map();
+    snapshots.forEach(snapshot => snapshot.docs.forEach(orderDoc => {
+      const order = { id: orderDoc.id, ...orderDoc.data() };
+      ordersById.set(order.id, order);
+    }));
+    const partyPhone = normalizePartyPhone(party.phone);
+    const partyName = normalizePartyName(party.name);
+    return [...ordersById.values()]
+      .filter(order => {
+        if (order.partyId) return order.partyId === party.id;
+        const orderPhone = normalizePartyPhone(order.duePhone);
+        if (partyPhone && orderPhone && orderPhone === partyPhone) return true;
+        return Boolean(partyName && normalizePartyName(order.dueName) === partyName);
+      })
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  };
   const fetchPartyBills = async party => {
     setBillsLoading(true);
+    setPartyBillsError("");
     try {
-      const queries = [query(
-        collection(db, "orders"),
-        where("partyId", "==", party.id),
-        orderBy("createdAt", "desc"),
-      )];
-      if (party.name) queries.push(query(collection(db, "orders"), where("dueName", "==", party.name)));
-      if (party.phone) queries.push(query(collection(db, "orders"), where("duePhone", "==", party.phone)));
-      const snapshots = await Promise.all(queries.map(getDocs));
-      const ordersById = new Map();
-      snapshots.forEach(snapshot => snapshot.docs.forEach(orderDoc => {
-        const order = { id: orderDoc.id, ...orderDoc.data() };
-        const isLinked = order.partyId === party.id;
-        const nameMatches = !order.partyId && String(order.dueName || "").trim().toLocaleLowerCase() === String(party.name || "").trim().toLocaleLowerCase();
-        const phoneMatches = !order.partyId && party.phone && String(order.duePhone || "").replace(/\D/g, "") === String(party.phone).replace(/\D/g, "");
-        if (isLinked || nameMatches || phoneMatches) ordersById.set(order.id, order);
-      }));
-      setPartyBills([...ordersById.values()].sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)));
+      setPartyBills(await loadPartyBillsForParty(party));
     } catch (error) {
       setPartyBills([]);
+      setPartyBillsError(getErrorMessage(error));
       toast(`Party bills load nahi hue: ${getErrorMessage(error)}`, "error");
     } finally {
       setBillsLoading(false);
@@ -6386,29 +6401,17 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     if (!party) return undefined;
     let active = true;
     setBillsLoading(true);
+    setPartyBills([]);
+    setPartyBillsError("");
     const load = async () => {
       try {
-        const queries = [query(
-          collection(db, "orders"),
-          where("partyId", "==", selectedPartyId),
-          orderBy("createdAt", "desc"),
-        )];
-        if (party.name) queries.push(query(collection(db, "orders"), where("dueName", "==", party.name)));
-        if (party.phone) queries.push(query(collection(db, "orders"), where("duePhone", "==", party.phone)));
-        const snapshots = await Promise.all(queries.map(getDocs));
+        const matchedBills = await loadPartyBillsForParty(party);
         if (!active) return;
-        const ordersById = new Map();
-        snapshots.forEach(snapshot => snapshot.docs.forEach(orderDoc => {
-          const order = { id: orderDoc.id, ...orderDoc.data() };
-          const isLinked = order.partyId === selectedPartyId;
-          const nameMatches = !order.partyId && String(order.dueName || "").trim().toLocaleLowerCase() === String(party.name || "").trim().toLocaleLowerCase();
-          const phoneMatches = !order.partyId && party.phone && String(order.duePhone || "").replace(/\D/g, "") === String(party.phone).replace(/\D/g, "");
-          if (isLinked || nameMatches || phoneMatches) ordersById.set(order.id, order);
-        }));
-        setPartyBills([...ordersById.values()].sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)));
+        setPartyBills(matchedBills);
       } catch (error) {
         if (active) {
           setPartyBills([]);
+          setPartyBillsError(getErrorMessage(error));
           toast(`Party bills load nahi hue: ${getErrorMessage(error)}`, "error");
         }
       } finally {
@@ -6424,20 +6427,26 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     setLedgerLoading(true);
     setLedgerError("");
     try {
-      const constraints = [
-        where("partyId", "==", selectedPartyId),
-        orderBy("createdAt", "desc"),
-        ...(!reset && cursorRef.current ? [startAfter(cursorRef.current)] : []),
-        limit(100),
-      ];
-      const snapshot = await getDocs(query(collection(db, "partyLedger"), ...constraints));
-      const page = snapshot.docs.map(entryDoc => ({ id: entryDoc.id, ...entryDoc.data(), _snapshot: entryDoc }));
+      if (reset || ledgerDocsRef.current.partyId !== selectedPartyId) {
+        const snapshot = await getDocs(query(
+          collection(db, "partyLedger"),
+          where("partyId", "==", selectedPartyId),
+        ));
+        ledgerDocsRef.current = {
+          partyId: selectedPartyId,
+          entries: snapshot.docs
+            .map(entryDoc => ({ id: entryDoc.id, ...entryDoc.data() }))
+            .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)),
+        };
+        cursorRef.current = 0;
+      }
+      const start = reset ? 0 : cursorRef.current;
+      const page = ledgerDocsRef.current.entries.slice(start, start + 100);
       setLedger(previous => reset ? page : [...previous, ...page]);
-      cursorRef.current = snapshot.docs[snapshot.docs.length - 1] || null;
-      setHasMore(snapshot.docs.length === 100);
+      cursorRef.current = start + page.length;
+      setHasMore(cursorRef.current < ledgerDocsRef.current.entries.length);
     } catch (error) {
       setLedgerError(`Ledger load nahi hua: ${getErrorMessage(error)}`);
-      toast(`Ledger load nahi hua: ${getErrorMessage(error)}`, "error");
     } finally {
       setLedgerLoading(false);
     }
@@ -6447,7 +6456,8 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
       setLedger([]);
       return;
     }
-    cursorRef.current = null;
+    cursorRef.current = 0;
+    ledgerDocsRef.current = { partyId: "", entries: [] };
     setLedger([]);
     setHasMore(false);
     loadLedgerPage(true);
@@ -6458,18 +6468,30 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     if (Number.isFinite(recorded)) return Math.max(0, recorded);
     return Math.max(0, (Number(order.finalTotal) || 0) - (Number(order.amountPaid) || 0) - (Number(order.settlementAmount) || 0));
   };
-  const orderPaid = order => Math.min(
-    Math.max(0, Number(order.finalTotal) || 0),
-    Math.max(
+  const orderPaid = order => {
+    const total = Math.max(0, Number(order.finalTotal) || 0);
+    const recordedDue = Number(order.amountDue ?? order.dueAmount);
+    if (Number.isFinite(recordedDue)) return Math.max(0, Math.min(total, total - Math.max(0, recordedDue)));
+    return Math.max(0, Math.min(total, Math.max(
       Number(order.paid ? order.finalTotal : 0) || 0,
       (Number(order.amountPaid ?? order.advanceReceived) || 0) + (Number(order.settlementAmount) || 0),
-    ),
-  );
+    )));
+  };
   const isPaidBill = order => order.paid || order.paymentStatus === "paid" || orderDue(order) === 0;
   const billStatus = order => isPaidBill(order) ? "Paid"
     : order.paymentStatus === "partial" || orderPaid(order) > 0 ? "Partial" : "Unpaid";
   const dueBills = partyBills.filter(order => order.status !== "cancelled" && !isPaidBill(order))
     .sort((a, b) => Number(a.dueAt || a.createdAt || 0) - Number(b.dueAt || b.createdAt || 0));
+  const matchedBillsDue = dueBills.reduce((total, order) => total + orderDue(order), 0);
+  const hasKnownPartyForDueOrder = order => parties.some(party => {
+    if (order.partyId) return party.id === order.partyId;
+    const phone = normalizePartyPhone(order.duePhone);
+    if (phone && phone === normalizePartyPhone(party.phone)) return true;
+    return Boolean(normalizePartyName(order.dueName)
+      && normalizePartyName(order.dueName) === normalizePartyName(party.name));
+  });
+  const unmatchedDueBills = dueOrders.filter(order => order.status !== "cancelled"
+    && !order.paid && orderDue(order) > 0 && !hasKnownPartyForDueOrder(order));
   const filteredBills = partyBills.filter(order => {
     if (order.status === "cancelled") return false;
     const state = billStatus(order);
@@ -6487,7 +6509,7 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
   const reversedEntryIds = new Set(historyEntries
     .filter(entry => entry.type === "reversal" && entry.mode)
     .map(entry => {
-      const match = String(entry.note || "").match(/^Payment reversal ([^:]+):/);
+      const match = String(entry.note || "").match(/^(?:Bill )?payment reversal ([^:]+):/i);
       return match?.[1] || "";
     }).filter(Boolean));
   const activePayments = historyEntries.filter(entry => entry.type === "payment" && !reversedEntryIds.has(entry.id));
@@ -6517,9 +6539,54 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     return (Number(b.dueBalance) || 0) - (Number(a.dueBalance) || 0);
   });
   const overdueParties = parties.filter(party => (Number(party.dueBalance) || 0) > 0 && (ageDaysForParty(party) || 0) > 30).length;
+  const syncOpeningBalance = async () => {
+    if (roleKey !== "admin" || !selectedParty || syncingOpeningBalance || billsLoading) return;
+    if (partyBillsError) {
+      toast("Bills load error hai; sync se pehle bills refresh karein.", "warning");
+      return;
+    }
+    const billDifference = (Number(selectedParty.dueBalance) || 0) - matchedBillsDue;
+    if (billDifference === 0) {
+      toast("Party balance aur matched bills ka due pehle se barabar hai.", "success");
+      return;
+    }
+    if (!window.confirm(`Opening balance ${inr(billDifference)} record karein? Party balance change nahi hoga.`)) return;
+    setSyncingOpeningBalance(true);
+    try {
+      const createdAt = Date.now();
+      const result = await runTransaction(db, tx => createPartyOpeningBalanceEntryInTransaction(tx, {
+        db,
+        partyId: selectedParty.id,
+        billsDue: matchedBillsDue,
+        createdBy: auth.currentUser?.uid || "",
+        createdAt,
+      }));
+      if (result.duplicate) {
+        toast("Opening balance entry pehle hi sync ho chuki hai.", "warning");
+      } else if (result.created) {
+        logAudit("party_opening_balance_synced", {
+          partyId: selectedParty.id,
+          amount: result.adjustment,
+          balance: result.balanceAfter,
+        });
+        cursorRef.current = 0;
+        ledgerDocsRef.current = { partyId: "", entries: [] };
+        setLedger([]);
+        setHasMore(false);
+        await loadLedgerPage(true);
+        toast("Opening balance ledger me sync ho gaya.", "success");
+      } else {
+        toast("Party balance aur matched bills ka due pehle se barabar hai.", "success");
+      }
+    } catch (error) {
+      toast(`Opening balance sync nahi hua: ${getErrorMessage(error)}`, "error");
+    } finally {
+      setSyncingOpeningBalance(false);
+    }
+  };
   const reversedPaymentIds = new Set(ledger
     .filter(entry => entry.type === "reversal" && entry.mode)
-    .map(entry => String(entry.note || "").match(/^Payment reversal ([^:]+):/)?.[1] || "")
+    .map(entry => String(entry.note || "").match(/^(?:Bill )?payment reversal ([^:]+):/i)?.[1] || "")
     .filter(Boolean));
 
   const now = new Date();
@@ -6558,7 +6625,8 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     }, {}) : { "Time-wise": filteredLedger };
 
   const refreshSelectedPartyLedger = async () => {
-    cursorRef.current = null;
+    cursorRef.current = 0;
+    ledgerDocsRef.current = { partyId: "", entries: [] };
     setLedger([]);
     setHasMore(false);
     await loadLedgerPage(true);
@@ -6729,12 +6797,16 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     const amount = Number(entry.amount) || 0;
     if (entry.type === "due") return { debit: amount, credit: 0 };
     if (entry.type === "payment") return { debit: 0, credit: amount };
+    if (entry.type === "adjust") return amount >= 0
+      ? { debit: amount, credit: 0 }
+      : { debit: 0, credit: Math.abs(amount) };
     return entry.mode ? { debit: amount, credit: 0 } : { debit: 0, credit: amount };
   };
   const statementRows = filteredLedger.map(entry => {
     const { debit, credit } = ledgerAmounts(entry);
     const detail = entry.type === "due" ? `Bill ${entry.billNo || entry.orderId || ""}`
       : entry.type === "payment" ? `Payment ${entry.mode ? `(${entry.mode})` : ""}${entry.note ? ` · ${entry.note}` : ""}`
+        : entry.type === "adjust" ? entry.note || "Opening balance"
         : entry.mode ? `Payment reversal${entry.note ? ` · ${entry.note}` : ""}` : `Due reversal${entry.note ? ` · ${entry.note}` : ""}`;
     return `<tr><td>${esc(entryDayLabel(entry))} ${esc(entryTimeLabel(entry))}</td><td>${esc(detail)}</td><td class="num">${debit ? esc(inr(debit)) : "—"}</td><td class="num">${credit ? esc(inr(credit)) : "—"}</td><td class="num">${esc(inr(entry.balanceAfter))}</td></tr>`;
   }).join("");
@@ -6752,7 +6824,7 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     if (!selectedParty) return;
     const entries = filteredLedger.slice(0, 10).map(entry => {
       const { debit, credit } = ledgerAmounts(entry);
-      const detail = entry.billNo ? `Bill ${entry.billNo}` : entry.type;
+      const detail = entry.billNo ? `Bill ${entry.billNo}` : entry.note || entry.type;
       return `${entryDayLabel(entry)} ${entryTimeLabel(entry)} · ${detail} · Dr ${inr(debit)} Cr ${inr(credit)} · Balance ${inr(entry.balanceAfter)}`;
     });
     const message = `*${selectedParty.name} - Party Statement*\n${selectedParty.phone ? `Phone: ${selectedParty.phone}\n` : ""}Total Due: ${inr(selectedParty.dueBalance)}\n\n${entries.join("\n") || "No ledger entries"}`;
@@ -6863,8 +6935,22 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     return sum;
   }, 0);
   const totalPaid = orderCollections + unallocatedPayments;
-  const lastPaid = lastPaymentByParty[selectedPartyId];
-  const badgeColor = type => type === "payment" ? C.green : type === "reversal" ? C.amber : C.red;
+  const billLastPayment = partyBills.reduce((latest, order) => {
+    const eventTime = (Array.isArray(order.partyPaymentEvents) ? order.partyPaymentEvents : [])
+      .reduce((time, event) => Number(event.amount) > 0
+        ? Math.max(time, Number(event.createdAt) || 0)
+        : time, 0);
+    const paidTime = Number(order.paidAt) || 0;
+    const settlementTime = Number(order.settlementAmount) > 0
+      ? Math.max(paidTime, Number(order.billEditedAt) || 0, Number(order.dueAt) || 0)
+      : 0;
+    const initialPaymentTime = Number(order.amountPaid ?? order.advanceReceived) > 0
+      ? Number(order.createdAt) || 0
+      : 0;
+    return Math.max(latest, eventTime, paidTime, settlementTime, initialPaymentTime);
+  }, 0);
+  const lastPaid = Math.max(lastPaymentByParty[selectedPartyId] || 0, billLastPayment);
+  const badgeColor = type => type === "payment" ? C.green : type === "adjust" || type === "reversal" ? C.amber : C.red;
   return (
     <div>
       <button type="button" onClick={() => setSelectedPartyId("")} style={{ border: 0, padding: "4px 0", marginBottom: 10, background: "transparent", color: C.gold, fontWeight: 800, cursor: "pointer" }}>‹ Parties</button>
@@ -6896,7 +6982,8 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
           </div>
         </div>
         {billsLoading && <div style={{ padding: 12, color: C.gray }}>Bills load ho rahe hain...</div>}
-        {!billsLoading && filteredBills.length === 0 && <div style={{ padding: 12, color: C.gray }}>Is filter mein bill nahi hai.</div>}
+        {partyBillsError && <div role="alert" style={{ padding: "4px 2px", color: C.red, fontSize: 11 }}>Bills load nahi hue: {partyBillsError}</div>}
+        {!billsLoading && !partyBillsError && filteredBills.length === 0 && <div style={{ padding: 12, color: C.gray }}>Is filter mein bill nahi hai.</div>}
         {filteredBills.map(order => {
           const billNo = order.billNo || order.id.slice(1, 9).toUpperCase();
           const created = new Date(Number(order.createdAt) || 0);
@@ -6911,9 +6998,29 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
         })}
       </div>
 
+      <details style={{ ...card, marginBottom: 10 }}>
+        <summary style={{ color: C.gray, fontSize: 11, fontWeight: 800, cursor: "pointer" }}>
+          Bill match debug: {partyBills.length} matched · {unmatchedDueBills.length} unmatched due bills
+        </summary>
+        <div style={{ marginTop: 8, maxHeight: 180, overflowY: "auto", fontSize: 11, color: C.gray }}>
+          {unmatchedDueBills.length === 0 ? <div>No unmatched outstanding bills.</div> : unmatchedDueBills.slice(0, 30).map(order => (
+            <div key={order.id} style={{ padding: "4px 0", borderTop: `1px solid ${C.line}` }}>
+              #{order.billNo || order.id} · {order.dueName || order.partyName || "No name"} · {order.duePhone || "No phone"} · partyId: {order.partyId || "missing"} · due {inr(orderDue(order))}
+            </div>
+          ))}
+          {unmatchedDueBills.length > 30 && <div>Showing 30 of {unmatchedDueBills.length}.</div>}
+        </div>
+      </details>
+
       <div style={{ ...card, marginBottom: 10 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
-          <strong style={{ color: C.ink }}>Passbook ledger</strong>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <strong style={{ color: C.ink }}>Passbook ledger</strong>
+            {roleKey === "admin" && <button type="button" onClick={syncOpeningBalance} disabled={syncingOpeningBalance || billsLoading || ledgerLoading || Boolean(partyBillsError)}
+              style={{ ...button(C.amber), padding: "6px 9px", opacity: syncingOpeningBalance || billsLoading || ledgerLoading ? 0.6 : 1 }}>
+              {syncingOpeningBalance ? "Syncing..." : "Ledger sync karo"}
+            </button>}
+          </div>
           <div style={{ color: C.gray, fontSize: 11 }}>Due / debit {inr(dueGiven)} · Payment / credit {inr(paymentsReceived)}</div>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 8 }}>
@@ -6925,14 +7032,14 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
         {dateFilter === "custom" && <div style={{ display: "flex", gap: 6, marginBottom: 8 }}><input aria-label="From date" type="date" value={customFrom} onChange={event => setCustomFrom(event.target.value)} style={field} /><input aria-label="To date" type="date" value={customTo} onChange={event => setCustomTo(event.target.value)} style={field} /></div>}
         {ledgerError && <div role="alert" style={{ color: C.red, fontSize: 12, marginBottom: 8 }}>{ledgerError}</div>}
         {ledgerLoading && ledger.length === 0 && <div style={{ padding: 18, textAlign: "center", color: C.gray }}>Ledger load ho raha hai...</div>}
-        {!ledgerLoading && filteredLedger.length === 0 && <div style={{ padding: 18, textAlign: "center", color: C.gray }}>Is period me koi entry nahi.</div>}
+        {!ledgerLoading && !ledgerError && filteredLedger.length === 0 && <div style={{ padding: 18, textAlign: "center", color: C.gray }}>Is period me koi entry nahi.</div>}
         {Object.entries(groupedLedger).map(([group, entries]) => (
           <div key={group}>
             {sortMode === "date" && <div style={{ padding: "8px 0 4px", color: C.gray, fontSize: 11, fontWeight: 900 }}>{group}</div>}
             {entries.map(entry => {
               const { debit, credit } = ledgerAmounts(entry);
               const isPaymentReversal = entry.type === "reversal" && Boolean(entry.mode);
-              const typeLabel = entry.type === "due" ? "Due" : entry.type === "payment" ? "Payment" : isPaymentReversal ? "Payment reversed" : "Due reversal";
+              const typeLabel = entry.type === "due" ? "Due" : entry.type === "payment" ? "Payment" : entry.type === "adjust" ? "Opening balance" : isPaymentReversal ? "Payment reversed" : "Due reversal";
               return (
                 <div key={entry.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto auto", alignItems: "center", gap: 7, padding: "8px 2px", borderTop: `1px solid ${C.line}` }}>
                   <button type="button" onClick={() => openLedgerBill(entry)} disabled={!entry.orderId} style={{ minWidth: 0, padding: 0, border: 0, background: "transparent", textAlign: "left", color: C.ink, cursor: entry.orderId ? "pointer" : "default", fontFamily: "inherit" }}>
@@ -7025,8 +7132,8 @@ function AuditLogView({ C, isMobile }) {
     }, e => { console.error(e); setLoading(false); });
     return () => unsub();
   }, []);
-  const iconOf = (a) => a === "void_order" ? "🗑" : a === "restore_order" ? "↩" : a === "undo_paid" ? "↺" : a === "due_settled" || a === "settle_discount" || a === "party_due_recorded" || a === "party_payment_received" || a === "party_payment_reversed" ? "💰" : a === "table_moved" ? "🔀" : "📝";
-  const labelOf = (a) => ({ void_order: "Void", restore_order: "Restore", undo_paid: "Undo Paid", due_settled: "Due Settled", settle_discount: "Settle Discount", table_moved: "Table Moved", due_created: "Due Created", cancel_order: "Cancel", expense_added: "Kharcha Added", expense_deleted: "Kharcha Deleted", day_closed: "Day Closed", rate_changed: "Rate Changed", vendor_added: "Vendor Added", vendor_paid: "Vendor Paid", paid: "Paid", due_edited: "Due Edited", tables_merged: "Tables Merged", items_removed: "Items Removed", order_deleted: "Deleted", menu_item_added: "Menu Item Added", party_created: "Party Created", party_updated: "Party Updated", party_due_recorded: "Party Due Recorded", party_payment_received: "Party Payment Received", party_payment_reversed: "Party Payment Reversed" }[a] || a);
+  const iconOf = (a) => a === "void_order" ? "🗑" : a === "restore_order" ? "↩" : a === "undo_paid" ? "↺" : a === "due_settled" || a === "settle_discount" || a === "party_due_recorded" || a === "party_payment_received" || a === "party_payment_reversed" || a === "party_opening_balance_synced" ? "💰" : a === "table_moved" ? "🔀" : "📝";
+  const labelOf = (a) => ({ void_order: "Void", restore_order: "Restore", undo_paid: "Undo Paid", due_settled: "Due Settled", settle_discount: "Settle Discount", table_moved: "Table Moved", due_created: "Due Created", cancel_order: "Cancel", expense_added: "Kharcha Added", expense_deleted: "Kharcha Deleted", day_closed: "Day Closed", rate_changed: "Rate Changed", vendor_added: "Vendor Added", vendor_paid: "Vendor Paid", paid: "Paid", due_edited: "Due Edited", tables_merged: "Tables Merged", items_removed: "Items Removed", order_deleted: "Deleted", menu_item_added: "Menu Item Added", party_created: "Party Created", party_updated: "Party Updated", party_due_recorded: "Party Due Recorded", party_payment_received: "Party Payment Received", party_payment_reversed: "Party Payment Reversed", party_opening_balance_synced: "Party Opening Balance Synced" }[a] || a);
   return (
     <div>
       <h2 style={{ margin: "0 0 16px", fontSize: isMobile ? 18 : 22, fontWeight: 800, color: C.ink }}>Audit Log</h2>
