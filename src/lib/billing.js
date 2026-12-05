@@ -70,12 +70,49 @@ export function outstandingDue(order) {
 
 export function collectedAmount(order) {
   if (!order || order.status === "cancelled") return 0;
+  const isPartyDue = Boolean(order.partyId)
+    && (order.settledFromDue || order.dueAmount != null
+      || order.paymentStatus === "due" || order.paymentStatus === "partial");
+  if (isPartyDue) {
+    if (Array.isArray(order.partyPaymentEvents)) {
+      return Math.max(0, order.partyPaymentEvents.reduce((sum, event) => sum + (Number(event.amount) || 0), 0));
+    }
+    return Math.max(0, Number(order.amountPaid ?? order.advanceReceived) || 0);
+  }
   const hasPartialPayment = order.paymentStatus === "due" || order.paymentStatus === "partial";
   const amount = Number(order.paid ? order.finalTotal : hasPartialPayment ? order.amountPaid : 0);
   return Number.isFinite(amount) ? Math.max(0, amount) : 0;
 }
 
+export function partyCreditSalesMovement(entry) {
+  const amount = Number(entry?.amount) || 0;
+  if (entry?.type === "due") return amount;
+  if (entry?.type === "reversal" && !entry.mode) return -amount;
+  if (entry?.type === "payment" && entry.note === "Payment received with bill") return -amount;
+  if (entry?.type === "reversal" && entry.note?.startsWith("Bill payment reversal ")) return amount;
+  return 0;
+}
+
+export function partyLedgerTenderMovement(entry) {
+  const amount = Number(entry?.amount) || 0;
+  if (entry?.type === "payment" && entry.note !== "Payment received with bill") return amount;
+  if (entry?.type === "reversal" && entry.note?.startsWith("Bill payment reversal ")) return 0;
+  if (entry?.type === "reversal" && entry.mode) return -amount;
+  return 0;
+}
+
 export function paymentBreakdown(order) {
+  const isPartyDue = Boolean(order?.partyId)
+    && (order.settledFromDue || order.dueAmount != null
+      || order.paymentStatus === "due" || order.paymentStatus === "partial");
+  if (isPartyDue && Array.isArray(order.partyPaymentEvents)) {
+    return order.partyPaymentEvents.reduce((totals, event) => {
+      const mode = String(event.mode || "").toLowerCase();
+      const key = mode === "upi" ? "upi" : mode === "card" ? "card" : mode === "cash" ? "cash" : "split";
+      totals[key] += Number(event.amount) || 0;
+      return totals;
+    }, { cash: 0, upi: 0, card: 0, split: 0 });
+  }
   const hasPartialPayment = order.paymentStatus === "due" || order.paymentStatus === "partial";
   const parsedTotal = Number(hasPartialPayment && order.amountPaid != null ? order.amountPaid : order.finalTotal);
   const total = Number.isFinite(parsedTotal) ? Math.max(0, parsedTotal) : 0;
