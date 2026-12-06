@@ -2231,8 +2231,8 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
         ))}
       </nav>
 
-      <div className="ep-floor__metrics">
-        <KpiCard label="Revenue today" value={<AnimatedNumber value={todayRevenue} />} icon="₹" />
+      <div className={isOwner ? "ep-floor__metrics" : "ep-floor__metrics ep-floor__metrics--staff"}>
+        {isOwner && <KpiCard label="Revenue today" value={<AnimatedNumber value={todayRevenue} />} icon="₹" />}
         <KpiCard label="Unpaid dine-in orders" value={<AnimatedNumber value={dineInMetrics.activeCount} format={false} />} icon="⌁" />
         <KpiCard label="Occupied tables" value={`${statusCounts.occupied}/${tableData.length}`} icon="▦" />
       </div>

@@ -837,6 +837,14 @@ select:focus-visible {
   font-size: 21px;
 }
 
+.ep-floor__metrics--staff {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ep-floor__metrics--staff .ep-ds-kpi-card:last-child {
+  grid-column: auto;
+}
+
 .ep-floor__layout {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(290px, 0.85fr);
@@ -1439,6 +1447,10 @@ select:focus-visible {
 
   .ep-floor__metrics .ep-ds-kpi-card:last-child {
     grid-column: 1 / -1;
+  }
+
+  .ep-floor__metrics--staff .ep-ds-kpi-card:last-child {
+    grid-column: auto;
   }
 
   .ep-floor__table-grid {
