@@ -2237,20 +2237,25 @@ function POSController({ initialOrder, orders, menu, categories, viewMode, place
     const afterPct = sub - discPctAmt;
     const gst = Math.round((afterPct * gr) / 100);
     const delivery = Number(billOrder.deliveryFee) || 0;
-    const total = Math.max(0, afterPct - disc) + gst + delivery;
-    return { sub, gstRate: gr, gst, discPctAmt, discAmt: disc, total, delivery };
+    const rawTotal = Math.max(0, afterPct - disc) + gst + delivery;
+    const total = Math.round(rawTotal);
+    const roundOff = +(total - rawTotal).toFixed(2);
+    return { sub, gstRate: gr, gst, discPctAmt, discAmt: disc, total, roundOff, delivery };
   }, [billOrder, items, gstRate, gstCustom, disc, discPct]);
 
   const saveBill = async (override = {}) => {
     try {
       const { sub, gstRate: gr, gst, discPctAmt, discAmt, total } = calc;
+      const isPaid = (override.payStatus ?? payStatus) === "paid";
       const updated = {
         items: items.map(({ _rowId, _new, _origQty, ...rest }) => (!billOrder.isDraft && _new ? { ...rest, kotNumber: getNextKotNo(billOrder) } : rest)),
         subtotal: sub, gstRate: gr, gstAmount: gst,
         billDiscount: discAmt, billDiscountPct: discPct, billDiscountAmt: discPctAmt,
-        finalTotal: total, payment: payMode,
-        paid: (override.payStatus ?? payStatus) === "paid",
-        paymentStatus: override.payStatus ?? payStatus,
+        finalTotal: total, roundOff: calc.roundOff, payment: payMode,
+        amountPaid: isPaid ? total : 0,
+        amountDue: isPaid ? 0 : total,
+        paid: isPaid,
+        paymentStatus: isPaid ? "paid" : "pending",
         customer: { ...(billOrder.customer || {}), name: custName || "Walk-in", phone: custPhone || "WALK-IN" },
         customerGstin: gstin || "", notes,
         billEditedAt: Date.now(),
@@ -5092,6 +5097,7 @@ function BillPOSScreenInner(p) {
             <div style={{ display: "flex", justifyContent: "space-between", color: COLORS.copper }}><span>CGST @{calc.gstRate / 2}%</span><b>+₹{calc.cgst}</b></div>
             <div style={{ display: "flex", justifyContent: "space-between", color: COLORS.copper }}><span>SGST @{calc.gstRate / 2}%</span><b>+₹{calc.sgst}</b></div>
           </>)}
+        {calc.roundOff !== 0 && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Round Off</span><b>{calc.roundOff > 0 ? "+" : "-"}{Math.abs(calc.roundOff).toFixed(2)}</b></div>}
         {calc.delivery > 0 && <div style={{ display: "flex", justifyContent: "space-between", color: COLORS.copper }}><span>Delivery</span><b>+₹{calc.delivery}</b></div>}
         {!p.waiterMode && calc.advance > 0 && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Advance Received</span><b>-₹{calc.advance}</b></div>}
         {!p.waiterMode && <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}><span>Balance To Pay</span><b>₹{calc.balance}</b></div>}
@@ -5374,7 +5380,7 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
     if (!billOrder) return {
       sub: 0, subTotal: 0, discount: 0, taxable: 0, cgst: 0, sgst: 0,
       gst: 0, discAmt: 0, discPctAmt: 0, total: 0, gstRate: 0,
-      advance: 0, balance: 0, delivery: 0,
+      roundOff: 0, advance: 0, balance: 0, delivery: 0,
     };
     const base = calcBillTotals({ items: billEditItems });
     const gstRate = billGstRate === "custom" ? Number(billGstCustom) || 0 : Number(billGstRate) || 0;
@@ -5416,8 +5422,9 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
         advanceReceived: advanceInput,
         deliveryFee: billCalc.delivery,
       });
-      const { subTotal: sub, cgst, sgst, gstRate, discPctAmt, discAmt } = billCalc;
+      const { subTotal: sub, cgst, sgst, gstRate, discPctAmt, discAmt, roundOff } = billCalc;
       const isPaid = totals.total > 0 && totals.balance === 0;
+      const paymentStatus = isPaid ? "paid" : totals.advance > 0 ? "partial" : billPayMode === "due" ? "due" : "pending";
       const updated = {
         items: billEditItems.map(({ _rowId, _new, _origQty, ...rest }) => (!billOrder.isDraft && _new ? { ...rest, kotNumber: getNextKotNo(billOrder) } : rest)),
         subtotal: sub,
@@ -5427,10 +5434,13 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
         billDiscountPct: billDiscountPct,
         billDiscountAmt: discPctAmt,
         finalTotal: totals.total,
+        roundOff,
         advanceReceived: totals.advance,
+        amountPaid: totals.advance,
+        amountDue: totals.balance,
         payment: billPayMode,
         paid: isPaid,
-        paymentStatus: isPaid ? "paid" : "pending",
+        paymentStatus,
         customer: {
           ...(billOrder.customer || {}),
           name: billCustomerName || "Walk-in",

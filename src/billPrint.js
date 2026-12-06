@@ -54,7 +54,9 @@ export function calcBillTotals({
   const safePostTaxDiscount = round2(Math.min(taxableTotal, amount(postTaxDiscount)));
   const beforeSettle = round2(Math.max(0, taxableTotal - safePostTaxDiscount + delivery));
   const safeSettleDiscount = round2(Math.min(beforeSettle, amount(settleDiscount)));
-  const total = round2(Math.max(0, beforeSettle - safeSettleDiscount));
+  const rawTotal = round2(Math.max(0, beforeSettle - safeSettleDiscount));
+  const total = Math.round(rawTotal);
+  const roundOff = +(total - rawTotal).toFixed(2);
   const advance = round2(Math.min(total, amount(advanceReceived)));
   const balance = round2(Math.max(0, total - advance));
 
@@ -65,6 +67,7 @@ export function calcBillTotals({
     cgst,
     sgst,
     total,
+    roundOff,
     advance,
     balance,
     postTaxDiscount: safePostTaxDiscount,
@@ -171,6 +174,7 @@ export function buildBillHTML(order = {}, opts = {}) {
   <tr><td>Sub-Total</td><td class="num">₹${formatAmount(totals.subTotal)}</td></tr>
   ${totals.discount > 0 ? `<tr><td>Discount</td><td class="num">-₹${formatAmount(totals.discount)}</td></tr>` : ""}
   ${Number(gstPct) > 0 ? `<tr><td>CGST @ ${formatAmount(Number(gstPct) / 2)}%</td><td class="num">₹${formatAmount(totals.cgst)}</td></tr><tr><td>SGST @ ${formatAmount(Number(gstPct) / 2)}%</td><td class="num">₹${formatAmount(totals.sgst)}</td></tr>` : ""}
+  ${totals.roundOff !== 0 ? `<tr><td>Round Off</td><td class="num">${totals.roundOff > 0 ? "+" : "-"}${formatAmount(Math.abs(totals.roundOff))}</td></tr>` : ""}
   ${totals.postTaxDiscount > 0 ? `<tr><td>Cash Discount</td><td class="num">-₹${formatAmount(totals.postTaxDiscount)}</td></tr>` : ""}
   ${totals.deliveryFee > 0 ? `<tr><td>Delivery</td><td class="num">₹${formatAmount(totals.deliveryFee)}</td></tr>` : ""}
   ${totals.settleDiscount > 0 ? `<tr><td>Round-off / Discount</td><td class="num">-₹${formatAmount(totals.settleDiscount)}</td></tr>` : ""}
