@@ -2525,7 +2525,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const pendingOrderIdRef = useRef(null);
   const lastPlacedOrderRef = useRef(null);
   const aiTimerRef = useRef(null);
-  const waiterLock = usePinLockout();  const [cart, setCart] = useState({});
+  const [cart, setCart] = useState({});
   const [showAiModal, setShowAiModal] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
@@ -3070,43 +3070,6 @@ const handleWaiterPinSubmit = async () => {
     showToast("🔓 Waiter Mode Unlocked!", "success");
   } catch (e) { console.error(e); showToast("❌ Login fail: " + (e.code || e.message), "error"); setWaiterPinInput(""); }
 };
-const handleWaiterPinSubmitUnused = () => {
-  if (waiterLock.isLocked()) {
-    showToast(`⏳ Bahut galat attempts. ${waiterLock.secondsLeft()}s ruko`, "error");
-    setWaiterPinInput("");
-    return;
-  }
-  const wPin = (settings?.waiterPin ?? "1234").toString().trim();
-  const sPin = (settings?.staffPin ?? "5432").toString().trim();
-  const aPin = (settings?.adminPin ?? "9876").toString().trim();
-  if (waiterPinInput === wPin || waiterPinInput === sPin || waiterPinInput === aPin) {
-    waiterLock.reset();
-    setWaiterUnlocked(true);
-    setShowWaiterPinModal(false);
-    setWaiterPinInput("");
-    setShowWaiterMode(true);
-    showToast("🔓 Waiter Mode Unlocked!", "success");
-  } else {
-    waiterLock.registerFail();
-    showToast("❌ Incorrect Waiter PIN", "error");
-    setWaiterPinInput("");
-  }
-};
-const handleWaiterPinSubmitOld = () => {
-  const wPin = (settings?.waiterPin ?? "1234").toString().trim();
-  const sPin = (settings?.staffPin ?? "5432").toString().trim();
-  const aPin = (settings?.adminPin ?? "9876").toString().trim();
-    if (waiterPinInput === wPin || waiterPinInput === sPin || waiterPinInput === aPin) {
-      setWaiterUnlocked(true);
-      setShowWaiterPinModal(false);
-      setWaiterPinInput("");
-      setShowWaiterMode(true);
-      showToast("🔓 Waiter Mode Unlocked!", "success");
-    } else {
-      showToast("❌ Incorrect Waiter PIN", "error");
-      setWaiterPinInput("");
-    }
-  };
 
   const otpConfRef = useRef(null);
   const otpRecRef = useRef(null);
@@ -6541,7 +6504,6 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
     setAutoImgMsg("");
   };
   const handleDeleteMenuItem = async (id) => { if (window.confirm("Delete this item?")) { const u = menu.filter(m => m.id !== id); setMenuState(u); try { await setDoc(doc(db, "settings", "menu"), { items: u }); } catch (e) { console.error(e); alert("⚠️ Menu save nahi hua. Internet check karo."); } } };
-      {tab === "login-control" && <LoginControl role={staffRole} />}
   const handleAddNewDish = async () => {
     if (!addMenuName.trim() || !addMenuPrice) { alert("Enter name and price"); return; }
     const newDish = mi(uid("m"), addMenuName.trim(), Number(addMenuPrice), addMenuCat, addMenuVeg, addMenuDesc.trim(), "", false, true, addMenuImage.trim());
@@ -6579,6 +6541,7 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
         {["overview", "menu", "tables", "presets", "gallery", "settings", "offers", "loyalty", "orders", "bookings", "promotions", "coupons", "login-control"].map((t) => (<button key={t} onClick={() => setTab(t)} style={{ background: "none", border: "none", padding: "14px 20px", fontWeight: 800, fontSize: 15, textTransform: "capitalize", color: tab === t ? COLORS.copper : COLORS.textLight, borderBottom: tab === t ? `3px solid ${COLORS.copper}` : "3px solid transparent", cursor: "pointer", whiteSpace: "nowrap" }}>{t === "login-control" ? "Login Control" : t}</button>))}
       </div>
       
+      {tab === "login-control" && <LoginControl role={staffRole} />}
 
       {tab === "tables" && (
         <TableStatusBoard
@@ -6673,129 +6636,6 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
             />
           )}
 
-          {/* 🔐 SECURITY PINs */}
-          <div style={{ display: "none", borderTop: `1px solid ${COLORS.line}`, marginTop: 28, paddingTop: 24 }}>
-            <h3 style={{ marginTop: 0, marginBottom: 8 }}>🔐 Security PINs</h3>
-            <div style={{ fontSize: 12, color: COLORS.textLight, marginBottom: 18 }}>
-              Manage PINs for Waiter, Staff, and Admin access. Changes apply instantly.
-            </div>
-
-            {/* Waiter PIN */}
-            <div style={{ background: '#fff', border: `1px solid ${COLORS.line}`, borderRadius: 12, padding: 16, marginBottom: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 22 }}>🧑‍🍳</span>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 15 }}>Waiter PIN</div>
-                    <div style={{ fontSize: 11, color: COLORS.textLight }}>Unlocks Waiter Mode on customer screen</div>
-                  </div>
-                </div>
-                <span style={{ fontFamily: "'JetBrains Mono', monospace", background: COLORS.info, color: '#fff', padding: '4px 10px', borderRadius: 8, fontWeight: 800, fontSize: 13 }}>
-                  {settings?.waiterPin || "1234"}
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input type="text" inputMode="numeric" maxLength={6} value={settings?.waiterPin || "1234"}
-                  onChange={e => setSettings({ ...settings, waiterPin: e.target.value.replace(/\D/g, '') })}
-                  placeholder="4-6 digits"
-                  style={{ ...inputStyle, flex: 1, textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontSize: 18, letterSpacing: 4, fontWeight: 800 }} />
-                <button onClick={async () => {
-                  const pin = (settings?.waiterPin || "1234").toString();
-                  if (pin.length < 4) { alert("⚠️ PIN must be at least 4 digits"); return; }
-                  try { await setDoc(doc(db, "settings", "appSettings"), settings); alert("✅ Waiter PIN updated to: " + pin); }
-                  catch (e) { alert("⚠️ Failed to save"); }
-                }} style={{ ...primaryBtn, whiteSpace: 'nowrap' }}>💾 Save</button>
-              </div>
-            </div>
-
-            {/* Staff PIN */}
-            <div style={{ background: '#fff', border: `1px solid ${COLORS.line}`, borderRadius: 12, padding: 16, marginBottom: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 22 }}>🍳</span>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 15 }}>Staff PIN</div>
-                    <div style={{ fontSize: 11, color: COLORS.textLight }}>Unlocks Kitchen Board</div>
-                  </div>
-                </div>
-                <span style={{ fontFamily: "'JetBrains Mono', monospace", background: COLORS.copper, color: '#fff', padding: '4px 10px', borderRadius: 8, fontWeight: 800, fontSize: 13 }}>
-                  {settings?.staffPin || "5432"}
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input type="text" inputMode="numeric" maxLength={6} value={settings?.staffPin || "5432"}
-                  onChange={e => setSettings({ ...settings, staffPin: e.target.value.replace(/\D/g, '') })}
-                  placeholder="4-6 digits"
-                  style={{ ...inputStyle, flex: 1, textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontSize: 18, letterSpacing: 4, fontWeight: 800 }} />
-                <button onClick={async () => {
-                  const pin = (settings?.staffPin || "5432").toString();
-                  if (pin.length < 4) { alert("⚠️ PIN must be at least 4 digits"); return; }
-                  try { await setDoc(doc(db, "settings", "appSettings"), settings); alert("✅ Staff PIN updated to: " + pin); }
-                  catch (e) { alert("⚠️ Failed to save"); }
-                }} style={{ ...primaryBtn, whiteSpace: 'nowrap' }}>💾 Save</button>
-              </div>
-            </div>
-
-            {/* Admin PIN */}
-            <div style={{ background: '#fff', border: `1px solid ${COLORS.line}`, borderRadius: 12, padding: 16, marginBottom: 20 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 22 }}>⚙️</span>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 15 }}>Admin PIN</div>
-                    <div style={{ fontSize: 11, color: COLORS.textLight }}>Unlocks Admin Dashboard (highest access)</div>
-                  </div>
-                </div>
-                <span style={{ fontFamily: "'JetBrains Mono', monospace", background: COLORS.ink, color: '#fff', padding: '4px 10px', borderRadius: 8, fontWeight: 800, fontSize: 13 }}>
-                  {settings?.adminPin || "9876"}
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input type="text" inputMode="numeric" maxLength={6} value={settings?.adminPin || "9876"}
-                  onChange={e => setSettings({ ...settings, adminPin: e.target.value.replace(/\D/g, '') })}
-                  placeholder="4-6 digits"
-                  style={{ ...inputStyle, flex: 1, textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontSize: 18, letterSpacing: 4, fontWeight: 800 }} />
-                <button onClick={async () => {
-                  const pin = (settings?.adminPin || "9876").toString();
-                  if (pin.length < 4) { alert("⚠️ PIN must be at least 4 digits"); return; }
-                  try { await setDoc(doc(db, "settings", "appSettings"), settings); alert("✅ Admin PIN updated to: " + pin); }
-                  catch (e) { alert("⚠️ Failed to save"); }
-                }} style={{ ...primaryBtn, whiteSpace: 'nowrap' }}>💾 Save</button>
-              </div>
-            </div>
-
-            {/* Reset All PINs */}
-            <div style={{ background: 'rgba(239, 68, 68, 0.06)', border: `1.5px dashed ${COLORS.error}`, borderRadius: 12, padding: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
-                <span style={{ fontSize: 26 }}>⚠️</span>
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: 15, color: COLORS.error }}>Reset All PINs</div>
-                  <div style={{ fontSize: 12, color: COLORS.textLight, marginTop: 2, lineHeight: 1.5 }}>
-                    Restores all PINs to factory defaults.
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={async () => {
-                  if (!window.confirm("⚠️ Reset ALL PINs to defaults?\n\nWaiter: 1234\nStaff: 5432\nAdmin: 9876")) return;
-                  const resetSettings = { ...settings, waiterPin: "1234", staffPin: "5432", adminPin: "9876" };
-                  setSettings(resetSettings);
-                  try {
-                    await setDoc(doc(db, "settings", "appSettings"), resetSettings);
-                    alert("✅ All PINs reset!");
-                  } catch (e) {
-                    alert("⚠️ Failed to reset.");
-                  }
-                }}
-                style={{
-                  width: '100%', padding: 14, border: 'none', borderRadius: 12,
-                  background: COLORS.error, color: '#fff', fontWeight: 800,
-                  fontSize: 14, cursor: 'pointer'
-                }}>
-                🔄 Reset All PINs
-              </button>
-            </div>
-          </div>
         </div>
       )}
                   {tab === "presets" && <PresetsAdmin />}
@@ -7580,15 +7420,6 @@ const DUSSEHRA_MENU = [
   // Chaat, Momos & Starters
   mi("dz101", "Special Banarasi Samosa Chaat", 80, "Chaat, Momos & Starters", true, "Tangy & spicy Banarasi samosa chaat.", "Half", true),
   mi("dz102", "Special Banarasi Samosa Chaat", 110, "Chaat, Momos & Starters", true, "Tangy & spicy Banarasi samosa chaat.", "Full", true),
-function normalizeIndianAdminPhone(value) {
-  const digits = String(value || "").replace(/\D/g, "");
-  const national = digits.startsWith("91") && digits.length === 12
-    ? digits.slice(2)
-    : digits.startsWith("0") && digits.length === 11
-      ? digits.slice(1)
-      : digits;
-  return /^[6-9]\d{9}$/.test(national) ? `+91${national}` : "";
-}
   mi("dz103", "Himalayan Authentic Steamed Momos", 80, "Chaat, Momos & Starters", true, "With spicy mountain chutney.", "6 pcs"),
   mi("dz104", "Himalayan Authentic Steamed Momos", 110, "Chaat, Momos & Starters", true, "With spicy mountain chutney.", "10 pcs"),
   mi("dz105", "Everest Golden Fried Momos", 90, "Chaat, Momos & Starters", true, "Hot and crispy fried momos.", "6 pcs"),
@@ -7623,8 +7454,6 @@ function normalizeIndianAdminPhone(value) {
   mi("dz404", "Paneer Butter Masala", 320, "Paneer Special", true, "", "Full", true),
   mi("dz405", "Paneer Punjabi", 340, "Paneer Special", true, "", "Full"),
   mi("dz406", "Special Paneer (No Onion-Garlic)", 350, "Paneer Special", true, "No onion, no garlic.", "Full", true),
-        const token = await getIdTokenResult(u);
-        const hasAdminOtp = token.claims.adminPhone === true;
 
   // Mushroom Special
   mi("dz501", "Mushroom Kadai", 300, "Mushroom Special", true, "", "Full"),
@@ -7683,10 +7512,6 @@ const ProgressRing = memo(({ progress, size = 60, strokeWidth = 3 }) => {
   const circumference = 2 * Math.PI * ((size - strokeWidth) / 2);
   const offset = circumference - (progress / 100) * circumference;
   return (
-  const [adminPhoneInput, setAdminPhoneInput] = useState("");
-  const [adminSmsCode, setAdminSmsCode] = useState("");
-  const [adminConfirmation, setAdminConfirmation] = useState(null);
-  const adminRecaptchaRef = useRef(null);
     <svg width={size} height={size}>
       <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
         <circle cx={size / 2} cy={size / 2} r={(size - strokeWidth) / 2}
@@ -7747,6 +7572,15 @@ function authMsg(e) {
   };
   return "Order fail: " + (m[c] || c || (e && e.message) || "unknown");
 }
+function normalizeIndianAdminPhone(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  const national = digits.startsWith("91") && digits.length === 12
+    ? digits.slice(2)
+    : digits.startsWith("0") && digits.length === 11
+      ? digits.slice(1)
+      : digits;
+  return /^[6-9]\d{9}$/.test(national) ? `+91${national}` : "";
+}
 let _anonInFlight = null;
 async function ensureUser() {
   try { await Promise.race([authReady, new Promise((r) => setTimeout(r, 8000))]); } catch (e) {}
@@ -7758,79 +7592,9 @@ async function ensureUser() {
       for (let i = 0; i < 3; i++) {
         try { return (await signInAnonymously(auth)).user; }
         catch (e) { lastErr = e; await new Promise((r) => setTimeout(r, 600 * (i + 1))); }
-    setAdminPhoneInput(""); setAdminSmsCode(""); setAdminConfirmation(null);
-  };
-
-  const closeLoginModal = () => {
-    setShowPinModal(false);
-    setPinInput("");
-    setAdminConfirmation(null);
-    setAdminSmsCode("");
-    if (adminRecaptchaRef.current) adminRecaptchaRef.current.clear();
-    adminRecaptchaRef.current = null;
-  };
-
-  const handleSendAdminOtp = async () => {
-    const phone = normalizeIndianAdminPhone(adminPhoneInput);
-    if (!phone) { alert("Valid 10-digit Indian phone number daalein."); return; }
-    try {
-      await setPersistence(auth, browserLocalPersistence);
-      if (!adminRecaptchaRef.current) {
-        adminRecaptchaRef.current = new RecaptchaVerifier(auth, "admin-phone-recaptcha", { size: "invisible" });
-      }
-      const confirmation = await signInWithPhoneNumber(auth, phone, adminRecaptchaRef.current);
-      setAdminPhoneInput(phone);
-      setAdminSmsCode("");
-      setAdminConfirmation(confirmation);
-    } catch (error) {
-      console.error("Admin OTP send failed:", error);
-      if (adminRecaptchaRef.current && error.code !== "auth/too-many-requests") {
-        adminRecaptchaRef.current.clear();
-        adminRecaptchaRef.current = null;
-      }
-      alert(error.code === "auth/too-many-requests"
-        ? "Bahut attempts. Thodi der baad try karein."
-        : `OTP nahi bheja ja saka: ${error.message}`);
-    }
-  };
-
-  const handleVerifyAdminOtp = async () => {
-    if (!adminConfirmation || !/^\d{6}$/.test(adminSmsCode)) {
-      alert("6-digit OTP daalein.");
-      return;
-    }
-    try {
-      const credential = await adminConfirmation.confirm(adminSmsCode);
-      const response = await httpsCallable(functions, "completeAdminPhoneLogin")({});
-      await credential.user.getIdToken(true);
-      const verifiedRole = normalizeRole(response.data.role);
-      if (!isAdminRole(verifiedRole)) throw new Error("Not authorized");
-      setStaffRole(verifiedRole);
-      setRole("admin");
-      try { sessionStorage.setItem("eatpark_role", "admin"); } catch (e) {}
-      setShowPinModal(false);
-      setAdminConfirmation(null);
-      setAdminSmsCode("");
-      setAdminPhoneInput("");
-      if (adminRecaptchaRef.current) adminRecaptchaRef.current.clear();
-      adminRecaptchaRef.current = null;
-    } catch (error) {
-      console.error("Admin OTP verification failed:", error);
-      await signOut(auth).catch((signOutError) => console.error("Admin OTP sign-out failed:", signOutError));
-      setAdminConfirmation(null);
-      setAdminSmsCode("");
-      if (adminRecaptchaRef.current) adminRecaptchaRef.current.clear();
-      adminRecaptchaRef.current = null;
-      alert(error.code === "functions/permission-denied" || error.message === "Not authorized"
-        ? "Not authorized"
-        : error.code === "auth/invalid-verification-code"
-          ? "OTP galat hai."
-          : `Login verify nahi hua: ${error.message}`);
-    }
       }
       throw lastErr;
     })().finally(() => { _anonInFlight = null; });
-    if (targetRole !== "staff") return;
   }
   return _anonInFlight;
 }
@@ -7851,6 +7615,8 @@ function RestaurantApp() {
       try {
         const s = await getDoc(doc(db, "staff", u.uid));
         const _r = s.exists() ? (s.data().role || "staff") : null;
+        const token = await getIdTokenResult(u);
+        const hasAdminOtp = token.claims.adminPhone === true;
         setStaffRole(_r);
         try {
           const saved = sessionStorage.getItem("eatpark_role");
@@ -7909,6 +7675,10 @@ function RestaurantApp() {
   const [showPinModal, setShowPinModal] = useState(false);
   const [targetRole, setTargetRole] = useState("staff");
   const [pinInput, setPinInput] = useState("");
+  const [adminPhoneInput, setAdminPhoneInput] = useState("");
+  const [adminSmsCode, setAdminSmsCode] = useState("");
+  const [adminConfirmation, setAdminConfirmation] = useState(null);
+  const adminRecaptchaRef = useRef(null);
   const [categories, setCategories] = useState(CATEGORIES);
   const [dussehraMenu, setDussehraMenu] = useState(DUSSEHRA_MENU);
   const isDussehraMode = DUSSEHRA_ENABLED && settings?.menuMode === "dussehra";
@@ -7980,9 +7750,79 @@ function RestaurantApp() {
     if (target === "staff" && STAFF_ROLES.includes(normalizedStaffRole) && !["admin", "owner"].includes(normalizedStaffRole)) { setRole(target); try { sessionStorage.setItem("eatpark_role", target); } catch (e) {} return; }
 
     setTargetRole(target); setShowPinModal(true); setPinInput("");
+    setAdminPhoneInput(""); setAdminSmsCode(""); setAdminConfirmation(null);
+  };
+
+  const closeLoginModal = () => {
+    setShowPinModal(false);
+    setPinInput("");
+    setAdminConfirmation(null);
+    setAdminSmsCode("");
+    if (adminRecaptchaRef.current) adminRecaptchaRef.current.clear();
+    adminRecaptchaRef.current = null;
+  };
+
+  const handleSendAdminOtp = async () => {
+    const phone = normalizeIndianAdminPhone(adminPhoneInput);
+    if (!phone) { alert("Valid 10-digit Indian phone number daalein."); return; }
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+      if (!adminRecaptchaRef.current) {
+        adminRecaptchaRef.current = new RecaptchaVerifier(auth, "admin-phone-recaptcha", { size: "invisible" });
+      }
+      const confirmation = await signInWithPhoneNumber(auth, phone, adminRecaptchaRef.current);
+      setAdminPhoneInput(phone);
+      setAdminSmsCode("");
+      setAdminConfirmation(confirmation);
+    } catch (error) {
+      console.error("Admin OTP send failed:", error);
+      if (adminRecaptchaRef.current && error.code !== "auth/too-many-requests") {
+        adminRecaptchaRef.current.clear();
+        adminRecaptchaRef.current = null;
+      }
+      alert(error.code === "auth/too-many-requests"
+        ? "Bahut attempts. Thodi der baad try karein."
+        : `OTP nahi bheja ja saka: ${error.message}`);
+    }
+  };
+
+  const handleVerifyAdminOtp = async () => {
+    if (!adminConfirmation || !/^\d{6}$/.test(adminSmsCode)) {
+      alert("6-digit OTP daalein.");
+      return;
+    }
+    try {
+      const credential = await adminConfirmation.confirm(adminSmsCode);
+      const response = await httpsCallable(functions, "completeAdminPhoneLogin")({});
+      await credential.user.getIdToken(true);
+      const verifiedRole = normalizeRole(response.data.role);
+      if (!isAdminRole(verifiedRole)) throw new Error("Not authorized");
+      setStaffRole(verifiedRole);
+      setRole("admin");
+      try { sessionStorage.setItem("eatpark_role", "admin"); } catch (e) {}
+      setShowPinModal(false);
+      setAdminConfirmation(null);
+      setAdminSmsCode("");
+      setAdminPhoneInput("");
+      if (adminRecaptchaRef.current) adminRecaptchaRef.current.clear();
+      adminRecaptchaRef.current = null;
+    } catch (error) {
+      console.error("Admin OTP verification failed:", error);
+      await signOut(auth).catch((signOutError) => console.error("Admin OTP sign-out failed:", signOutError));
+      setAdminConfirmation(null);
+      setAdminSmsCode("");
+      if (adminRecaptchaRef.current) adminRecaptchaRef.current.clear();
+      adminRecaptchaRef.current = null;
+      alert(error.code === "functions/permission-denied" || error.message === "Not authorized"
+        ? "Not authorized"
+        : error.code === "auth/invalid-verification-code"
+          ? "OTP galat hai."
+          : `Login verify nahi hua: ${error.message}`);
+    }
   };
 
   const handlePinSubmit = async () => {
+    if (targetRole !== "staff") return;
     if (!emailInput.trim() || !pinInput) { alert("❌ Email aur password daalo"); return; }
 
     if (pinLock.isLocked()) {
