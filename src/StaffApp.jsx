@@ -1393,7 +1393,7 @@ function StaffAppInner() {
         : roleKey === "delivery"
           ? new Set(["parcel", "orders"])
           : roleKey === "staff"
-            ? new Set(["tables", "parcel", "orders", "history"])
+            ? new Set(["tables", "parcel", "orders", "history", "expenses"])
             : null;
 
   useEffect(() => {
