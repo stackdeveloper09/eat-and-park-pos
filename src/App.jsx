@@ -36,11 +36,12 @@ if (typeof window !== "undefined") {
 /* eslint-disable react-hooks/exhaustive-deps, no-unused-vars */
 
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
-import { db, auth, authReady } from "./firebase";
+import { db, auth, authReady, functions } from "./firebase";
 import { isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { roundBillAmount } from "./lib/billing.js";
 import { calcBillTotals, printBill as printInvoice } from "./billPrint";
-import { signInWithEmailAndPassword, signOut, onAuthStateChanged, signInAnonymously, RecaptchaVerifier, linkWithPhoneNumber, PhoneAuthProvider, signInWithCredential, setPersistence, browserLocalPersistence } from "firebase/auth";
+import { signInWithEmailAndPassword, signOut, onAuthStateChanged, signInAnonymously, RecaptchaVerifier, signInWithPhoneNumber, getIdTokenResult, linkWithPhoneNumber, PhoneAuthProvider, signInWithCredential, setPersistence, browserLocalPersistence } from "firebase/auth";
+import { httpsCallable } from "firebase/functions";
 import {
   collection, doc, setDoc, onSnapshot, updateDoc, deleteDoc,
   getDocs, getDoc, addDoc, query, orderBy, serverTimestamp, where, limit, arrayUnion, arrayRemove,
@@ -7571,6 +7572,15 @@ const DUSSEHRA_MENU = [
   // Chaat, Momos & Starters
   mi("dz101", "Special Banarasi Samosa Chaat", 80, "Chaat, Momos & Starters", true, "Tangy & spicy Banarasi samosa chaat.", "Half", true),
   mi("dz102", "Special Banarasi Samosa Chaat", 110, "Chaat, Momos & Starters", true, "Tangy & spicy Banarasi samosa chaat.", "Full", true),
+function normalizeIndianAdminPhone(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  const national = digits.startsWith("91") && digits.length === 12
+    ? digits.slice(2)
+    : digits.startsWith("0") && digits.length === 11
+      ? digits.slice(1)
+      : digits;
+  return /^[6-9]\d{9}$/.test(national) ? `+91${national}` : "";
+}
   mi("dz103", "Himalayan Authentic Steamed Momos", 80, "Chaat, Momos & Starters", true, "With spicy mountain chutney.", "6 pcs"),
   mi("dz104", "Himalayan Authentic Steamed Momos", 110, "Chaat, Momos & Starters", true, "With spicy mountain chutney.", "10 pcs"),
   mi("dz105", "Everest Golden Fried Momos", 90, "Chaat, Momos & Starters", true, "Hot and crispy fried momos.", "6 pcs"),
@@ -7605,6 +7615,8 @@ const DUSSEHRA_MENU = [
   mi("dz404", "Paneer Butter Masala", 320, "Paneer Special", true, "", "Full", true),
   mi("dz405", "Paneer Punjabi", 340, "Paneer Special", true, "", "Full"),
   mi("dz406", "Special Paneer (No Onion-Garlic)", 350, "Paneer Special", true, "No onion, no garlic.", "Full", true),
+        const token = await getIdTokenResult(u);
+        const hasAdminOtp = token.claims.adminPhone === true;
 
   // Mushroom Special
   mi("dz501", "Mushroom Kadai", 300, "Mushroom Special", true, "", "Full"),
@@ -7663,6 +7675,10 @@ const ProgressRing = memo(({ progress, size = 60, strokeWidth = 3 }) => {
   const circumference = 2 * Math.PI * ((size - strokeWidth) / 2);
   const offset = circumference - (progress / 100) * circumference;
   return (
+  const [adminPhoneInput, setAdminPhoneInput] = useState("");
+  const [adminSmsCode, setAdminSmsCode] = useState("");
+  const [adminConfirmation, setAdminConfirmation] = useState(null);
+  const adminRecaptchaRef = useRef(null);
     <svg width={size} height={size}>
       <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
         <circle cx={size / 2} cy={size / 2} r={(size - strokeWidth) / 2}
@@ -7734,9 +7750,79 @@ async function ensureUser() {
       for (let i = 0; i < 3; i++) {
         try { return (await signInAnonymously(auth)).user; }
         catch (e) { lastErr = e; await new Promise((r) => setTimeout(r, 600 * (i + 1))); }
+    setAdminPhoneInput(""); setAdminSmsCode(""); setAdminConfirmation(null);
+  };
+
+  const closeLoginModal = () => {
+    setShowPinModal(false);
+    setPinInput("");
+    setAdminConfirmation(null);
+    setAdminSmsCode("");
+    if (adminRecaptchaRef.current) adminRecaptchaRef.current.clear();
+    adminRecaptchaRef.current = null;
+  };
+
+  const handleSendAdminOtp = async () => {
+    const phone = normalizeIndianAdminPhone(adminPhoneInput);
+    if (!phone) { alert("Valid 10-digit Indian phone number daalein."); return; }
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+      if (!adminRecaptchaRef.current) {
+        adminRecaptchaRef.current = new RecaptchaVerifier(auth, "admin-phone-recaptcha", { size: "invisible" });
+      }
+      const confirmation = await signInWithPhoneNumber(auth, phone, adminRecaptchaRef.current);
+      setAdminPhoneInput(phone);
+      setAdminSmsCode("");
+      setAdminConfirmation(confirmation);
+    } catch (error) {
+      console.error("Admin OTP send failed:", error);
+      if (adminRecaptchaRef.current && error.code !== "auth/too-many-requests") {
+        adminRecaptchaRef.current.clear();
+        adminRecaptchaRef.current = null;
+      }
+      alert(error.code === "auth/too-many-requests"
+        ? "Bahut attempts. Thodi der baad try karein."
+        : `OTP nahi bheja ja saka: ${error.message}`);
+    }
+  };
+
+  const handleVerifyAdminOtp = async () => {
+    if (!adminConfirmation || !/^\d{6}$/.test(adminSmsCode)) {
+      alert("6-digit OTP daalein.");
+      return;
+    }
+    try {
+      const credential = await adminConfirmation.confirm(adminSmsCode);
+      const response = await httpsCallable(functions, "completeAdminPhoneLogin")({});
+      await credential.user.getIdToken(true);
+      const verifiedRole = normalizeRole(response.data.role);
+      if (!isAdminRole(verifiedRole)) throw new Error("Not authorized");
+      setStaffRole(verifiedRole);
+      setRole("admin");
+      try { sessionStorage.setItem("eatpark_role", "admin"); } catch (e) {}
+      setShowPinModal(false);
+      setAdminConfirmation(null);
+      setAdminSmsCode("");
+      setAdminPhoneInput("");
+      if (adminRecaptchaRef.current) adminRecaptchaRef.current.clear();
+      adminRecaptchaRef.current = null;
+    } catch (error) {
+      console.error("Admin OTP verification failed:", error);
+      await signOut(auth).catch((signOutError) => console.error("Admin OTP sign-out failed:", signOutError));
+      setAdminConfirmation(null);
+      setAdminSmsCode("");
+      if (adminRecaptchaRef.current) adminRecaptchaRef.current.clear();
+      adminRecaptchaRef.current = null;
+      alert(error.code === "functions/permission-denied" || error.message === "Not authorized"
+        ? "Not authorized"
+        : error.code === "auth/invalid-verification-code"
+          ? "OTP galat hai."
+          : `Login verify nahi hua: ${error.message}`);
+    }
       }
       throw lastErr;
     })().finally(() => { _anonInFlight = null; });
+    if (targetRole !== "staff") return;
   }
   return _anonInFlight;
 }
@@ -7761,7 +7847,11 @@ function RestaurantApp() {
         try {
           const saved = sessionStorage.getItem("eatpark_role");
           const normalizedRole = normalizeRole(_r);
-          if ((STAFF_ROLES.includes(normalizedRole) && saved === "staff") || (isAdminRole(normalizedRole) && saved === "admin")) setRole(saved);
+          if ((STAFF_ROLES.includes(normalizedRole) && s.data().active !== false && saved === "staff") || (isAdminRole(normalizedRole) && s.data().active !== false && hasAdminOtp && saved === "admin")) setRole(saved);
+          else if (isAdminRole(normalizedRole) && !hasAdminOtp) {
+            sessionStorage.removeItem("eatpark_role");
+            setRole("customer");
+          }
         } catch (e) {}
 
       } catch (e) { setStaffRole(null); }
@@ -7879,7 +7969,7 @@ function RestaurantApp() {
       return;
     }
     const normalizedStaffRole = normalizeRole(staffRole);
-    if (isAdminRole(normalizedStaffRole) || (target === "staff" && STAFF_ROLES.includes(normalizedStaffRole))) { setRole(target); try { sessionStorage.setItem("eatpark_role", target); } catch (e) {} return; }
+    if (target === "staff" && STAFF_ROLES.includes(normalizedStaffRole) && !["admin", "owner"].includes(normalizedStaffRole)) { setRole(target); try { sessionStorage.setItem("eatpark_role", target); } catch (e) {} return; }
 
     setTargetRole(target); setShowPinModal(true); setPinInput("");
   };
@@ -7916,14 +8006,14 @@ function RestaurantApp() {
           "❌ Ye account staff nahi hai.\n\n" +
           "Firebase Console me 'staff' collection banao:\n" +
           "Document ID: " + cred.user.uid + "\n" +
-          "Field: role = 'admin' ya 'staff'"
+          "Field: role = 'staff' ya 'waiter'"
         );
         return;
       }
 
       const r = normalizeRole(s.data().role);
-      const ok = isAdminRole(r) || (targetRole === "staff" && STAFF_ROLES.includes(r));
-           if (!ok) {
+      const ok = targetRole === "staff" && STAFF_ROLES.includes(r) && !["admin", "owner"].includes(r) && s.data().active !== false;
+      if (!ok) {
         await signOut(auth);
         alert(`❌ Is account ka role '${r}' hai, '${targetRole}' nahi.`);
         return;
@@ -8329,17 +8419,37 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   {/* (Removed unreachable fallback — role is always one of customer/staff/admin) */}
 </div>
         {showPinModal && (
-          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setShowPinModal(false)}>
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={closeLoginModal}>
             <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", padding: "28px", borderRadius: 20, width: "90%", maxWidth: 340, textAlign: "center" }} className="slide-up">
               <div style={{ fontSize: 36, marginBottom: 16 }}>🔒</div>
               <h3 style={{ margin: "0 0 20px", fontSize: 22, fontWeight: 700 }}>Login ({targetRole.toUpperCase()})</h3>
-              <input type="email" placeholder="Email" value={emailInput} onChange={(e) => setEmailInput(e.target.value)} style={{ padding: "14px", border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 16, width: "100%", boxSizing: "border-box", marginBottom: 12 }} />
-              <input type="password" placeholder="••••" autoFocus value={pinInput} onChange={(e) => setPinInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handlePinSubmit(); }} style={{ padding: "16px", border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 32, width: "100%", boxSizing: "border-box", textAlign: "center", letterSpacing: 12, marginBottom: 24, fontWeight: 800 }} />
-              <div style={{ display: "flex", gap: 12 }}>
-                <button onClick={() => { setShowPinModal(false); setPinInput(""); }} style={{ flex: 1, padding: "14px", borderRadius: 12, border: `2px solid ${COLORS.line}`, background: "transparent", fontWeight: 700, cursor: "pointer" }}>Cancel</button>
-                <button onClick={handlePinSubmit} style={{ flex: 1, padding: "14px", borderRadius: 12, background: COLORS.ink, color: "#fff", border: "none", fontWeight: 800, cursor: "pointer" }}>Login</button>
-              </div>
-              <div style={{ fontSize: 11, color: COLORS.textLight, marginTop: 16 }}></div>
+              {targetRole === "admin" ? (
+                <>
+                  {!adminConfirmation ? (
+                    <>
+                      <input type="tel" placeholder="Admin phone number" autoFocus value={adminPhoneInput} onChange={(e) => setAdminPhoneInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") handleSendAdminOtp(); }} style={{ padding: "14px", border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 16, width: "100%", boxSizing: "border-box", marginBottom: 12 }} />
+                      <button onClick={handleSendAdminOtp} style={{ width: "100%", padding: "14px", borderRadius: 12, background: COLORS.ink, color: "#fff", border: "none", fontWeight: 800, cursor: "pointer", marginBottom: 12 }}>Send OTP</button>
+                    </>
+                  ) : (
+                    <>
+                      <p style={{ color: COLORS.textLight }}>OTP sent to {adminPhoneInput}</p>
+                      <input type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit OTP" autoFocus value={adminSmsCode} onChange={(e) => setAdminSmsCode(e.target.value.replace(/\D/g, "").slice(0, 6))} onKeyDown={(e) => { if (e.key === "Enter") handleVerifyAdminOtp(); }} style={{ padding: "16px", border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 24, width: "100%", boxSizing: "border-box", textAlign: "center", letterSpacing: 8, marginBottom: 16, fontWeight: 800 }} />
+                      <button onClick={handleVerifyAdminOtp} style={{ width: "100%", padding: "14px", borderRadius: 12, background: COLORS.ink, color: "#fff", border: "none", fontWeight: 800, cursor: "pointer", marginBottom: 12 }}>Verify OTP</button>
+                    </>
+                  )}
+                  <div id="admin-phone-recaptcha" />
+                  <button onClick={closeLoginModal} style={{ width: "100%", padding: "14px", borderRadius: 12, border: `2px solid ${COLORS.line}`, background: "transparent", fontWeight: 700, cursor: "pointer" }}>Cancel</button>
+                </>
+              ) : (
+                <>
+                  <input type="email" placeholder="Email" value={emailInput} onChange={(e) => setEmailInput(e.target.value)} style={{ padding: "14px", border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 16, width: "100%", boxSizing: "border-box", marginBottom: 12 }} />
+                  <input type="password" placeholder="Password" autoFocus value={pinInput} onChange={(e) => setPinInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handlePinSubmit(); }} style={{ padding: "16px", border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 24, width: "100%", boxSizing: "border-box", textAlign: "center", marginBottom: 24, fontWeight: 800 }} />
+                  <div style={{ display: "flex", gap: 12 }}>
+                    <button onClick={closeLoginModal} style={{ flex: 1, padding: "14px", borderRadius: 12, border: `2px solid ${COLORS.line}`, background: "transparent", fontWeight: 700, cursor: "pointer" }}>Cancel</button>
+                    <button onClick={handlePinSubmit} style={{ flex: 1, padding: "14px", borderRadius: 12, background: COLORS.ink, color: "#fff", border: "none", fontWeight: 800, cursor: "pointer" }}>Login</button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}

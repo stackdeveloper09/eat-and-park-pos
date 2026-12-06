@@ -22,12 +22,39 @@ function toHttpsError(error, code = "internal") {
   return new functions.https.HttpsError(code, message);
 }
 
-async function requireAdminOrOwner(uid) {
-  const requester = await admin.firestore().collection("staff").doc(uid).get();
+async function requirePhoneAdmin(authContext) {
+  if (!authContext) {
+    throw new functions.https.HttpsError("unauthenticated", "Login required.");
+  }
+  const uid = authContext && authContext.uid;
+  const token = authContext && authContext.token;
+  const phone = token && token.phone_number;
+  if (
+    !uid ||
+    !phone ||
+    !token.firebase ||
+    token.firebase.sign_in_provider !== "phone"
+  ) {
+    throw new functions.https.HttpsError("permission-denied", "Verified admin phone login required.");
+  }
+  const firestore = admin.firestore();
+  const [requester, number] = await Promise.all([
+    firestore.collection("staff").doc(uid).get(),
+    firestore.collection("adminPhones").doc(phone).get(),
+  ]);
   const role = requester.exists ? String(requester.data().role || "").toLowerCase() : "";
-  if (!requester.exists || requester.data().active === false || !["admin", "owner"].includes(role)) {
+  if (
+    !requester.exists ||
+    requester.data().active === false ||
+    !["admin", "owner"].includes(role) ||
+    !number.exists ||
+    number.data().active !== true ||
+    number.data().uid !== uid ||
+    String(number.data().role || "").toLowerCase() !== role
+  ) {
     throw new functions.https.HttpsError("permission-denied", "Only an active admin or owner can manage staff accounts.");
   }
+  return { uid, phone, role };
 }
 
 async function sendWelcomeEmail({ email, name, temporaryPassword, requiresPasswordChange }) {
@@ -116,32 +143,163 @@ exports.autoCloseStaffAttendance = onSchedule({
 });
 
 exports.setStaffRole = functions.https.onCall(async (data, context) => {
-  if (!context.auth) {
-    throw new functions.https.HttpsError("unauthenticated", "Login required");
-  }
-
-  const requester = await admin.firestore().collection("staff").doc(context.auth.uid).get();
-  const requesterRole = requester.exists ? String(requester.data().role || "").toLowerCase() : null;
-  if (
-    !requester.exists ||
-    requester.data().active === false ||
-    !["admin", "owner", "manager"].includes(requesterRole)
-  ) {
-    throw new functions.https.HttpsError("permission-denied", "Sirf active admin hi role assign kar sakta hai");
-  }
+  await requirePhoneAdmin(context.auth);
 
   const { uid, role } = data || {};
-  if (!uid || !["admin", "owner", "manager", "staff", "waiter", "delivery"].includes(role)) {
+  if (!uid || !["manager", "staff", "waiter", "delivery"].includes(role)) {
     throw new functions.https.HttpsError("invalid-argument", "uid ya role invalid hai");
   }
 
-  await admin.auth().setCustomUserClaims(uid, { role });
+  const targetUser = await admin.auth().getUser(uid);
+  await admin.auth().setCustomUserClaims(uid, { ...(targetUser.customClaims || {}), role });
   await admin.firestore().collection("staff").doc(uid).set(
     { role, updatedAt: Date.now() },
     { merge: true }
   );
 
   return { ok: true, uid, role };
+});
+
+exports.completeAdminPhoneLogin = functions.https.onCall(async (_data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Login required.");
+  }
+  const phone = context.auth.token.phone_number;
+  const uid = context.auth.uid;
+  if (
+    !phone ||
+    !context.auth.token.firebase ||
+    context.auth.token.firebase.sign_in_provider !== "phone"
+  ) {
+    throw new functions.https.HttpsError("permission-denied", "Verified phone login required.");
+  }
+  const firestore = admin.firestore();
+  const numberRef = firestore.collection("adminPhones").doc(phone);
+  const staffRef = firestore.collection("staff").doc(uid);
+  let role = "";
+  await firestore.runTransaction(async (transaction) => {
+    const number = await transaction.get(numberRef);
+    if (!number.exists || number.data().active !== true) {
+      throw new functions.https.HttpsError("permission-denied", "Not authorized");
+    }
+    role = String(number.data().role || "admin").toLowerCase();
+    if (!["admin", "owner"].includes(role)) {
+      throw new functions.https.HttpsError("permission-denied", "Not authorized");
+    }
+    if (number.data().uid && number.data().uid !== uid) {
+      throw new functions.https.HttpsError("permission-denied", "This admin number is already linked to another account.");
+    }
+    const profile = await transaction.get(staffRef);
+    const profileData = profile.exists ? profile.data() : {};
+    transaction.set(numberRef, { uid, role, lastLoginAt: Date.now() }, { merge: true });
+    transaction.set(staffRef, {
+      email: context.auth.token.email || profileData.email || "",
+      name: context.auth.token.name || profileData.name || "Admin",
+      phone,
+      role,
+      active: true,
+      updatedAt: Date.now(),
+    }, { merge: true });
+  });
+
+  const authUser = await admin.auth().getUser(uid);
+  await admin.auth().setCustomUserClaims(uid, {
+    ...(authUser.customClaims || {}),
+    role,
+    adminPhone: true,
+  });
+  const appSettingsRef = firestore.collection("settings").doc("appSettings");
+  const appSettings = await appSettingsRef.get();
+  if (appSettings.exists) {
+    await appSettingsRef.update({
+      adminPin: admin.firestore.FieldValue.delete(),
+      staffPin: admin.firestore.FieldValue.delete(),
+      waiterPin: admin.firestore.FieldValue.delete(),
+    });
+  }
+  return { ok: true, role };
+});
+
+exports.listAdminNumbers = functions.https.onCall(async (_data, context) => {
+  const requester = await requirePhoneAdmin(context.auth);
+  if (requester.role !== "owner") {
+    throw new functions.https.HttpsError("permission-denied", "Only an owner can manage admin numbers.");
+  }
+  const snapshot = await admin.firestore().collection("adminPhones").get();
+  return {
+    numbers: snapshot.docs.map((entry) => {
+      const data = entry.data();
+      return {
+        phone: entry.id,
+        role: String(data.role || "admin"),
+        active: data.active === true,
+      };
+    }),
+  };
+});
+
+exports.manageAdminNumber = functions.https.onCall(async (data, context) => {
+  const requester = await requirePhoneAdmin(context.auth);
+  if (requester.role !== "owner") {
+    throw new functions.https.HttpsError("permission-denied", "Only an owner can manage admin numbers.");
+  }
+  const action = data && data.action;
+  const phone = typeof (data && data.phone) === "string" ? data.phone.trim() : "";
+  if (
+    !/^\+[1-9]\d{9,14}$/.test(phone) ||
+    !["add", "setActive", "remove"].includes(action) ||
+    (action === "setActive" && typeof data.active !== "boolean")
+  ) {
+    throw new functions.https.HttpsError("invalid-argument", "Admin number details are invalid.");
+  }
+  const firestore = admin.firestore();
+  const numberRef = firestore.collection("adminPhones").doc(phone);
+  await firestore.runTransaction(async (transaction) => {
+    const number = await transaction.get(numberRef);
+    if (action === "add") {
+      if (number.exists) {
+        throw new functions.https.HttpsError("already-exists", "This phone number is already registered.");
+      }
+      transaction.create(numberRef, {
+        active: true,
+        role: "admin",
+        createdAt: Date.now(),
+        createdBy: requester.uid,
+      });
+      return;
+    }
+    if (!number.exists) {
+      throw new functions.https.HttpsError("not-found", "Admin phone number was not found.");
+    }
+    const numberData = number.data();
+    const shouldDeactivate = action === "remove" || data.active === false;
+    let linkedStaffRef = null;
+    if (numberData.uid) {
+      linkedStaffRef = firestore.collection("staff").doc(numberData.uid);
+      await transaction.get(linkedStaffRef);
+    }
+    if (numberData.active === true && shouldDeactivate) {
+      const allNumbers = await transaction.get(firestore.collection("adminPhones"));
+      const activeNumbers = allNumbers.docs.filter((entry) => entry.data().active === true);
+      if (activeNumbers.length <= 1) {
+        throw new functions.https.HttpsError("failed-precondition", "The last active admin number cannot be disabled or removed.");
+      }
+      if (String(numberData.role || "").toLowerCase() === "owner") {
+        const activeOwners = activeNumbers.filter((entry) => String(entry.data().role || "").toLowerCase() === "owner");
+        if (activeOwners.length <= 1) {
+          throw new functions.https.HttpsError("failed-precondition", "The last active owner number cannot be disabled or removed.");
+        }
+      }
+    }
+    if (action === "remove") transaction.delete(numberRef);
+    else transaction.update(numberRef, { active: data.active === true });
+    if (linkedStaffRef && shouldDeactivate) {
+      transaction.set(linkedStaffRef, { active: false, updatedAt: Date.now() }, { merge: true });
+    } else if (linkedStaffRef && data.active === true) {
+      transaction.set(linkedStaffRef, { active: true, updatedAt: Date.now() }, { merge: true });
+    }
+  });
+  return { ok: true };
 });
 
 exports.createStaffAccount = functions.runWith({
@@ -153,13 +311,13 @@ exports.createStaffAccount = functions.runWith({
       throw new functions.https.HttpsError("unauthenticated", "Login required");
     }
 
-    await requireAdminOrOwner(context.auth.uid);
+    await requirePhoneAdmin(context.auth);
 
     const { email, name, phone, role, monthlySalary, active, shiftId } = data || {};
     const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
     const normalizedName = typeof name === "string" ? name.trim() : "";
     const normalizedPhone = typeof phone === "string" ? phone.trim() : "";
-    const validRoles = ["admin", "owner", "manager", "chef", "cashier", "waiter", "delivery", "staff"];
+    const validRoles = ["manager", "chef", "cashier", "waiter", "delivery", "staff"];
 
     if (
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
