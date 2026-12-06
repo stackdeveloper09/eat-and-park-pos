@@ -396,6 +396,95 @@ exports.createStaffAccount = functions.runWith({
   }
 });
 
+exports.setStaffAccountPassword = functions.https.onCall(async (data, context) => {
+  const requester = await requirePhoneAdmin(context.auth);
+  const uid = data && data.uid;
+  const newPassword = data && data.newPassword;
+  if (
+    typeof uid !== "string" ||
+    !uid ||
+    typeof newPassword !== "string" ||
+    newPassword.length < 6 ||
+    newPassword.length > 128
+  ) {
+    throw new functions.https.HttpsError("invalid-argument", "Account or password is invalid.");
+  }
+  const staffRef = admin.firestore().collection("staff").doc(uid);
+  const staffSnapshot = await staffRef.get();
+  const profile = staffSnapshot.exists ? staffSnapshot.data() : null;
+  if (!profile || !["staff", "waiter"].includes(String(profile.role || "").toLowerCase())) {
+    throw new functions.https.HttpsError("not-found", "Staff or waiter account was not found.");
+  }
+  if (uid === requester.uid) {
+    throw new functions.https.HttpsError("failed-precondition", "Use the account password flow to change your own password.");
+  }
+  try {
+    await admin.auth().updateUser(uid, { password: newPassword });
+  } catch (error) {
+    if (error?.code === "auth/weak-password") {
+      throw toHttpsError(error, "invalid-argument");
+    }
+    throw toHttpsError(error);
+  }
+  await staffRef.update({ mustChangePassword: false, passwordChangedAt: Date.now() });
+  return { ok: true };
+});
+
+exports.setStaffAccountActive = functions.https.onCall(async (data, context) => {
+  const requester = await requirePhoneAdmin(context.auth);
+  const uid = data && data.uid;
+  const active = data && data.active;
+  if (typeof uid !== "string" || !uid || typeof active !== "boolean" || uid === requester.uid) {
+    throw new functions.https.HttpsError("invalid-argument", "Account status details are invalid.");
+  }
+  const staffRef = admin.firestore().collection("staff").doc(uid);
+  const staffSnapshot = await staffRef.get();
+  const profile = staffSnapshot.exists ? staffSnapshot.data() : null;
+  if (!profile || !["staff", "waiter"].includes(String(profile.role || "").toLowerCase())) {
+    throw new functions.https.HttpsError("not-found", "Staff or waiter account was not found.");
+  }
+  let authUserExists = true;
+  try {
+    await admin.auth().getUser(uid);
+  } catch (error) {
+    if (error?.code === "auth/user-not-found") authUserExists = false;
+    else throw toHttpsError(error);
+  }
+  if (authUserExists && !active) {
+    await admin.auth().updateUser(uid, { disabled: true });
+    await staffRef.update({ active: false, updatedAt: Date.now() });
+  } else {
+    await staffRef.update({ active, updatedAt: Date.now() });
+    if (authUserExists) await admin.auth().updateUser(uid, { disabled: !active });
+  }
+  return { ok: true, active };
+});
+
+exports.deleteStaffAccount = functions.https.onCall(async (data, context) => {
+  const requester = await requirePhoneAdmin(context.auth);
+  const uid = data && data.uid;
+  if (typeof uid !== "string" || !uid || uid === requester.uid) {
+    throw new functions.https.HttpsError("invalid-argument", "Staff account UID is invalid.");
+  }
+  const staffRef = admin.firestore().collection("staff").doc(uid);
+  const staffSnapshot = await staffRef.get();
+  const profile = staffSnapshot.exists ? staffSnapshot.data() : null;
+  if (!profile || !["staff", "waiter"].includes(String(profile.role || "").toLowerCase())) {
+    throw new functions.https.HttpsError("not-found", "Staff or waiter account was not found.");
+  }
+  try {
+    await admin.auth().deleteUser(uid);
+  } catch (error) {
+    if (error?.code === "auth/user-not-found") {
+      console.warn("Deleting staff profile with missing Firebase Auth user", { uid });
+    } else {
+      throw toHttpsError(error);
+    }
+  }
+  await staffRef.delete();
+  return { ok: true };
+});
+
 exports.completeStaffPasswordChange = functions.https.onCall(async (data, context) => {
   try {
     if (!context.auth) {

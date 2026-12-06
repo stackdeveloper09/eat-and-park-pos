@@ -50,6 +50,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import * as HX from "./hardening";
 import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
+import LoginControl from "./LoginControl";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -3058,7 +3059,13 @@ const handleWaiterPinSubmit = async () => {
   try {
     const cred = await signInWithEmailAndPassword(auth, waiterEmail.trim(), waiterPinInput);
     const s = await getDoc(doc(db, "staff", cred.user.uid));
-    if (!s.exists()) { await signOut(auth); showToast("❌ Ye account staff/waiter ka nahi hai", "error"); setWaiterPinInput(""); return; }
+    const profileRole = s.exists() ? normalizeRole(s.data().role) : "";
+    if (!s.exists() || s.data().active === false || !["staff", "waiter"].includes(profileRole)) {
+      await signOut(auth);
+      showToast("❌ Active staff/waiter account required", "error");
+      setWaiterPinInput("");
+      return;
+    }
     setWaiterUnlocked(true); setShowWaiterPinModal(false); setWaiterPinInput(""); setShowWaiterMode(true);
     showToast("🔓 Waiter Mode Unlocked!", "success");
   } catch (e) { console.error(e); showToast("❌ Login fail: " + (e.code || e.message), "error"); setWaiterPinInput(""); }
@@ -6282,7 +6289,7 @@ function CouponsAdmin({ coupons, onSave }) {
   );
 }
 
-function AdminView({ dussehraMenu = [], saveDussehraMenu, menu, unavail = [], toggleAvail, setMenuState, bookings, orders, markPaid, requestPinPrompt, inventory, addInventory, updateStock, deleteBooking, offersList, addOffer, removeOffer, loyaltyRules, setLoyaltyRules, loyaltyUsers, settings, setSettings, gallery, setGallery, categories, updateCategories, flashSaleItems, setFlashSaleItems, comboOffers, setComboOffers, savePromotions, coupons = [], saveCoupons }) {
+function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unavail = [], toggleAvail, setMenuState, bookings, orders, markPaid, requestPinPrompt, inventory, addInventory, updateStock, deleteBooking, offersList, addOffer, removeOffer, loyaltyRules, setLoyaltyRules, loyaltyUsers, settings, setSettings, gallery, setGallery, categories, updateCategories, flashSaleItems, setFlashSaleItems, comboOffers, setComboOffers, savePromotions, coupons = [], saveCoupons }) {
   const [tab, setTab] = useState("overview");
   const [filterDate, setFilterDate] = useState(toLocalISODate(Date.now()));
   const [newInv, setNewInv] = useState({ name: "", stock: "", unit: "kg" });
@@ -6534,6 +6541,7 @@ function AdminView({ dussehraMenu = [], saveDussehraMenu, menu, unavail = [], to
     setAutoImgMsg("");
   };
   const handleDeleteMenuItem = async (id) => { if (window.confirm("Delete this item?")) { const u = menu.filter(m => m.id !== id); setMenuState(u); try { await setDoc(doc(db, "settings", "menu"), { items: u }); } catch (e) { console.error(e); alert("⚠️ Menu save nahi hua. Internet check karo."); } } };
+      {tab === "login-control" && <LoginControl role={staffRole} />}
   const handleAddNewDish = async () => {
     if (!addMenuName.trim() || !addMenuPrice) { alert("Enter name and price"); return; }
     const newDish = mi(uid("m"), addMenuName.trim(), Number(addMenuPrice), addMenuCat, addMenuVeg, addMenuDesc.trim(), "", false, true, addMenuImage.trim());
@@ -6568,7 +6576,7 @@ function AdminView({ dussehraMenu = [], saveDussehraMenu, menu, unavail = [], to
       </div>
 
       <div style={{ display: "flex", gap: 10, marginBottom: 28, borderBottom: `2px solid ${COLORS.line}`, overflowX: "auto" }}>
-        {["overview", "menu", "tables", "presets", "gallery", "settings", "offers", "loyalty", "orders", "bookings", "promotions", "coupons"].map((t) => (<button key={t} onClick={() => setTab(t)} style={{ background: "none", border: "none", padding: "14px 20px", fontWeight: 800, fontSize: 15, textTransform: "capitalize", color: tab === t ? COLORS.copper : COLORS.textLight, borderBottom: tab === t ? `3px solid ${COLORS.copper}` : "3px solid transparent", cursor: "pointer", whiteSpace: "nowrap" }}>{t}</button>))}
+        {["overview", "menu", "tables", "presets", "gallery", "settings", "offers", "loyalty", "orders", "bookings", "promotions", "coupons", "login-control"].map((t) => (<button key={t} onClick={() => setTab(t)} style={{ background: "none", border: "none", padding: "14px 20px", fontWeight: 800, fontSize: 15, textTransform: "capitalize", color: tab === t ? COLORS.copper : COLORS.textLight, borderBottom: tab === t ? `3px solid ${COLORS.copper}` : "3px solid transparent", cursor: "pointer", whiteSpace: "nowrap" }}>{t === "login-control" ? "Login Control" : t}</button>))}
       </div>
       
 
@@ -8414,7 +8422,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   
   {role === "staff" && <ErrorBoundary key="staff"><StaffView menu={currentMenu} orders={orders} placeOrder={placeOrder} categories={currentCategories} setMenuState={setMenuState} advanceStatus={advanceStatus} requestPinPrompt={requestPinPrompt} calls={calls} resolveCall={resolveCall} cancelOrderByStaff={cancelOrderByStaff} /></ErrorBoundary>}
   
-  {role === "admin" && <ErrorBoundary key="admin"><AdminView dussehraMenu={dussehraMenu} saveDussehraMenu={saveDussehraMenu} menu={menu} unavail={unavail} toggleAvail={toggleAvail} setMenuState={setMenuState} bookings={bookings} orders={orders} markPaid={markPaid} requestPinPrompt={requestPinPrompt} inventory={inventory} addInventory={addInventory} updateStock={updateStock} deleteBooking={deleteBooking} offersList={offersList} addOffer={addOffer} removeOffer={removeOffer} loyaltyRules={loyaltyRules} setLoyaltyRules={saveLoyaltyRules} loyaltyUsers={loyaltyUsers} settings={settings} setSettings={setSettings} gallery={gallery} setGallery={setGallery} categories={categories} updateCategories={updateCategories} flashSaleItems={flashSaleItems} setFlashSaleItems={setFlashSaleItems} comboOffers={comboOffers} setComboOffers={setComboOffers} savePromotions={savePromotions} coupons={coupons} saveCoupons={saveCoupons} /></ErrorBoundary>}
+  {role === "admin" && <ErrorBoundary key="admin"><AdminView staffRole={staffRole} dussehraMenu={dussehraMenu} saveDussehraMenu={saveDussehraMenu} menu={menu} unavail={unavail} toggleAvail={toggleAvail} setMenuState={setMenuState} bookings={bookings} orders={orders} markPaid={markPaid} requestPinPrompt={requestPinPrompt} inventory={inventory} addInventory={addInventory} updateStock={updateStock} deleteBooking={deleteBooking} offersList={offersList} addOffer={addOffer} removeOffer={removeOffer} loyaltyRules={loyaltyRules} setLoyaltyRules={saveLoyaltyRules} loyaltyUsers={loyaltyUsers} settings={settings} setSettings={setSettings} gallery={gallery} setGallery={setGallery} categories={categories} updateCategories={updateCategories} flashSaleItems={flashSaleItems} setFlashSaleItems={setFlashSaleItems} comboOffers={comboOffers} setComboOffers={setComboOffers} savePromotions={savePromotions} coupons={coupons} saveCoupons={saveCoupons} /></ErrorBoundary>}
   
   {/* (Removed unreachable fallback — role is always one of customer/staff/admin) */}
 </div>
