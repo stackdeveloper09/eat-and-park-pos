@@ -3,6 +3,7 @@ import { auth, db, functions } from "./firebase";
 import { httpsCallable } from "firebase/functions";
 import {
   addDoc,
+  deleteDoc,
   collection,
   doc,
   getDocs,
@@ -42,6 +43,7 @@ import {
 import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServerTime";
 import { ROLES } from "./lib/roles";
 
+const NOTIFICATION_RECIPIENT_ROLES = ["chef", "cashier", "waiter", "delivery", "staff"];
 const ATTENDANCE_STATUSES = ["Present", "Half Day", "Late", "Absent", "Paid Leave"];
 const DEFAULT_DUTY_ROLES = [
   { id: "captain", name: "Captain" },
@@ -65,8 +67,8 @@ const DEFAULT_DUTY_TASKS = [
   { dutyRole: "captain", title: "Follow up on KOTs", section: "service" },
   { dutyRole: "captain", title: "Complete daily report", section: "closing" },
 ];
-const NOTIFICATION_RECIPIENT_ROLES = ["chef", "cashier", "waiter", "delivery", "staff"];
 const TABS = [
+  { id: "dutyTasks", label: "Duty Tasks" },
   { id: "staff", label: "Staff Management" },
   { id: "shifts", label: "Shift Settings" },
   { id: "gps", label: "GPS Settings" },
@@ -101,6 +103,7 @@ function getStaffId(record) {
 
 function displayStaffName(member) {
   return String(member?.name || member?.fullName || member?.displayName || member?.staffName || "").trim();
+
 }
 function dutyRoleIdFromName(name) {
   return String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -109,7 +112,6 @@ function dutyRoleIdFromName(name) {
 function defaultTaskId(task) {
   return `default-${task.dutyRole}-${dutyRoleIdFromName(task.title)}`;
 }
-
 
 function staffPhone(member) {
   return String(member?.phone || member?.whatsapp || member?.whatsappNumber || member?.phoneNumber || member?.mobile || "").trim();
@@ -211,6 +213,7 @@ export default function Staff({ C, isMobile }) {
   const [attendanceToday, setAttendanceToday] = useState("");
   const attendanceDateRef = useRef("");
   const todayIST = attendanceToday || getTodayIST();
+  const [members, setMembers] = useState([]);
   const [attendanceServerMinutes, setAttendanceServerMinutes] = useState(null);
   const [dutyRoles, setDutyRoles] = useState([]);
   const [taskTemplates, setTaskTemplates] = useState([]);
@@ -236,7 +239,6 @@ export default function Staff({ C, isMobile }) {
   const [assigningExtraTask, setAssigningExtraTask] = useState(false);
   const [progressDate, setProgressDate] = useState(getTodayIST());
   const dutyRoleSeedAttempted = useRef(false);
-  const [members, setMembers] = useState([]);
   const [shifts, setShifts] = useState(DEFAULT_SHIFTS);
   const [shiftDrafts, setShiftDrafts] = useState(DEFAULT_SHIFTS);
   const [shiftSaveStates, setShiftSaveStates] = useState({});
@@ -322,6 +324,7 @@ export default function Staff({ C, isMobile }) {
     checkInTime: "",
   });
 
+  const currentAdminMember = members.find((member) => member.id === auth.currentUser?.uid);
   const currentAdminRole = members.find((member) => member.id === auth.currentUser?.uid)?.role;
   const canManageDutyTasks = ["admin", "owner"].includes(String(currentAdminRole || "").toLowerCase());
   const canAssignDutyTasks = canManageDutyTasks || currentAdminMember?.dutyRole === "captain";
@@ -329,7 +332,6 @@ export default function Staff({ C, isMobile }) {
     () => Object.fromEntries(dutyRoles.map((role) => [role.id, role.name])),
     [dutyRoles],
   );
-  const currentAdminMember = members.find((member) => member.id === auth.currentUser?.uid);
   const canSendStaffNotifications = currentAdminMember?.active !== false
     && ["admin", "owner", "manager"].includes(String(currentAdminRole || "").toLowerCase());
   const notificationRecipients = useMemo(() => {
@@ -411,6 +413,7 @@ export default function Staff({ C, isMobile }) {
       setStaffLoadError(`Staff list load nahi hui: ${getErrorMessage(error)}. Baaki dashboard data chalta rahega.`);
     });
     return unsubscribe;
+
   }, [shifts]);
   useEffect(() => {
     const unsubscribe = onSnapshot(collection(db, "dutyRoles"), (snapshot) => {
@@ -474,7 +477,6 @@ export default function Staff({ C, isMobile }) {
       if (activeRole) setTemplateDraft((current) => ({ ...current, dutyRole: activeRole.id }));
     }
   }, [dutyRoles, templateDraft.dutyRole]);
-
 
   useEffect(() => {
     if (!canSendStaffNotifications) {
@@ -1000,6 +1002,7 @@ export default function Staff({ C, isMobile }) {
           active: newStaff.active,
           dutyRole: newStaff.dutyRole || "",
           shiftId: newStaff.shiftId || "",
+        setCreatedStaffCredentials(response.data);
         });
         try {
           await updateDoc(doc(db, "staff", response.data.uid), { dutyRole: newStaff.dutyRole || "" });
@@ -1008,7 +1011,6 @@ export default function Staff({ C, isMobile }) {
           setActionError(`Staff account ban gaya, lekin duty role save nahi hua: ${getErrorMessage(error)}`);
           return;
         }
-        setCreatedStaffCredentials(response.data);
         if (!response.data.emailSent) {
           setActionError("Account ban gaya, email nahi gaya, WhatsApp wala button use karo.");
         }
@@ -1653,10 +1655,10 @@ export default function Staff({ C, isMobile }) {
         if (value === "" || !Number.isFinite(updates.monthlySalary) || updates.monthlySalary < 0) {
           throw new Error("Valid non-negative monthly salary enter karein.");
         }
+        throw new Error("Valid staff role select karein.");
       } else if (field === "role" && !ROLES.some((role) => role.value === value)) {
       } else if (field === "dutyRole" && value && !dutyRoles.some((role) => role.id === value)) {
         throw new Error("Valid duty role select karein.");
-        throw new Error("Valid staff role select karein.");
       } else if (field === "shiftId" && value && !shifts[value]) {
         throw new Error("Valid shift select karein.");
       } else if (field === "phone") {
@@ -1763,6 +1765,242 @@ export default function Staff({ C, isMobile }) {
       console.error(`Staff row save failed for ${member.id}:`, error);
     }
   };
+  const addDutyRole = async (event) => {
+    event.preventDefault();
+    const name = dutyRoleDraft.trim();
+    const id = dutyRoleIdFromName(name);
+    if (!name || !id) {
+      setDutyTaskError("Duty role ka naam likhein.");
+      return;
+    }
+    if (dutyRoles.some((role) => role.id === id)) {
+      setDutyTaskError("Is naam ka duty role pehle se hai.");
+      return;
+    }
+    try {
+      await setDoc(doc(db, "dutyRoles", id), {
+        name,
+        active: true,
+        order: dutyRoles.length,
+        createdAt: Date.now(),
+      });
+      setDutyRoleDraft("");
+      setDutyTaskError("");
+    } catch (error) {
+      console.error("Duty role add failed:", error);
+      setDutyTaskError(`Duty role add nahi hua: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const saveDutyRoleName = async (role) => {
+    const name = String(dutyRoleNameDrafts[role.id] ?? role.name).trim();
+    if (!name) {
+      setDutyTaskError("Duty role ka naam khali nahi ho sakta.");
+      return;
+    }
+    try {
+      await updateDoc(doc(db, "dutyRoles", role.id), { name, updatedAt: Date.now() });
+      setDutyRoleNameDrafts((current) => ({ ...current, [role.id]: name }));
+      setDutyTaskError("");
+    } catch (error) {
+      console.error(`Duty role rename failed for ${role.id}:`, error);
+      setDutyTaskError(`Duty role rename nahi hua: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const toggleDutyRole = async (role, active) => {
+    try {
+      await updateDoc(doc(db, "dutyRoles", role.id), { active, updatedAt: Date.now() });
+      setDutyTaskError("");
+    } catch (error) {
+      console.error(`Duty role status update failed for ${role.id}:`, error);
+      setDutyTaskError(`Duty role status save nahi hua: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const saveTaskTemplate = async (event) => {
+    event.preventDefault();
+    const title = templateDraft.title.trim();
+    if (!title || !dutyRoles.some((role) => role.id === templateDraft.dutyRole)) {
+      setDutyTaskError("Task title aur valid duty role select karein.");
+      return;
+    }
+    try {
+      const current = taskTemplates.find((task) => task.id === editingTemplateId);
+      const taskRef = editingTemplateId
+        ? doc(db, "taskTemplates", editingTemplateId)
+        : doc(collection(db, "taskTemplates"));
+      const maxOrder = taskTemplates
+        .filter((task) => task.dutyRole === templateDraft.dutyRole)
+        .reduce((max, task) => Math.max(max, Number(task.order || 0)), -1) + 1;
+      const order = current?.dutyRole === templateDraft.dutyRole && Number.isFinite(Number(current.order))
+        ? current.order
+        : maxOrder;
+      await setDoc(taskRef, {
+        dutyRole: templateDraft.dutyRole,
+        title,
+        section: templateDraft.section,
+        order,
+        active: current?.active !== false,
+        requirePhoto: templateDraft.requirePhoto,
+        requireNote: templateDraft.requireNote,
+      });
+      setEditingTemplateId("");
+      setTemplateDraft((draft) => ({ ...draft, title: "", section: "opening", requirePhoto: false, requireNote: false }));
+      setDutyTaskError("");
+    } catch (error) {
+      console.error("Duty task template save failed:", error);
+      setDutyTaskError(`Duty task template save nahi hua: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const editTaskTemplate = (task) => {
+    setEditingTemplateId(task.id);
+    setTemplateDraft({
+      dutyRole: task.dutyRole,
+      title: task.title,
+      section: task.section,
+      requirePhoto: task.requirePhoto === true,
+      requireNote: task.requireNote === true,
+    });
+  };
+
+  const deleteTaskTemplate = async (task) => {
+    if (!window.confirm(`"${task.title}" template delete karein?`)) return;
+    try {
+      await deleteDoc(doc(db, "taskTemplates", task.id));
+      setDutyTaskError("");
+    } catch (error) {
+      console.error(`Duty task template delete failed for ${task.id}:`, error);
+      setDutyTaskError(`Duty task template delete nahi hua: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const moveTaskTemplate = async (task, direction) => {
+    const group = taskTemplates.filter((entry) => entry.dutyRole === task.dutyRole)
+      .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+    const index = group.findIndex((entry) => entry.id === task.id);
+    const neighbor = group[index + direction];
+    if (!neighbor) return;
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, "taskTemplates", task.id), { order: neighbor.order });
+      batch.update(doc(db, "taskTemplates", neighbor.id), { order: task.order });
+      await batch.commit();
+      setDutyTaskError("");
+    } catch (error) {
+      console.error("Duty task reorder failed:", error);
+      setDutyTaskError(`Duty task reorder nahi hua: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const toggleTaskTemplate = async (task, active) => {
+    try {
+      await updateDoc(doc(db, "taskTemplates", task.id), { active });
+      setDutyTaskError("");
+    } catch (error) {
+      console.error(`Duty task status update failed for ${task.id}:`, error);
+      setDutyTaskError(`Duty task status save nahi hua: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const loadDefaultChecklist = async () => {
+    try {
+      const snapshot = await getDocs(collection(db, "taskTemplates"));
+      const existingIds = new Set(snapshot.docs.map((entry) => entry.id));
+      const savedTemplates = snapshot.docs.map((entry) => entry.data());
+      const nextOrderByRole = new Map();
+      savedTemplates.forEach((task) => {
+        nextOrderByRole.set(task.dutyRole, Math.max(nextOrderByRole.get(task.dutyRole) || 0, Number(task.order || 0) + 1));
+      });
+      const batch = writeBatch(db);
+      let added = 0;
+      DEFAULT_DUTY_TASKS.forEach((task) => {
+        const id = defaultTaskId(task);
+        if (existingIds.has(id)) return;
+        const order = nextOrderByRole.get(task.dutyRole) || 0;
+        nextOrderByRole.set(task.dutyRole, order + 1);
+        batch.set(doc(db, "taskTemplates", id), {
+          ...task,
+          order,
+          active: true,
+          requirePhoto: false,
+          requireNote: false,
+        });
+        added += 1;
+      });
+      if (added) await batch.commit();
+      setDutyTaskError(added ? `${added} default tasks load hue.` : "Default tasks pehle se loaded hain.");
+    } catch (error) {
+      console.error("Default duty task templates seed failed:", error);
+      setDutyTaskError(`Default checklist load nahi hui: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const assignExtraTask = async (event) => {
+    event.preventDefault();
+    const title = extraTaskDraft.title.trim();
+    if (!title || !isValidDateKey(extraTaskDraft.date)) {
+      setDutyTaskError("Extra task ka title aur valid date enter karein.");
+      return;
+    }
+    const targets = extraTaskDraft.targetType === "staff"
+      ? members.filter((member) => member.id === extraTaskDraft.targetId && member.active !== false)
+      : members.filter((member) => member.dutyRole === extraTaskDraft.targetId && member.active !== false);
+    if (!targets.length) {
+      setDutyTaskError("Selected staff/duty role ke liye active staff nahi mila.");
+      return;
+    }
+    const deadlineTime = extraTaskDraft.deadline
+      ? Date.parse(`${extraTaskDraft.deadline}:00+05:30`)
+      : null;
+    if (extraTaskDraft.deadline && !Number.isFinite(deadlineTime)) {
+      setDutyTaskError("Valid deadline enter karein.");
+      return;
+    }
+    const deadline = deadlineTime == null ? "" : new Date(deadlineTime).toISOString();
+    setAssigningExtraTask(true);
+    try {
+      const taskRefs = targets.map((member) => doc(db, "dailyTasks", `${member.id}_${extraTaskDraft.date}`));
+      const extraTaskId = doc(collection(db, "dailyTasks")).id;
+      await runTransaction(db, async (transaction) => {
+        const snapshots = await Promise.all(taskRefs.map((taskRef) => transaction.get(taskRef)));
+        snapshots.forEach((current, index) => {
+          const member = targets[index];
+          const taskRef = taskRefs[index];
+          const extraTask = {
+            id: extraTaskId,
+            title,
+            deadline,
+            done: false,
+            doneAt: null,
+            note: "",
+            photoUrl: "",
+          };
+          if (current.exists()) {
+            const data = current.data();
+            transaction.update(taskRef, { extraTasks: [...(data.extraTasks || []), extraTask] });
+          } else {
+            transaction.set(taskRef, {
+              staffId: member.id,
+              dutyRole: member.dutyRole || "",
+              date: extraTaskDraft.date,
+              tasks: [],
+              extraTasks: [extraTask],
+            });
+          }
+        });
+      });
+      setExtraTaskDraft((draft) => ({ ...draft, title: "", deadline: "" }));
+      setDutyTaskError(`${targets.length} staff ke liye extra task assign hua.`);
+    } catch (error) {
+      console.error("Extra duty task assignment failed:", error);
+      setDutyTaskError(`Extra task assign nahi hua: ${getErrorMessage(error)}`);
+    } finally {
+      setAssigningExtraTask(false);
+    }
+  };
+
 
   const handleToggleActive = async (member, active) => {
     const saveKey = `${member.id}-active`;
@@ -1966,6 +2204,7 @@ export default function Staff({ C, isMobile }) {
               Role
               <select value={newStaff.role} onChange={(event) => setNewStaff((form) => ({ ...form, role: event.target.value }))} style={inputStyle}>
                 {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
+            </label>
               </select>
             <label style={labelStyle}>
               Duty role
@@ -1973,7 +2212,6 @@ export default function Staff({ C, isMobile }) {
                 <option value="">Unassigned</option>
                 {dutyRoles.filter((role) => role.active !== false).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
               </select>
-            </label>
             </label>
             <label style={labelStyle}>
               Monthly salary (₹)
@@ -2087,6 +2325,7 @@ export default function Staff({ C, isMobile }) {
                             >
                               {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
                             </select>
+                          </td>
                             {renderStaffSaveStatus(member, "role")}
                           <td style={{ padding: "8px", borderBottom: `1px solid ${C.line}` }}>
                             <select
@@ -2101,7 +2340,6 @@ export default function Staff({ C, isMobile }) {
                               {dutyRoles.filter((entry) => entry.active !== false).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
                             </select>
                             {renderStaffSaveStatus(member, "dutyRole")}
-                          </td>
                           </td>
                           <td style={{ padding: "8px", borderBottom: `1px solid ${C.line}` }}>
                             <input
@@ -2191,6 +2429,130 @@ export default function Staff({ C, isMobile }) {
                   </div>
         </div>
       )}
+      {activeTab === "dutyTasks" && (
+        <section style={{ display: "grid", gap: 14 }}>
+          {dutyTaskError && <div role="alert" style={{ color: "#FCA5A5", background: "#451A1A", borderRadius: 9, padding: 10, fontSize: 12 }}>{dutyTaskError}</div>}
+          {!canManageDutyTasks && !canAssignDutyTasks && <div style={{ color: C.gold, fontSize: 12 }}>Duty roles aur task templates sirf admin/owner edit kar sakte hain.</div>}
+
+          <section style={cardStyle}>
+            <h3 style={{ margin: "0 0 12px", color: C.ink, fontSize: 16 }}>Duty roles</h3>
+            {canManageDutyTasks && (
+              <form onSubmit={addDutyRole} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+                <input aria-label="New duty role name" value={dutyRoleDraft} onChange={(event) => setDutyRoleDraft(event.target.value)} placeholder="e.g. Barista" maxLength={40} style={{ ...inputStyle, flex: "1 1 200px" }} />
+                <button type="submit" style={{ ...buttonStyle, width: "auto" }}>Add role</button>
+              </form>
+            )}
+            <div style={{ display: "grid", gap: 8 }}>
+              {dutyRoles.map((role) => (
+                <div key={role.id} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <input aria-label={`Duty role name ${role.id}`} disabled={!canManageDutyTasks} value={dutyRoleNameDrafts[role.id] ?? role.name} onChange={(event) => setDutyRoleNameDrafts((current) => ({ ...current, [role.id]: event.target.value }))} style={{ ...inputStyle, flex: "1 1 180px" }} />
+                  {canManageDutyTasks && <>
+                    <button type="button" onClick={() => void saveDutyRoleName(role)} style={{ ...buttonStyle, width: "auto", padding: "8px 10px" }}>Rename</button>
+                    <button type="button" onClick={() => void toggleDutyRole(role, role.active === false)} style={{ ...buttonStyle, width: "auto", padding: "8px 10px", background: role.active === false ? C.green : C.cardAlt }}>
+                      {role.active === false ? "Turn on" : "Turn off"}
+                    </button>
+                  </>}
+                  <span style={{ color: role.active === false ? C.gray : C.green, fontSize: 11 }}>{role.active === false ? "Off" : "On"} · {role.id}</span>
+                </div>
+              ))}
+              {!dutyRoles.length && <div style={{ color: C.gray, fontSize: 12 }}>Duty roles load ho rahe hain ya available nahi hain.</div>}
+            </div>
+          </section>
+
+          <section style={cardStyle}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+              <h3 style={{ margin: 0, color: C.ink, fontSize: 16 }}>Task templates</h3>
+              {canManageDutyTasks && <button type="button" onClick={() => void loadDefaultChecklist()} style={{ ...buttonStyle, width: "auto" }}>Load default checklist</button>}
+            </div>
+            {canManageDutyTasks && (
+              <form onSubmit={saveTaskTemplate} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 1fr))", gap: 9, marginBottom: 16 }}>
+                <label style={labelStyle}>Duty role
+                  <select value={templateDraft.dutyRole} onChange={(event) => setTemplateDraft((current) => ({ ...current, dutyRole: event.target.value }))} style={inputStyle}>
+                    {dutyRoles.map((role) => <option key={role.id} value={role.id}>{role.name}{role.active === false ? " (Off)" : ""}</option>)}
+                  </select>
+                </label>
+                <label style={labelStyle}>Task title
+                  <input required maxLength={120} value={templateDraft.title} onChange={(event) => setTemplateDraft((current) => ({ ...current, title: event.target.value }))} style={inputStyle} />
+                </label>
+                <label style={labelStyle}>Section
+                  <select value={templateDraft.section} onChange={(event) => setTemplateDraft((current) => ({ ...current, section: event.target.value }))} style={inputStyle}>
+                    {["opening", "service", "closing"].map((section) => <option key={section} value={section}>{section[0].toUpperCase() + section.slice(1)}</option>)}
+                  </select>
+                </label>
+                <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", color: C.ink, fontSize: 12 }}>
+                  <label><input type="checkbox" checked={templateDraft.requirePhoto} onChange={(event) => setTemplateDraft((current) => ({ ...current, requirePhoto: event.target.checked }))} /> Require photo</label>
+                  <label><input type="checkbox" checked={templateDraft.requireNote} onChange={(event) => setTemplateDraft((current) => ({ ...current, requireNote: event.target.checked }))} /> Require note</label>
+                  <button type="submit" style={{ ...buttonStyle, width: "auto" }}>{editingTemplateId ? "Save template" : "Add template"}</button>
+                  {editingTemplateId && <button type="button" onClick={() => { setEditingTemplateId(""); setTemplateDraft((current) => ({ ...current, title: "", section: "opening", requirePhoto: false, requireNote: false })); }} style={{ ...buttonStyle, width: "auto", background: C.cardAlt }}>Cancel edit</button>}
+                </div>
+              </form>
+            )}
+            <div style={{ display: "grid", gap: 12 }}>
+              {dutyRoles.map((role) => {
+                const templates = taskTemplates.filter((task) => task.dutyRole === role.id)
+                  .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+                return (
+                  <section key={role.id} style={{ borderTop: `1px solid ${C.line}`, paddingTop: 10 }}>
+                    <h4 style={{ margin: "0 0 8px", color: C.ink }}>{role.name} {role.active === false ? "(Off)" : ""}</h4>
+                    {!templates.length && <div style={{ color: C.gray, fontSize: 12 }}>No task templates.</div>}
+                    <div style={{ display: "grid", gap: 7 }}>
+                      {templates.map((task, index) => (
+                        <article key={task.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", border: `1px solid ${C.line}`, borderRadius: 8, padding: 9 }}>
+                          <div style={{ color: C.ink, fontSize: 12 }}>
+                            <strong>{task.title}</strong>
+                            <span style={{ color: C.gray }}> · {task.section} · {task.active === false ? "Off" : "On"}</span>
+                            {(task.requirePhoto || task.requireNote) && <small style={{ display: "block", color: C.gold, marginTop: 3 }}>{task.requirePhoto ? "Photo required" : ""}{task.requirePhoto && task.requireNote ? " · " : ""}{task.requireNote ? "Note required" : ""}</small>}
+                          </div>
+                          {canManageDutyTasks && <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                            <button type="button" disabled={index === 0} onClick={() => void moveTaskTemplate(task, -1)} style={{ ...buttonStyle, width: "auto", padding: "6px 8px" }}>↑</button>
+                            <button type="button" disabled={index === templates.length - 1} onClick={() => void moveTaskTemplate(task, 1)} style={{ ...buttonStyle, width: "auto", padding: "6px 8px" }}>↓</button>
+                            <button type="button" onClick={() => void toggleTaskTemplate(task, task.active === false)} style={{ ...buttonStyle, width: "auto", padding: "6px 8px", background: C.cardAlt }}>{task.active === false ? "Enable" : "Disable"}</button>
+                            <button type="button" onClick={() => editTaskTemplate(task)} style={{ ...buttonStyle, width: "auto", padding: "6px 8px" }}>Edit</button>
+                            <button type="button" onClick={() => void deleteTaskTemplate(task)} style={{ ...buttonStyle, width: "auto", padding: "6px 8px", background: "#7F1D1D" }}>Delete</button>
+                          </div>}
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </section>
+
+          <section style={cardStyle}>
+            <h3 style={{ margin: "0 0 12px", color: C.ink, fontSize: 16 }}>Assign one-time task</h3>
+            {canAssignDutyTasks && (
+              <form onSubmit={assignExtraTask} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 1fr))", gap: 9 }}>
+                <label style={labelStyle}>Assign to
+                  <select value={extraTaskDraft.targetType} onChange={(event) => setExtraTaskDraft((current) => ({ ...current, targetType: event.target.value, targetId: "" }))} style={inputStyle}>
+                    <option value="staff">One staff member</option>
+                    <option value="dutyRole">All staff in a duty role</option>
+                  </select>
+                </label>
+                <label style={labelStyle}>{extraTaskDraft.targetType === "staff" ? "Staff member" : "Duty role"}
+                  <select required value={extraTaskDraft.targetId} onChange={(event) => setExtraTaskDraft((current) => ({ ...current, targetId: event.target.value }))} style={inputStyle}>
+                    <option value="">Select</option>
+                    {extraTaskDraft.targetType === "staff"
+                      ? members.filter((member) => member.active !== false).map((member) => <option key={member.id} value={member.id}>{displayStaffName(member)} · {dutyRoleLabels[member.dutyRole] || "Unassigned"}</option>)
+                      : dutyRoles.filter((role) => role.active !== false).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                  </select>
+                </label>
+                <label style={labelStyle}>Task title
+                  <input required maxLength={120} value={extraTaskDraft.title} onChange={(event) => setExtraTaskDraft((current) => ({ ...current, title: event.target.value }))} style={inputStyle} />
+                </label>
+                <label style={labelStyle}>Date (IST)
+                  <input required type="date" value={extraTaskDraft.date} onChange={(event) => setExtraTaskDraft((current) => ({ ...current, date: event.target.value }))} style={inputStyle} />
+                </label>
+                <label style={labelStyle}>Deadline (optional, IST)
+                  <input type="datetime-local" value={extraTaskDraft.deadline} onChange={(event) => setExtraTaskDraft((current) => ({ ...current, deadline: event.target.value }))} style={inputStyle} />
+                </label>
+                <button type="submit" disabled={assigningExtraTask} style={{ ...buttonStyle, width: "auto", alignSelf: "end" }}>{assigningExtraTask ? "Assigning..." : "Assign task"}</button>
+              </form>
+            )}
+          </section>
+        </section>
+      )}
+
 
       {activeTab === "shifts" && (
         <section style={{ display: "grid", gap: 12 }}>
