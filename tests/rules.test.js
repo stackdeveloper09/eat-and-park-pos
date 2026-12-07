@@ -63,6 +63,13 @@ beforeAll(async () => {
       tasks: [],
       extraTasks: [],
     });
+    await setDoc(doc(db, "dailyTasks/w1_2099-12-30"), {
+      staffId: "w2",
+      dutyRole: "waiter",
+      date: "2099-12-30",
+      tasks: [],
+      extraTasks: [],
+    });
     await setDoc(doc(db, "staff/wskip"), { name: "GPS Skip", role: "waiter", monthlySalary: 10000, active: true, skipGeofence: false });
     await setDoc(doc(db, "settings/privatePins"), { pin: "x" });
     await setDoc(doc(db, "settings/menu"), { items: [] });
@@ -131,7 +138,9 @@ describe("duty roles and daily tasks", () => {
     const today = todayIndiaKey();
     const waiterDb = as("w1");
     await assertSucceeds(getDoc(doc(waiterDb, `dailyTasks/w1_${today}`)));
+    await assertSucceeds(getDoc(doc(waiterDb, "dailyTasks/w1_2099-12-31")));
     await assertFails(getDoc(doc(waiterDb, `dailyTasks/w2_${today}`)));
+    await assertFails(getDoc(doc(waiterDb, "dailyTasks/w1_2099-12-30")));
     await assertFails(updateDoc(doc(waiterDb, `dailyTasks/w1_${today}`), {
       tasks: [{ taskId: "waiter-round", title: "Changed title", section: "service", done: true, doneAt: Date.now(), note: "", photoUrl: "" }],
     }));
