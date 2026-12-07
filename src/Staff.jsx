@@ -462,14 +462,47 @@ export default function Staff({ C, isMobile }) {
       setDailyTaskRecords([]);
       return undefined;
     }
-    const unsubscribe = onSnapshot(collection(db, "dailyTasks"), (snapshot) => {
-      setDailyTaskRecords(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
-    }, (error) => {
+    const records = {
+      month: new Map(),
+      selectedDate: new Map(),
+    };
+    const publishRecords = () => {
+      const merged = new Map(records.month);
+      records.selectedDate.forEach((record, id) => merged.set(id, record));
+      setDailyTaskRecords([...merged.values()]);
+      setDutyTaskError("");
+    };
+    const handleSnapshot = (source, snapshot) => {
+      records[source].clear();
+      snapshot.docs.forEach((entry) => {
+        records[source].set(entry.id, { id: entry.id, ...entry.data() });
+      });
+      publishRecords();
+    };
+    const handleError = (error) => {
       console.error("Daily duty tasks load failed:", error);
       setDutyTaskError(`Daily duty task progress load nahi hua: ${getErrorMessage(error)}`);
-    });
-    return unsubscribe;
-  }, [canManageDutyTasks]);
+    };
+    const monthQuery = query(
+      collection(db, "dailyTasks"),
+      where("date", ">=", `${month}-01`),
+      where("date", "<", `${nextMonthKey(month)}-01`),
+    );
+    const unsubscribeMonth = onSnapshot(monthQuery, (snapshot) => {
+      handleSnapshot("month", snapshot);
+    }, handleError);
+    const unsubscribeSelectedDate = progressDate.startsWith(`${month}-`)
+      ? () => {}
+      : onSnapshot(
+        query(collection(db, "dailyTasks"), where("date", "==", progressDate)),
+        (snapshot) => handleSnapshot("selectedDate", snapshot),
+        handleError,
+      );
+    return () => {
+      unsubscribeMonth();
+      unsubscribeSelectedDate();
+    };
+  }, [canManageDutyTasks, month, progressDate]);
 
   useEffect(() => {
     if (!templateDraft.dutyRole) {
@@ -930,7 +963,10 @@ export default function Staff({ C, isMobile }) {
   }, [dailyTaskRecords, progressDate]);
   const monthlyTaskProgressByStaff = useMemo(() => {
     const progress = new Map();
-    dailyTaskRecords.filter((record) => String(record.date || "").startsWith(month))
+    dailyTaskRecords.filter((record) => (
+      String(record.date || "").startsWith(month)
+      && record.date <= todayIST
+    ))
       .forEach((record) => {
         const tasks = [...(record.tasks || []), ...(record.extraTasks || [])];
         const row = progress.get(record.staffId) || { done: 0, total: 0 };
@@ -939,7 +975,7 @@ export default function Staff({ C, isMobile }) {
         progress.set(record.staffId, row);
       });
     return progress;
-  }, [dailyTaskRecords, month]);
+  }, [dailyTaskRecords, month, todayIST]);
 
   const advanceHistory = useMemo(() => allAdvances.filter((advance) => (
     (advanceFilterStaff === "all" || getStaffId(advance) === advanceFilterStaff)
@@ -2537,7 +2573,7 @@ export default function Staff({ C, isMobile }) {
                   <input required maxLength={120} value={extraTaskDraft.title} onChange={(event) => setExtraTaskDraft((current) => ({ ...current, title: event.target.value }))} style={inputStyle} />
                 </label>
                 <label style={labelStyle}>Date (IST)
-                  <input required type="date" value={extraTaskDraft.date} onChange={(event) => setExtraTaskDraft((current) => ({ ...current, date: event.target.value }))} style={inputStyle} />
+                  <input required type="date" min={todayIST} value={extraTaskDraft.date} onChange={(event) => setExtraTaskDraft((current) => ({ ...current, date: event.target.value }))} style={inputStyle} />
                 </label>
                 <label style={labelStyle}>Deadline (optional, IST)
                   <input type="datetime-local" value={extraTaskDraft.deadline} onChange={(event) => setExtraTaskDraft((current) => ({ ...current, deadline: event.target.value }))} style={inputStyle} />

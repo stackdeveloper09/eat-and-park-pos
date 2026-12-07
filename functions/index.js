@@ -150,6 +150,10 @@ exports.ensureDailyTaskChecklist = functions.https.onCall(async (data, context) 
   if (!validDateKey(date) || date !== getTodayIST()) {
     throw new functions.https.HttpsError("invalid-argument", "Checklist date must be today in India time.");
   }
+  const attendanceSnapshot = await admin.firestore().collection("attendance").doc(`${uid}_${date}`).get();
+  if (!attendanceSnapshot.exists || !attendanceSnapshot.data().checkInAt) {
+    throw new functions.https.HttpsError("failed-precondition", "Check-in is required before creating today's checklist.");
+  }
 
   const templatesSnapshot = await admin.firestore().collection("taskTemplates").get();
   const tasks = templatesSnapshot.docs
@@ -299,9 +303,10 @@ exports.assignDailyExtraTask = functions.https.onCall(async (data, context) => {
     !title ||
     title.length > 120 ||
     !validDateKey(date) ||
+    date < getTodayIST() ||
     (deadline && (!Number.isFinite(Date.parse(deadline)) || deadline.length > 40))
   ) {
-    throw new functions.https.HttpsError("invalid-argument", "Extra task assignment details are invalid.");
+    throw new functions.https.HttpsError("invalid-argument", "Extra task details are invalid or the task date is in the past.");
   }
 
   const staffSnapshot = await admin.firestore().collection("staff").get();

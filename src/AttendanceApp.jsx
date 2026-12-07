@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   browserLocalPersistence,
   EmailAuthProvider,
@@ -1261,17 +1261,49 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     setNotice(status === "pending_approval"
       ? "GPS verify nahi ho paya. Aapki attendance admin approval ke liye bhej di gayi hai."
       : t("gpsCheckinSaved"));
-    try {
-      await ensureDailyTaskChecklist(context.date);
-    } catch (error) {
-      console.error("Daily checklist creation failed after check-in:", error);
-      setDailyTaskError(`Check-in save ho gaya, lekin checklist nahi bani: ${getErrorMessage(error)}`);
-    }
   };
 
-  const ensureDailyTaskChecklist = async (date) => {
+  const ensureDailyTaskChecklist = useCallback(async (date) => {
     if (!staffUid) return;
     await httpsCallable(functions, "ensureDailyTaskChecklist")({ date });
+  }, [staffUid]);
+
+  useEffect(() => {
+    if (
+      !staffUid
+      || !todayAttendance?.checkInAt
+      || dailyTaskLoadedDate !== today
+      || checklistForToday?.templatesInitialized === true
+    ) {
+      return undefined;
+    }
+    let cancelled = false;
+    ensureDailyTaskChecklist(today).then(() => {
+      if (!cancelled) setDailyTaskError("");
+    }).catch((error) => {
+      console.error("Daily checklist creation failed after check-in:", error);
+      if (!cancelled) setDailyTaskError(`Check-in save ho gaya, lekin checklist nahi bani: ${getErrorMessage(error)}`);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    staffUid,
+    today,
+    todayAttendance?.checkInAt,
+    dailyTaskLoadedDate,
+    checklistForToday?.templatesInitialized,
+    ensureDailyTaskChecklist,
+  ]);
+
+  const retryEnsureDailyTaskChecklist = async () => {
+    try {
+      await ensureDailyTaskChecklist(today);
+      setDailyTaskError("");
+    } catch (error) {
+      console.error("Daily checklist retry failed:", error);
+      setDailyTaskError(`Checklist dobara load nahi hui: ${getErrorMessage(error)}`);
+    }
   };
 
   const updateChecklistItem = async (item, updates, isExtra = false) => {
@@ -2037,7 +2069,14 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         {activeSection === "home" && todayAttendance?.checkInAt && <section style={{ ...panelStyle, marginTop: 14 }} aria-label="Today's duty checklist">
           <div className="attendance-eyebrow">Duty role · {dutyRoleLabel || staff.dutyRole || "Unassigned"}</div>
           <h2 style={{ margin: "8px 0 12px", fontSize: 18 }}>Aaj ka checklist</h2>
-          {dailyTaskError && <div className="attendance-error" role="alert">{dailyTaskError}</div>}
+          {dailyTaskError && <div className="attendance-error" role="alert">
+            {dailyTaskError}
+            {todayAttendance?.checkInAt && checklistForToday?.templatesInitialized !== true && (
+              <button type="button" onClick={() => void retryEnsureDailyTaskChecklist()} style={{ marginLeft: 8 }}>
+                Retry checklist
+              </button>
+            )}
+          </div>}
           {taskActionError && <div className="attendance-error" role="alert">{taskActionError}</div>}
           {dailyTaskLoadedDate !== today
             ? <div className="attendance-gps-note" role="status">Checklist load ho raha hai...</div>
