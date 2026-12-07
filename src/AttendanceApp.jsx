@@ -9,7 +9,7 @@ import {
   signOut,
   updatePassword,
 } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { auth } from "./firebase";
 import { db } from "./firebase";
 import {
@@ -213,6 +213,13 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const [gpsWaitSeconds, setGpsWaitSeconds] = useState(0);
   const [gpsPermissionDenied, setGpsPermissionDenied] = useState(false);
   const [pendingAttendanceDraft, setPendingAttendanceDraft] = useState(null);
+  const [dailyTaskRecord, setDailyTaskRecord] = useState(null);
+  const [dailyTaskLoadedDate, setDailyTaskLoadedDate] = useState("");
+  const [dailyTaskError, setDailyTaskError] = useState("");
+  const [taskActionError, setTaskActionError] = useState("");
+  const [taskNoteDrafts, setTaskNoteDrafts] = useState({});
+  const [taskPhotoUploads, setTaskPhotoUploads] = useState({});
+  const [dutyRoleLabel, setDutyRoleLabel] = useState("");
   const bestGpsPositionRef = useRef(null);
   const gpsWatchIdRef = useRef(null);
   const gpsWaiterRef = useRef(null);
@@ -315,6 +322,14 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const todayAttendance = optimisticAttendance?.date === today
     ? optimisticAttendance
     : todayAttendanceRecord?.date === today ? todayAttendanceRecord : null;
+  const checklistForToday = dailyTaskRecord?.date === today && dailyTaskRecord.staffId === staffUid
+    ? dailyTaskRecord
+    : null;
+  const dailyChecklistItems = [
+    ...(checklistForToday?.tasks || []),
+    ...(checklistForToday?.extraTasks || []),
+  ];
+  const pendingChecklistItems = dailyChecklistItems.filter((task) => task.done !== true);
   const todayAttendanceMarked = Boolean(
     todayAttendance?.checkInAt
     && String(todayAttendance.status || "").toLowerCase() !== "pending_approval",
@@ -651,6 +666,46 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       setTodayAttendanceLoadError(getErrorMessage(error));
     });
   }, [authInitialized, staffUid, staff?.mustChangePassword, serverTimeReady, today]);
+
+  useEffect(() => {
+    if (
+      !authInitialized
+      || !staffUid
+      || !staff
+      || staff.mustChangePassword === true
+      || auth.currentUser?.uid !== staffUid
+    ) {
+      setDailyTaskRecord(null);
+      setDailyTaskLoadedDate("");
+      setDailyTaskError("");
+      return undefined;
+    }
+    setDailyTaskRecord(null);
+    setDailyTaskLoadedDate("");
+    const taskRef = doc(db, "dailyTasks", `${staffUid}_${today}`);
+    return onSnapshot(taskRef, (snapshot) => {
+      setDailyTaskRecord(snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null);
+      setDailyTaskLoadedDate(today);
+      setDailyTaskError("");
+    }, (error) => {
+      console.error("Today's duty checklist load failed:", error);
+      setDailyTaskLoadedDate(today);
+      setDailyTaskError(`Aaj ka checklist load nahi hua: ${getErrorMessage(error)}`);
+    });
+  }, [authInitialized, staffUid, staff?.mustChangePassword, today]);
+
+  useEffect(() => {
+    if (!staff?.dutyRole) {
+      setDutyRoleLabel("");
+      return undefined;
+    }
+    return onSnapshot(doc(db, "dutyRoles", staff.dutyRole), (snapshot) => {
+      setDutyRoleLabel(snapshot.exists() ? String(snapshot.data().name || staff.dutyRole) : staff.dutyRole);
+    }, (error) => {
+      console.error("Duty role label load failed:", error);
+      setDutyRoleLabel(staff.dutyRole);
+    });
+  }, [staff?.dutyRole]);
 
   useEffect(() => onSnapshot(doc(db, "settings", "restaurant"), (snapshot) => {
     if (!snapshot.exists()) {
@@ -1205,6 +1260,127 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     setNotice(status === "pending_approval"
       ? "GPS verify nahi ho paya. Aapki attendance admin approval ke liye bhej di gayi hai."
       : t("gpsCheckinSaved"));
+    try {
+      await ensureDailyTaskChecklist(context.date);
+    } catch (error) {
+      console.error("Daily checklist creation failed after check-in:", error);
+      setDailyTaskError(`Check-in save ho gaya, lekin checklist nahi bani: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const ensureDailyTaskChecklist = async (date) => {
+    if (!staffUid) return;
+    const taskRef = doc(db, "dailyTasks", `${staffUid}_${date}`);
+    const templatesSnapshot = await getDocs(collection(db, "taskTemplates"));
+    const tasks = templatesSnapshot.docs
+      .map((entry) => ({ id: entry.id, ...entry.data() }))
+      .filter((task) => staff?.dutyRole && task.dutyRole === staff.dutyRole && task.active !== false)
+      .sort((a, b) => Number(a.order || 0) - Number(b.order || 0))
+      .map((task) => ({
+        taskId: task.id,
+        title: String(task.title || ""),
+        section: ["opening", "service", "closing"].includes(task.section) ? task.section : "service",
+        done: false,
+        doneAt: null,
+        note: "",
+        photoUrl: "",
+        requirePhoto: task.requirePhoto === true,
+        requireNote: task.requireNote === true,
+      }));
+    await runTransaction(db, async (transaction) => {
+      const current = await transaction.get(taskRef);
+      if (current.exists()) return;
+      transaction.set(taskRef, {
+        staffId: staffUid,
+        dutyRole: staff.dutyRole || "",
+        date,
+        tasks,
+        extraTasks: [],
+      });
+    });
+  };
+
+  const updateChecklistItem = async (item, updates, isExtra = false) => {
+    if (!staffUid || dailyTaskRecord?.staffId !== staffUid || dailyTaskRecord.date !== today) {
+      setTaskActionError("Aaj ka checklist load nahi hua. Dobara try karein.");
+      return false;
+    }
+    const field = isExtra ? "extraTasks" : "tasks";
+    const itemKey = isExtra ? item.id : item.taskId;
+    try {
+      const taskRef = doc(db, "dailyTasks", dailyTaskRecord.id);
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(taskRef);
+        if (!snapshot.exists() || snapshot.data().staffId !== staffUid || snapshot.data().date !== today) {
+          throw new Error("Checklist ownership or date could not be verified.");
+        }
+        const nextItems = (snapshot.data()[field] || []).map((entry) => {
+          const entryKey = isExtra ? entry.id : entry.taskId;
+          return entryKey === itemKey ? { ...entry, ...updates } : entry;
+        });
+        if (!nextItems.some((entry) => (isExtra ? entry.id : entry.taskId) === itemKey)) {
+          throw new Error("Task no longer exists in today's checklist.");
+        }
+        transaction.update(taskRef, { [field]: nextItems });
+      });
+      setTaskActionError("");
+      return true;
+    } catch (error) {
+      console.error("Duty checklist task update failed:", error);
+      setTaskActionError(`Task update nahi hua: ${getErrorMessage(error)}`);
+      return false;
+    }
+  };
+
+  const toggleChecklistItem = async (item, isExtra = false, done = false) => {
+    const key = isExtra ? item.id : item.taskId;
+    const note = taskNoteDrafts[key] ?? item.note ?? "";
+    if (done && item.requireNote === true && !String(note).trim()) {
+      setTaskActionError("Is task ko tick karne se pehle note likhein.");
+      return;
+    }
+    if (done && item.requirePhoto === true && !item.photoUrl) {
+      setTaskActionError("Is task ko tick karne se pehle photo upload karein.");
+      return;
+    }
+    const saved = await updateChecklistItem(item, { done, doneAt: done ? Date.now() : null, note }, isExtra);
+    if (saved) setTaskNoteDrafts((current) => ({ ...current, [key]: note }));
+  };
+
+  const saveChecklistNote = async (item, isExtra = false) => {
+    const key = isExtra ? item.id : item.taskId;
+    const note = taskNoteDrafts[key] ?? item.note ?? "";
+    if (item.done === true && item.requireNote === true && !String(note).trim()) {
+      setTaskActionError("Done task ka required note khali nahi ho sakta.");
+      return;
+    }
+    await updateChecklistItem(item, { note }, isExtra);
+  };
+
+  const uploadChecklistPhoto = async (item, file, isExtra = false) => {
+    if (!file) return;
+    const key = isExtra ? item.id : item.taskId;
+    setTaskPhotoUploads((current) => ({ ...current, [key]: true }));
+    setTaskActionError("");
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("upload_preset", "eatpark_uploads");
+      formData.append("folder", "eatpark_daily_tasks");
+      const response = await fetch("https://api.cloudinary.com/v1_1/nnddxvcn/image/upload", {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) throw new Error(`Cloudinary upload failed (${response.status}).`);
+      const result = await response.json();
+      if (!result.secure_url) throw new Error("Cloudinary did not return a secure photo URL.");
+      await updateChecklistItem(item, { photoUrl: result.secure_url }, isExtra);
+    } catch (error) {
+      console.error("Duty checklist photo upload failed:", error);
+      setTaskActionError(`Photo upload nahi hui: ${getErrorMessage(error)}`);
+    } finally {
+      setTaskPhotoUploads((current) => ({ ...current, [key]: false }));
+    }
   };
 
   const submitPendingAttendance = async () => {
@@ -1545,7 +1721,10 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   };
 
   const logout = async () => {
-    if (!window.confirm(t("logoutConfirm"))) return;
+    const pendingTaskWarning = pendingChecklistItems.length
+      ? `Aaj ke pending tasks (${pendingChecklistItems.length}):\n${pendingChecklistItems.map((task) => `- ${task.title}`).join("\n")}\n\nPhir bhi logout/check-out karna hai?`
+      : t("logoutConfirm");
+    if (!window.confirm(pendingTaskWarning)) return;
     setAttendanceError("");
     try {
       await signOut(auth);
@@ -1889,6 +2068,65 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
               )}
             </div>
           )}
+        </section>}
+
+        {activeSection === "home" && todayAttendance?.checkInAt && <section style={{ ...panelStyle, marginTop: 14 }} aria-label="Today's duty checklist">
+          <div className="attendance-eyebrow">Duty role · {dutyRoleLabel || staff.dutyRole || "Unassigned"}</div>
+          <h2 style={{ margin: "8px 0 12px", fontSize: 18 }}>Aaj ka checklist</h2>
+          {dailyTaskError && <div className="attendance-error" role="alert">{dailyTaskError}</div>}
+          {taskActionError && <div className="attendance-error" role="alert">{taskActionError}</div>}
+          {dailyTaskLoadedDate !== today
+            ? <div className="attendance-gps-note" role="status">Checklist load ho raha hai...</div>
+            : !checklistForToday
+              ? <div className="attendance-gps-note" role="status">Aaj ke liye checklist abhi available nahi hai.</div>
+              : <>
+                {["opening", "service", "closing"].map((section) => {
+                  const sectionTasks = (checklistForToday.tasks || []).filter((task) => task.section === section);
+                  return (
+                    <section key={section} style={{ marginTop: 12 }}>
+                      <h3 style={{ margin: "0 0 7px", fontSize: 14, textTransform: "capitalize" }}>{section}</h3>
+                      {!sectionTasks.length && <div style={{ color: "#9ba8ba", fontSize: 12 }}>No tasks</div>}
+                      {sectionTasks.map((task) => (
+                        <article key={task.taskId} style={{ display: "grid", gap: 8, padding: 10, marginTop: 7, border: "1px solid rgba(255,255,255,0.09)", borderRadius: 10 }}>
+                          <label style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13, fontWeight: 700 }}>
+                            <input type="checkbox" checked={task.done === true} disabled={Boolean(taskPhotoUploads[task.taskId])} onChange={(event) => void toggleChecklistItem(task, false, event.target.checked)} />
+                            <span>{task.title}{task.requireNote ? " · Note required" : ""}{task.requirePhoto ? " · Photo required" : ""}</span>
+                          </label>
+                          {task.doneAt && <small style={{ color: "#9ba8ba" }}>Done at {formatIndiaTime(task.doneAt)}</small>}
+                          <textarea rows={2} value={taskNoteDrafts[task.taskId] ?? task.note ?? ""} onChange={(event) => setTaskNoteDrafts((current) => ({ ...current, [task.taskId]: event.target.value }))} onBlur={() => void saveChecklistNote(task)} placeholder={task.requireNote ? "Required note" : "Optional note"} style={dashboardInputStyle} />
+                          <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11 }}>
+                            {task.photoUrl && <a href={task.photoUrl} target="_blank" rel="noopener noreferrer" style={{ color: "#f2a271" }}>View uploaded photo</a>}
+                            Upload photo{task.requirePhoto ? " (required)" : " (optional)"}
+                            <input type="file" accept="image/*" disabled={Boolean(taskPhotoUploads[task.taskId])} onChange={(event) => void uploadChecklistPhoto(task, event.target.files?.[0], false)} />
+                            {taskPhotoUploads[task.taskId] && <span role="status">Photo uploading...</span>}
+                          </label>
+                        </article>
+                      ))}
+                    </section>
+                  );
+                })}
+                {(checklistForToday.extraTasks || []).length > 0 && (
+                  <section style={{ marginTop: 12 }}>
+                    <h3 style={{ margin: "0 0 7px", fontSize: 14 }}>Extra tasks</h3>
+                    {(checklistForToday.extraTasks || []).map((task) => (
+                      <article key={task.id} style={{ display: "grid", gap: 8, padding: 10, marginTop: 7, border: "1px solid rgba(255,255,255,0.09)", borderRadius: 10 }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13, fontWeight: 700 }}>
+                          <input type="checkbox" checked={task.done === true} disabled={Boolean(taskPhotoUploads[task.id])} onChange={(event) => void toggleChecklistItem(task, true, event.target.checked)} />
+                          <span>{task.title}{task.deadline ? ` · Due ${new Date(task.deadline).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` : ""}</span>
+                        </label>
+                        {task.doneAt && <small style={{ color: "#9ba8ba" }}>Done at {formatIndiaTime(task.doneAt)}</small>}
+                        <textarea rows={2} value={taskNoteDrafts[task.id] ?? task.note ?? ""} onChange={(event) => setTaskNoteDrafts((current) => ({ ...current, [task.id]: event.target.value }))} onBlur={() => void saveChecklistNote(task, true)} placeholder="Optional note" style={dashboardInputStyle} />
+                        {task.photoUrl && <a href={task.photoUrl} target="_blank" rel="noopener noreferrer" style={{ color: "#f2a271" }}>View uploaded photo</a>}
+                        <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11 }}>
+                          Upload photo (optional)
+                          <input type="file" accept="image/*" disabled={Boolean(taskPhotoUploads[task.id])} onChange={(event) => void uploadChecklistPhoto(task, event.target.files?.[0], true)} />
+                          {taskPhotoUploads[task.id] && <span role="status">Photo uploading...</span>}
+                        </label>
+                      </article>
+                    ))}
+                  </section>
+                )}
+              </>}
         </section>}
 
         {activeSection === "profile" && <section style={{ ...panelStyle, marginTop: 16 }} aria-label="Staff profile">
