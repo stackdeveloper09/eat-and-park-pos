@@ -1273,7 +1273,10 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       !staffUid
       || !todayAttendance?.checkInAt
       || dailyTaskLoadedDate !== today
-      || checklistForToday?.templatesInitialized === true
+      || (
+        checklistForToday?.templatesInitialized === true
+        && (checklistForToday.dutyRole || "") === (staff?.dutyRole || "")
+      )
     ) {
       return undefined;
     }
@@ -1293,6 +1296,8 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     todayAttendance?.checkInAt,
     dailyTaskLoadedDate,
     checklistForToday?.templatesInitialized,
+    checklistForToday?.dutyRole,
+    staff?.dutyRole,
     ensureDailyTaskChecklist,
   ]);
 

@@ -180,12 +180,18 @@ exports.ensureDailyTaskChecklist = functions.https.onCall(async (data, context) 
       if (existing.staffId !== uid || existing.date !== date) {
         throw new functions.https.HttpsError("failed-precondition", "Existing daily checklist is invalid.");
       }
-      if (existing.templatesInitialized === true) return false;
+      if (
+        existing.templatesInitialized === true &&
+        (existing.dutyRole || "") === (staff.dutyRole || "")
+      ) {
+        return false;
+      }
       const existingTasks = Array.isArray(existing.tasks) ? existing.tasks : [];
       const existingIds = new Set(existingTasks.map((task) => task.taskId));
       const missingTasks = tasks.filter((task) => !existingIds.has(task.taskId));
       transaction.update(taskRef, {
         tasks: [...existingTasks, ...missingTasks],
+        dutyRole: staff.dutyRole || "",
         templatesInitialized: true,
       });
       return missingTasks.length > 0;
