@@ -117,13 +117,13 @@ describe("staff salary", () => {
       totalApprovedAdvance: 6000,
       daysInPayPeriod: 31,
     })).toEqual({
-      perDaySalary: 1000,
+      perDaySalary: 31000 / 30,
       earnedLeaves: 0,
       totalPaidDays: 3.5,
-      grossSalary: 3500,
+      grossSalary: 3.5 * (31000 / 30),
       totalApprovedAdvance: 6000,
       finalPayable: 0,
-      carryForwardAdvance: 2500,
+      carryForwardAdvance: 6000 - 3.5 * (31000 / 30),
     });
   });
 

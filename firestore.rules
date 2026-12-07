@@ -91,6 +91,20 @@ service cloud.firestore {
         && getAfter(requestPath).data.vendorId == request.resource.data.vendorId
         && matchesVendorPaymentExpense(id, request.resource.data, payment);
     }
+    function canCreateStaffVendorPaymentExpense(id) {
+      let rawSourceId = request.resource.data.get('sourceId', '');
+      let sourceId = rawSourceId is string && rawSourceId.size() > 0 ? rawSourceId : '__invalid__';
+      let paymentPath = /databases/$(db)/documents/vendorPayments/$(sourceId);
+      let payment = existsAfter(paymentPath) ? getAfter(paymentPath).data : {};
+      return request.resource.data.keys().hasOnly([
+          'date', 'amount', 'category', 'vendorId', 'vendorName', 'mode', 'note',
+          'reference', 'utr', 'sourceId', 'by', 'createdAt'
+        ])
+        && rawSourceId is string
+        && id == 'vendor-payment-' + sourceId
+        && existsAfter(paymentPath)
+        && matchesVendorPaymentExpense(id, request.resource.data, payment);
+    }
     function canUpdateVendorPaymentExpense(id) {
       let rawSourceId = resource.data.get('sourceId', '');
       let sourceId = rawSourceId is string && rawSourceId.size() > 0 ? rawSourceId : '__invalid__';
@@ -252,7 +266,11 @@ service cloud.firestore {
       let serverTimeDoc = /databases/$(db)/documents/attendanceServerTime/$(request.auth.uid);
       let serverTimeExists = exists(serverTimeDoc);
       let serverTime = serverTimeExists ? get(serverTimeDoc).data.serverTime : request.time;
-      return id == d.staffId + '_' + d.date
+      return staffProfile.get('active', true) != false
+        && staffProfile.get('role', '') in [
+          'admin', 'owner', 'manager', 'chef', 'cashier', 'waiter', 'delivery', 'staff'
+        ]
+        && id == d.staffId + '_' + d.date
         && d.keys().hasOnly([
           'staffId', 'date', 'status', 'distanceMeters', 'accuracyMeters', 'source',
           'markedBy', 'checkInAt', 'shiftId', 'shiftName',
@@ -320,6 +338,9 @@ service cloud.firestore {
       let before = resource.data;
       let after = request.resource.data;
       return !(before.get('paid', false) == true && after.get('paid', false) != true)
+        && !(before.get('paid', false) == true
+          && after.get('finalTotal', before.get('finalTotal', null))
+            != before.get('finalTotal', null))
         && !(before.get('status', '') == 'cancelled' && after.get('status', '') != 'cancelled')
         && after.get('billDiscountPct', 0) <= before.get('billDiscountPct', 0);
     }
@@ -400,7 +421,28 @@ service cloud.firestore {
           && taskId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           && (!exists(/databases/$(db)/documents/dailyTasks/$(taskId))
             || resource.data.staffId == request.auth.uid));
-      allow create, update, delete: if isAdminOrOwner();
+      allow create: if isAdminOrOwner()
+        || (isStaff()
+          && taskId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.keys().hasOnly([
+            'staffId', 'dutyRole', 'date', 'tasks', 'extraTasks', 'templatesInitialized'
+          ])
+          && request.resource.data.keys().hasAll([
+            'staffId', 'dutyRole', 'date', 'tasks', 'extraTasks', 'templatesInitialized'
+          ])
+          && request.resource.data.staffId == request.auth.uid
+          && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && taskId == request.auth.uid + '_' + request.resource.data.date
+          && exists(/databases/$(db)/documents/attendance/$(taskId))
+          && get(/databases/$(db)/documents/attendance/$(taskId)).data.get('checkInAt', null) is number
+          && request.resource.data.dutyRole
+            == get(/databases/$(db)/documents/staff/$(request.auth.uid)).data.get('dutyRole', '')
+          && request.resource.data.tasks is list
+          && request.resource.data.tasks.size() == 0
+          && request.resource.data.extraTasks is list
+          && request.resource.data.extraTasks.size() == 0
+          && request.resource.data.templatesInitialized == false);
+      allow update, delete: if isAdminOrOwner();
     }
 
     match /staffPayroll/{uid} {
@@ -706,7 +748,7 @@ service cloud.firestore {
             && request.resource.data.keys().hasAll(['leaveRequestId'])
             && request.resource.data.leaveRequestId is string
             && exists(/databases/$(db)/documents/leaveRequests/$(request.resource.data.leaveRequestId)))))
-        || ((isStaff() || isDelivery()) && validStaffAttendance(id));
+        || validStaffAttendance(id);
       allow update: if (isAdmin()
         && request.resource.data.keys().hasOnly([
           'staffId', 'date', 'status', 'markedBy', 'source', 'leaveRequestId',
@@ -729,7 +771,7 @@ service cloud.firestore {
             && request.resource.data.keys().hasAll(['leaveRequestId'])
             && request.resource.data.leaveRequestId is string
             && exists(/databases/$(db)/documents/leaveRequests/$(request.resource.data.leaveRequestId)))))
-        || ((isStaff() || isDelivery())
+        || (isStaff()
           && id == resource.data.staffId + '_' + resource.data.date
           && resource.data.staffId == request.auth.uid
           && resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
@@ -748,7 +790,7 @@ service cloud.firestore {
           && (request.resource.data.status == resource.data.status
             || (resource.data.get('status', '') == 'checkout_missed'
               && request.resource.data.status == 'Present')))
-        || ((isStaff() || isDelivery())
+        || (isStaff()
           && id == resource.data.staffId + '_' + resource.data.date
           && resource.data.staffId == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys()
@@ -758,7 +800,7 @@ service cloud.firestore {
           && (request.resource.data.status == resource.data.status
             || (resource.data.get('status', '') == 'checkout_missed'
               && request.resource.data.status == 'Present')))
-        || ((isStaff() || isDelivery())
+        || (isStaff()
           && id == resource.data.staffId + '_' + resource.data.date
           && resource.data.staffId == request.auth.uid
           && resource.data.get('checkInAt', null) == null
@@ -781,16 +823,19 @@ service cloud.firestore {
     // ✅ FIXED — Delivery + customer cancel
     // ============================================================
     match /orders/{id} {
-      allow create: if signedIn()
+      allow create: if (signedIn()
         && id.matches('^o[a-z0-9]{6,40}$')
         && request.resource.data.createdBy == request.auth.uid
-        && ((isStaff() && (isAdmin() || staffCreateOk())) || validCustomerOrder());
+        && isStaff() && (isAdmin() || staffCreateOk()))
+        || (id.matches('^[A-Za-z0-9]{20}$')
+          && request.resource.data.createdBy == 'customer_qr'
+          && validCustomerOrder());
 
       allow read: if isStaff()
         || (isDelivery() && resource.data.orderType == 'parcel')
         || (signedIn() && resource.data.createdBy == request.auth.uid);
 
-      allow update: if (isStaff() && (isAdmin() || staffEditOk()))
+      allow update: if (isStaff() && !isDelivery() && (isAdmin() || staffEditOk()))
         || (isDelivery() && resource.data.orderType == 'parcel'
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['status', 'paid', 'paymentStatus', 'deliveredAt', 'deliveredBy'])
@@ -860,10 +905,15 @@ service cloud.firestore {
     }
 
     match /expenses/{id} {
-      allow read: if signedIn();
-      allow create: if isStaff()
-        && (!('sourceId' in request.resource.data) || isAdmin());
-      allow update, delete: if isAdmin();
+      allow read: if isStaff()
+        || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
+      allow create: if (isStaff()
+          && (!('sourceId' in request.resource.data)
+            || isAdmin()
+            || canCreateStaffVendorPaymentExpense(id)))
+        || canVendorSyncConfirmedPaymentExpense(id);
+      allow update: if isAdmin() || canUpdateVendorPaymentExpense(id);
+      allow delete: if isAdmin() || canDeleteVendorPaymentExpense(id);
     }
     match /vendors/{id} {
       allow read: if isStaff()

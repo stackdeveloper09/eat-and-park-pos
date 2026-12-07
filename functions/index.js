@@ -2,6 +2,11 @@ const functions = require("firebase-functions");
 const admin = require("firebase-admin");
 const crypto = require("node:crypto");
 const nodemailer = require("nodemailer");
+const {
+  buildDailyTaskItems,
+  mergeDailyTaskItems,
+  dailyTaskDocumentId,
+} = require("./dailyTaskChecklist");
 const { defineSecret } = require("firebase-functions/params");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 
@@ -156,23 +161,11 @@ exports.ensureDailyTaskChecklist = functions.https.onCall(async (data, context) 
   }
 
   const templatesSnapshot = await admin.firestore().collection("taskTemplates").get();
-  const tasks = templatesSnapshot.docs
-    .map((entry) => ({ id: entry.id, ...entry.data() }))
-    .filter((task) => staff.dutyRole && task.dutyRole === staff.dutyRole && task.active !== false)
-    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0))
-    .map((task) => ({
-      taskId: task.id,
-      title: String(task.title || ""),
-      section: ["opening", "service", "closing"].includes(task.section) ? task.section : "service",
-      done: false,
-      doneAt: null,
-      note: "",
-      photoUrl: "",
-      requirePhoto: task.requirePhoto === true,
-      requireNote: task.requireNote === true,
-    }))
-    .filter((task) => task.title);
-  const taskRef = admin.firestore().collection("dailyTasks").doc(`${uid}_${date}`);
+  const tasks = buildDailyTaskItems(
+    templatesSnapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })),
+    staff.dutyRole,
+  );
+  const taskRef = admin.firestore().collection("dailyTasks").doc(dailyTaskDocumentId(uid, date));
   const created = await admin.firestore().runTransaction(async (transaction) => {
     const current = await transaction.get(taskRef);
     if (current.exists) {
@@ -186,15 +179,13 @@ exports.ensureDailyTaskChecklist = functions.https.onCall(async (data, context) 
       ) {
         return false;
       }
-      const existingTasks = Array.isArray(existing.tasks) ? existing.tasks : [];
-      const existingIds = new Set(existingTasks.map((task) => task.taskId));
-      const missingTasks = tasks.filter((task) => !existingIds.has(task.taskId));
+      const mergedTasks = mergeDailyTaskItems(existing.tasks, tasks);
       transaction.update(taskRef, {
-        tasks: [...existingTasks, ...missingTasks],
+        tasks: mergedTasks,
         dutyRole: staff.dutyRole || "",
         templatesInitialized: true,
       });
-      return missingTasks.length > 0;
+      return mergedTasks.length > (Array.isArray(existing.tasks) ? existing.tasks.length : 0);
     }
     transaction.create(taskRef, {
       staffId: uid,

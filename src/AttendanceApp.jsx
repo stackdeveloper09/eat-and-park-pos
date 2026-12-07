@@ -2076,7 +2076,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
           <h2 style={{ margin: "8px 0 12px", fontSize: 18 }}>Aaj ka checklist</h2>
           {dailyTaskError && <div className="attendance-error" role="alert">
             {dailyTaskError}
-            {todayAttendance?.checkInAt && checklistForToday?.templatesInitialized !== true && (
+            {todayAttendance?.checkInAt && (
               <button type="button" onClick={() => void retryEnsureDailyTaskChecklist()} style={{ marginLeft: 8 }}>
                 Retry checklist
               </button>
@@ -2088,6 +2088,11 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
             : !checklistForToday
               ? <div className="attendance-gps-note" role="status">Aaj ke liye checklist abhi available nahi hai.</div>
               : <>
+                {!staff?.dutyRole
+                  ? <div className="attendance-gps-note" role="status">Duty role assign nahi hai. Admin se duty role assign karwaein.</div>
+                  : checklistForToday.templatesInitialized === true && !checklistForToday.tasks?.length
+                    ? <div className="attendance-gps-note" role="status">Is role ka checklist nahi bana.</div>
+                    : null}
                 {["opening", "service", "closing"].map((section) => {
                   const sectionTasks = (checklistForToday.tasks || []).filter((task) => task.section === section);
                   return (

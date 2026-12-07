@@ -104,6 +104,29 @@ describe("settings", () => {
 });
 
 describe("orders", () => {
+  test("public QR customers can place a validated parcel order", async () => {
+    await assertSucceeds(setDoc(doc(anon(), "orders/AbCdEf0123456789GhIj"), {
+      customerName: "Guest",
+      table: 0,
+      orderType: "parcel",
+      status: "new",
+      paid: false,
+      items: [{ itemId: "tea", name: "Tea", price: 20, qty: 1 }],
+      subtotal: 20,
+      finalTotal: 20,
+      createdBy: "customer_qr",
+      paymentStatus: "pending",
+    }));
+    await assertFails(setDoc(doc(anon(), "orders/ZyXwVu9876543210LmNo"), {
+      table: 0,
+      orderType: "parcel",
+      status: "served",
+      paid: false,
+      items: [{ itemId: "tea", name: "Tea", price: 20, qty: 1 }],
+      finalTotal: 20,
+      createdBy: "customer_qr",
+    }));
+  });
   test("waiter cannot change total on paid order", () => assertFails(updateDoc(doc(as("w1"), "orders/paid1"), { finalTotal: 1 })));
   test("waiter can change status on paid order", () => assertSucceeds(updateDoc(doc(as("w1"), "orders/paid1"), { status: "served" })));
   test("owner can undo paid", () => assertSucceeds(updateDoc(doc(as("o1"), "orders/paid1"), { paid: false })));
@@ -153,11 +176,35 @@ describe("duty roles and daily tasks", () => {
     }));
     await assertSucceeds(updateDoc(doc(as("o1"), `dailyTasks/w1_${today}`), { extraTasks: [] }));
   });
+
+  test("staff can create only their own empty checklist after check-in", async () => {
+    const today = todayIndiaKey();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `attendance/w4_${today}`), {
+        staffId: "w4",
+        date: today,
+        checkInAt: Date.now(),
+      });
+    });
+    const ownPlaceholder = {
+      staffId: "w4",
+      dutyRole: "",
+      date: today,
+      tasks: [],
+      extraTasks: [],
+      templatesInitialized: false,
+    };
+    await assertSucceeds(setDoc(doc(as("w4"), `dailyTasks/w4_${today}`), ownPlaceholder));
+    await assertFails(setDoc(doc(as("w1"), `dailyTasks/w4_${today}`), ownPlaceholder));
+    await assertFails(updateDoc(doc(as("w4"), `dailyTasks/w4_${today}`), {
+      tasks: [{ taskId: "forged", title: "Forged task", done: true }],
+    }));
+  });
 });
 
 describe("other collections", () => {
-  test("waiter can write auditLog", () => assertSucceeds(addDoc(collection(as("w1"), "auditLog"), { action: "x" })));
-  test("waiter cannot read auditLog", () => assertFails(getDocs(collection(as("w1"), "auditLog"))));
+  test("waiter can write auditLogs", () => assertSucceeds(addDoc(collection(as("w1"), "auditLogs"), { action: "x" })));
+  test("waiter cannot read auditLogs", () => assertFails(getDocs(collection(as("w1"), "auditLogs"))));
   test("waiter can add expense", () => assertSucceeds(addDoc(collection(as("w1"), "expenses"), { amount: 5 })));
   test("waiter cannot delete expense", () => assertFails(deleteDoc(doc(as("w1"), "expenses/e1"))));
   test("waiter can read inventory", () => assertSucceeds(getDoc(doc(as("w1"), "inventory/items"))));
@@ -264,8 +311,8 @@ describe("other collections", () => {
       vendorId: vendor.id, amount: 40, mode: "credit", category: "Grocery",
       date: "2026-11-30", createdAt: Date.now(),
     });
-    await assertSucceeds(updateDoc(doc(waiterDb, "expenses", expense.id), { amount: 45 }));
-    await assertSucceeds(deleteDoc(doc(waiterDb, "expenses", expense.id)));
+    await assertFails(updateDoc(doc(waiterDb, "expenses", expense.id), { amount: 45 }));
+    await assertFails(deleteDoc(doc(waiterDb, "expenses", expense.id)));
     const requirement = await addDoc(collection(waiterDb, "vendorRequirements"), {
       vendorId: vendor.id, category: "Grocery & Dry Goods",
       items: [{ name: "Rice", quantity: 2, unit: "kg", unitPrice: 50, total: 100 }],
@@ -280,12 +327,13 @@ describe("other collections", () => {
     });
     await assertSucceeds(updateDoc(doc(waiterDb, "vendorPayments", payment.id), { amount: 12 }));
     await assertSucceeds(deleteDoc(doc(waiterDb, "vendorPayments", payment.id)));
-    const request = await addDoc(collection(waiterDb, "vendorPaymentRequests"), {
+    const adminDb = as("a1");
+    const request = await addDoc(collection(adminDb, "vendorPaymentRequests"), {
       vendorId: vendor.id, amount: 20, note: "", mode: "cash",
       date: "2026-11-30", status: "Pending", createdAt: Date.now(),
     });
-    await assertSucceeds(updateDoc(doc(waiterDb, "vendorPaymentRequests", request.id), { status: "Rejected" }));
-    await assertSucceeds(deleteDoc(doc(waiterDb, "vendorPaymentRequests", request.id)));
+    await assertSucceeds(updateDoc(doc(adminDb, "vendorPaymentRequests", request.id), { status: "Rejected" }));
+    await assertSucceeds(deleteDoc(doc(adminDb, "vendorPaymentRequests", request.id)));
     await assertSucceeds(deleteDoc(doc(waiterDb, "vendorRequirements", requirement.id)));
     await assertSucceeds(deleteDoc(doc(waiterDb, "vendors", vendor.id)));
   });
@@ -423,12 +471,20 @@ describe("other collections", () => {
     const paymentId = "expense-sync-test";
     const paymentRef = doc(staffDb, "vendorPayments", paymentId);
     const expenseRef = doc(staffDb, "expenses", `vendor-payment-${paymentId}`);
-    await assertSucceeds(setDoc(paymentRef, {
+    const payment = {
       vendorId: "vendor1", amount: 40, mode: "upi", date: "2026-12-01", reference: "UTR-1",
-    }));
-    await assertSucceeds(setDoc(expenseRef, {
+    };
+    const expense = {
       sourceId: paymentId, category: "Vendor Payment", vendorId: "vendor1", vendorName: "Ramesh",
       amount: 40, mode: "upi", date: "2026-12-01", reference: "UTR-1", utr: "UTR-1",
+    };
+    const createBatch = writeBatch(staffDb);
+    createBatch.set(paymentRef, payment);
+    createBatch.set(expenseRef, expense);
+    await assertSucceeds(createBatch.commit());
+    await assertFails(setDoc(doc(staffDb, "expenses/vendor-payment-unlinked"), {
+      ...expense,
+      sourceId: "missing-payment",
     }));
     await assertFails(updateDoc(expenseRef, { amount: 50 }));
 
@@ -639,13 +695,13 @@ describe("other collections", () => {
     await assertSucceeds(updateDoc(doc(as("w1"), "leaveRequests", pending.id), {
       status: "cancelled", cancelledAt: Date.now(),
     }));
-    const other = await env.withSecurityRulesDisabled(async (ctx) => {
-      const ref = doc(ctx.firestore(), "leaveRequests/for-w1");
+    const other = "for-w1";
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const ref = doc(ctx.firestore(), `leaveRequests/${other}`);
       await setDoc(ref, {
         staffId: "a1", staffName: "Admin", fromDate: "2026-11-20", toDate: "2026-11-21",
         type: "Paid Leave", reason: "Family", status: "pending", createdAt: Date.now(),
       });
-      return ref.id;
     });
     await assertFails(getDoc(doc(as("w1"), "leaveRequests", other)));
     await assertFails(addDoc(collection(as("w1"), "leaveRequests"), {
@@ -873,6 +929,9 @@ describe("other collections", () => {
   });
   test("staff can create only today's canonical self attendance", async () => {
     const today = todayIndiaKey();
+    await assertSucceeds(setDoc(doc(as("w1"), "attendanceServerTime/w1"), {
+      serverTime: serverTimestamp(),
+    }));
     const attendanceRef = doc(as("w1"), `attendance/w1_${today}`);
     await assertSucceeds(setDoc(attendanceRef, {
       staffId: "w1", date: today, status: "present", source: "gps", markedBy: "staff",
@@ -888,6 +947,11 @@ describe("other collections", () => {
   });
   test("GPS outside is rejected while unverifiable attendance is pending approval", async () => {
     const today = todayIndiaKey();
+    for (const uid of ["c1", "w2", "w3"]) {
+      await assertSucceeds(setDoc(doc(as(uid), `attendanceServerTime/${uid}`), {
+        serverTime: serverTimestamp(),
+      }));
+    }
     await assertFails(setDoc(doc(as("c1"), `attendance/c1_${today}`), {
       staffId: "c1", date: today, status: "present", source: "gps", markedBy: "staff",
       distanceMeters: 201, accuracyMeters: 100, checkInAt: Date.now(), verified: true,
@@ -908,6 +972,9 @@ describe("other collections", () => {
     await assertSucceeds(setDoc(clockRef, { serverTime: serverTimestamp() }));
     await assertFails(updateDoc(clockRef, { serverTime: Date.now() }));
     await assertSucceeds(updateDoc(doc(as("a1"), "staff/wskip"), { skipGeofence: true }));
+    await assertSucceeds(setDoc(doc(as("wskip"), "attendanceServerTime/wskip"), {
+      serverTime: serverTimestamp(),
+    }));
     await assertSucceeds(setDoc(doc(as("wskip"), `attendance/wskip_${today}`), {
       staffId: "wskip", date: today, status: "present", source: "manual", markedBy: "staff",
       checkInAt: Date.now(), verified: true,
@@ -925,6 +992,11 @@ describe("other collections", () => {
         staffId: "w3", date: today, status: "Present", markedBy: "admin", source: "manual",
       });
     });
+    for (const uid of ["w2", "w3"]) {
+      await assertSucceeds(setDoc(doc(as(uid), `attendanceServerTime/${uid}`), {
+        serverTime: serverTimestamp(),
+      }));
+    }
     const checkIn = {
       date: today, status: "present", source: "gps", markedBy: "staff",
       distanceMeters: 80, accuracyMeters: 25, checkInAt: Date.now(), verified: true,
