@@ -43,6 +43,28 @@ import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServer
 import { ROLES } from "./lib/roles";
 
 const ATTENDANCE_STATUSES = ["Present", "Half Day", "Late", "Absent", "Paid Leave"];
+const DEFAULT_DUTY_ROLES = [
+  { id: "captain", name: "Captain" },
+  { id: "waiter", name: "Waiter" },
+  { id: "cashier", name: "Cashier" },
+  { id: "kitchen", name: "Kitchen" },
+  { id: "parcel", name: "Parcel" },
+  { id: "helper", name: "Helper" },
+];
+const DEFAULT_DUTY_TASKS = [
+  { dutyRole: "waiter", title: "Table setup", section: "opening" },
+  { dutyRole: "waiter", title: "Repeat order back to guest", section: "service" },
+  { dutyRole: "waiter", title: "30-minute floor round", section: "service" },
+  { dutyRole: "waiter", title: "Clear and reset tables", section: "closing" },
+  { dutyRole: "cashier", title: "Count opening cash float", section: "opening" },
+  { dutyRole: "cashier", title: "Check bill against order", section: "service" },
+  { dutyRole: "cashier", title: "Enter advances and dues", section: "service" },
+  { dutyRole: "cashier", title: "Match closing cash", section: "closing" },
+  { dutyRole: "captain", title: "Team briefing", section: "opening" },
+  { dutyRole: "captain", title: "30-minute floor rounds", section: "service" },
+  { dutyRole: "captain", title: "Follow up on KOTs", section: "service" },
+  { dutyRole: "captain", title: "Complete daily report", section: "closing" },
+];
 const NOTIFICATION_RECIPIENT_ROLES = ["chef", "cashier", "waiter", "delivery", "staff"];
 const TABS = [
   { id: "staff", label: "Staff Management" },
@@ -80,6 +102,14 @@ function getStaffId(record) {
 function displayStaffName(member) {
   return String(member?.name || member?.fullName || member?.displayName || member?.staffName || "").trim();
 }
+function dutyRoleIdFromName(name) {
+  return String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function defaultTaskId(task) {
+  return `default-${task.dutyRole}-${dutyRoleIdFromName(task.title)}`;
+}
+
 
 function staffPhone(member) {
   return String(member?.phone || member?.whatsapp || member?.whatsappNumber || member?.phoneNumber || member?.mobile || "").trim();
@@ -182,6 +212,30 @@ export default function Staff({ C, isMobile }) {
   const attendanceDateRef = useRef("");
   const todayIST = attendanceToday || getTodayIST();
   const [attendanceServerMinutes, setAttendanceServerMinutes] = useState(null);
+  const [dutyRoles, setDutyRoles] = useState([]);
+  const [taskTemplates, setTaskTemplates] = useState([]);
+  const [dailyTaskRecords, setDailyTaskRecords] = useState([]);
+  const [dutyTaskError, setDutyTaskError] = useState("");
+  const [dutyRoleDraft, setDutyRoleDraft] = useState("");
+  const [dutyRoleNameDrafts, setDutyRoleNameDrafts] = useState({});
+  const [templateDraft, setTemplateDraft] = useState({
+    dutyRole: "",
+    title: "",
+    section: "opening",
+    requirePhoto: false,
+    requireNote: false,
+  });
+  const [editingTemplateId, setEditingTemplateId] = useState("");
+  const [extraTaskDraft, setExtraTaskDraft] = useState({
+    targetType: "staff",
+    targetId: "",
+    title: "",
+    date: getTodayIST(),
+    deadline: "",
+  });
+  const [assigningExtraTask, setAssigningExtraTask] = useState(false);
+  const [progressDate, setProgressDate] = useState(getTodayIST());
+  const dutyRoleSeedAttempted = useRef(false);
   const [members, setMembers] = useState([]);
   const [shifts, setShifts] = useState(DEFAULT_SHIFTS);
   const [shiftDrafts, setShiftDrafts] = useState(DEFAULT_SHIFTS);
@@ -245,6 +299,7 @@ export default function Staff({ C, isMobile }) {
     email: "",
     phone: "",
     name: "",
+    dutyRole: "",
     role: "staff",
     monthlySalary: "",
     active: true,
@@ -268,6 +323,12 @@ export default function Staff({ C, isMobile }) {
   });
 
   const currentAdminRole = members.find((member) => member.id === auth.currentUser?.uid)?.role;
+  const canManageDutyTasks = ["admin", "owner"].includes(String(currentAdminRole || "").toLowerCase());
+  const canAssignDutyTasks = canManageDutyTasks || currentAdminMember?.dutyRole === "captain";
+  const dutyRoleLabels = useMemo(
+    () => Object.fromEntries(dutyRoles.map((role) => [role.id, role.name])),
+    [dutyRoles],
+  );
   const currentAdminMember = members.find((member) => member.id === auth.currentUser?.uid);
   const canSendStaffNotifications = currentAdminMember?.active !== false
     && ["admin", "owner", "manager"].includes(String(currentAdminRole || "").toLowerCase());
@@ -351,6 +412,69 @@ export default function Staff({ C, isMobile }) {
     });
     return unsubscribe;
   }, [shifts]);
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "dutyRoles"), (snapshot) => {
+      const roles = snapshot.docs
+        .map((entry) => ({ id: entry.id, ...entry.data() }))
+        .sort((a, b) => Number(a.order || 0) - Number(b.order || 0) || String(a.name || "").localeCompare(String(b.name || "")));
+      setDutyRoles(roles);
+      setDutyTaskError("");
+      if (!roles.length && canManageDutyTasks && !dutyRoleSeedAttempted.current) {
+        dutyRoleSeedAttempted.current = true;
+        const batch = writeBatch(db);
+        DEFAULT_DUTY_ROLES.forEach((role, index) => {
+          batch.set(doc(db, "dutyRoles", role.id), {
+            name: role.name,
+            active: true,
+            order: index,
+            createdAt: Date.now(),
+          });
+        });
+        batch.commit().catch((error) => {
+          console.error("Default duty roles seed failed:", error);
+          setDutyTaskError(`Default duty roles save nahi hue: ${getErrorMessage(error)}`);
+        });
+      }
+    }, (error) => {
+      console.error("Duty roles load failed:", error);
+      setDutyTaskError(`Duty roles load nahi hue: ${getErrorMessage(error)}`);
+    });
+    return unsubscribe;
+  }, [canManageDutyTasks]);
+
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "taskTemplates"), (snapshot) => {
+      setTaskTemplates(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))
+        .sort((a, b) => String(a.dutyRole).localeCompare(String(b.dutyRole)) || Number(a.order || 0) - Number(b.order || 0)));
+      setDutyTaskError("");
+    }, (error) => {
+      console.error("Duty task templates load failed:", error);
+      setDutyTaskError(`Duty task templates load nahi hue: ${getErrorMessage(error)}`);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (!canManageDutyTasks) {
+      setDailyTaskRecords([]);
+      return undefined;
+    }
+    const unsubscribe = onSnapshot(collection(db, "dailyTasks"), (snapshot) => {
+      setDailyTaskRecords(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+    }, (error) => {
+      console.error("Daily duty tasks load failed:", error);
+      setDutyTaskError(`Daily duty task progress load nahi hua: ${getErrorMessage(error)}`);
+    });
+    return unsubscribe;
+  }, [canManageDutyTasks]);
+
+  useEffect(() => {
+    if (!templateDraft.dutyRole) {
+      const activeRole = dutyRoles.find((role) => role.active !== false);
+      if (activeRole) setTemplateDraft((current) => ({ ...current, dutyRole: activeRole.id }));
+    }
+  }, [dutyRoles, templateDraft.dutyRole]);
+
 
   useEffect(() => {
     if (!canSendStaffNotifications) {
@@ -874,8 +998,16 @@ export default function Staff({ C, isMobile }) {
           role: newStaff.role,
           monthlySalary,
           active: newStaff.active,
+          dutyRole: newStaff.dutyRole || "",
           shiftId: newStaff.shiftId || "",
         });
+        try {
+          await updateDoc(doc(db, "staff", response.data.uid), { dutyRole: newStaff.dutyRole || "" });
+        } catch (error) {
+          console.error("New staff duty role save failed:", error);
+          setActionError(`Staff account ban gaya, lekin duty role save nahi hua: ${getErrorMessage(error)}`);
+          return;
+        }
         setCreatedStaffCredentials(response.data);
         if (!response.data.emailSent) {
           setActionError("Account ban gaya, email nahi gaya, WhatsApp wala button use karo.");
@@ -888,6 +1020,7 @@ export default function Staff({ C, isMobile }) {
           }
           transaction.set(staffRef, {
             name,
+            dutyRole: newStaff.dutyRole || "",
             role: newStaff.role,
             monthlySalary,
             active: newStaff.active,
@@ -901,6 +1034,7 @@ export default function Staff({ C, isMobile }) {
         email: "",
         phone: "",
         name: "",
+        dutyRole: "",
         role: "staff",
         monthlySalary: "",
         active: true,
@@ -1520,6 +1654,8 @@ export default function Staff({ C, isMobile }) {
           throw new Error("Valid non-negative monthly salary enter karein.");
         }
       } else if (field === "role" && !ROLES.some((role) => role.value === value)) {
+      } else if (field === "dutyRole" && value && !dutyRoles.some((role) => role.id === value)) {
+        throw new Error("Valid duty role select karein.");
         throw new Error("Valid staff role select karein.");
       } else if (field === "shiftId" && value && !shifts[value]) {
         throw new Error("Valid shift select karein.");
@@ -1559,6 +1695,7 @@ export default function Staff({ C, isMobile }) {
     const draft = staffDrafts[member.id] || {};
     const name = String(draft.name ?? displayStaffName(member) ?? "").trim();
     const phone = String(draft.phone ?? staffPhone(member) ?? "").trim();
+    const dutyRole = String(draft.dutyRole ?? member.dutyRole ?? "").trim();
     const role = String(draft.role ?? member.role ?? "staff").trim();
     const shiftId = String(draft.shiftId ?? staffShiftId(member) ?? "").trim();
     const monthlySalary = String(draft.monthlySalary ?? legacyPayroll[member.id]?.monthlySalary ?? staffMonthlySalary(member) ?? "").trim();
@@ -1569,6 +1706,7 @@ export default function Staff({ C, isMobile }) {
 
     try {
       if (!name) throw new Error("Naam daalo.");
+      if (dutyRole && !dutyRoles.some((entry) => entry.id === dutyRole)) throw new Error("Valid duty role select karein.");
       if (!ROLES.some((entry) => entry.value === role)) throw new Error("Valid staff role select karein.");
       if (shiftId && !shifts[shiftId]) throw new Error("Valid shift select karein.");
 
@@ -1586,6 +1724,7 @@ export default function Staff({ C, isMobile }) {
       const updates = {
         name,
         phone: normalizedPhone,
+        dutyRole,
         role,
         shiftId,
         monthlySalary: salary,
@@ -1608,6 +1747,7 @@ export default function Staff({ C, isMobile }) {
           ...draft,
           name,
           phone: normalizedPhone,
+          dutyRole,
           role,
           shiftId,
           monthlySalary: String(salary),
@@ -1827,6 +1967,13 @@ export default function Staff({ C, isMobile }) {
               <select value={newStaff.role} onChange={(event) => setNewStaff((form) => ({ ...form, role: event.target.value }))} style={inputStyle}>
                 {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
               </select>
+            <label style={labelStyle}>
+              Duty role
+              <select value={newStaff.dutyRole} onChange={(event) => setNewStaff((form) => ({ ...form, dutyRole: event.target.value }))} style={inputStyle}>
+                <option value="">Unassigned</option>
+                {dutyRoles.filter((role) => role.active !== false).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+              </select>
+            </label>
             </label>
             <label style={labelStyle}>
               Monthly salary (₹)
@@ -1884,10 +2031,10 @@ export default function Staff({ C, isMobile }) {
               ? <div style={{ color: C.gray, fontSize: 13 }}>No staff profiles found.</div>
               : (
                 <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1200, color: C.ink, fontSize: 13 }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1320, color: C.ink, fontSize: 13 }}>
                     <thead>
                       <tr style={{ color: C.gray, textAlign: "left" }}>
-                        {["Name", "WhatsApp number", "Shift", "Role", "Monthly salary", "Status", "Skip geofence", "Auth UID", "Save", "WhatsApp welcome"].map((heading) => (
+                        {["Name", "WhatsApp number", "Shift", "Role", "Duty role", "Monthly salary", "Status", "Skip geofence", "Auth UID", "Save", "WhatsApp welcome"].map((heading) => (
                           <th key={heading} style={{ padding: "9px 8px", borderBottom: `1px solid ${C.line}` }}>{heading}</th>
                         ))}
                       </tr>
@@ -1941,6 +2088,20 @@ export default function Staff({ C, isMobile }) {
                               {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
                             </select>
                             {renderStaffSaveStatus(member, "role")}
+                          <td style={{ padding: "8px", borderBottom: `1px solid ${C.line}` }}>
+                            <select
+                              aria-label={`Duty role for ${member.id}`}
+                              value={staffDrafts[member.id]?.dutyRole ?? member.dutyRole ?? ""}
+                              onChange={(event) => setStaffDrafts((current) => ({ ...current, [member.id]: { ...current[member.id], dutyRole: event.target.value } }))}
+                              style={{ ...inputStyle, minWidth: 120, padding: "7px 8px" }}
+                            >
+                              <option value="">Unassigned</option>
+                              {member.dutyRole && !dutyRoles.some((entry) => entry.id === member.dutyRole && entry.active !== false)
+                                && <option value={member.dutyRole}>{dutyRoleLabels[member.dutyRole] || member.dutyRole} (Inactive)</option>}
+                              {dutyRoles.filter((entry) => entry.active !== false).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                            </select>
+                            {renderStaffSaveStatus(member, "dutyRole")}
+                          </td>
                           </td>
                           <td style={{ padding: "8px", borderBottom: `1px solid ${C.line}` }}>
                             <input
