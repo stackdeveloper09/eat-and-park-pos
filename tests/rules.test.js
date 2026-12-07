@@ -26,7 +26,7 @@ beforeAll(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(doc(db, "staff/w1"), { role: "waiter", active: true });
+    await setDoc(doc(db, "staff/w1"), { name: "Waiter", role: "waiter", dutyRole: "waiter", active: true });
     await setDoc(doc(db, "staff/a1"), { role: "admin" });
     await setDoc(doc(db, "staff/o1"), { role: "owner" });
     await setDoc(doc(db, "staff/m1"), { role: "manager" });
@@ -35,9 +35,34 @@ beforeAll(async () => {
     await setDoc(doc(db, "staff/d1"), { role: "delivery" });
     await setDoc(doc(db, "staff/c1"), { role: "cashier" });
     await setDoc(doc(db, "staff/ch1"), { role: "chef" });
-    await setDoc(doc(db, "staff/w2"), { role: "waiter", active: true });
+    await setDoc(doc(db, "staff/w2"), { name: "Waiter Two", role: "waiter", dutyRole: "waiter", active: true });
     await setDoc(doc(db, "staff/w3"), { role: "waiter", active: true });
     await setDoc(doc(db, "staff/w4"), { role: "waiter", active: true });
+    await setDoc(doc(db, "staff/captain1"), { name: "Captain", role: "waiter", dutyRole: "captain", active: true });
+    await setDoc(doc(db, "dutyRoles/waiter"), { name: "Waiter", active: true, order: 0 });
+    await setDoc(doc(db, "taskTemplates/waiter-round"), {
+      dutyRole: "waiter",
+      title: "Floor round",
+      section: "service",
+      order: 0,
+      active: true,
+      requirePhoto: false,
+      requireNote: false,
+    });
+    await setDoc(doc(db, `dailyTasks/w1_${todayIndiaKey()}`), {
+      staffId: "w1",
+      dutyRole: "waiter",
+      date: todayIndiaKey(),
+      tasks: [{ taskId: "waiter-round", title: "Floor round", section: "service", done: false, doneAt: null, note: "", photoUrl: "" }],
+      extraTasks: [],
+    });
+    await setDoc(doc(db, `dailyTasks/w2_${todayIndiaKey()}`), {
+      staffId: "w2",
+      dutyRole: "waiter",
+      date: todayIndiaKey(),
+      tasks: [],
+      extraTasks: [],
+    });
     await setDoc(doc(db, "staff/wskip"), { name: "GPS Skip", role: "waiter", monthlySalary: 10000, active: true, skipGeofence: false });
     await setDoc(doc(db, "settings/privatePins"), { pin: "x" });
     await setDoc(doc(db, "settings/menu"), { items: [] });
@@ -83,6 +108,42 @@ describe("orders", () => {
     assertSucceeds(getDoc(doc(as("c1"), "orders/open1"))),
     assertSucceeds(getDoc(doc(as("w1"), "orders/open1"))),
   ]));
+});
+
+describe("duty roles and daily tasks", () => {
+  test("staff can read duty roles and task templates, but only admins/owners can write them", async () => {
+    const waiterDb = as("w1");
+    await assertSucceeds(getDoc(doc(waiterDb, "dutyRoles/waiter")));
+    await assertSucceeds(getDoc(doc(waiterDb, "taskTemplates/waiter-round")));
+    await assertFails(updateDoc(doc(waiterDb, "dutyRoles/waiter"), { name: "Floor staff" }));
+    await assertFails(updateDoc(doc(waiterDb, "taskTemplates/waiter-round"), { title: "Changed by staff" }));
+    await assertSucceeds(updateDoc(doc(as("o1"), "dutyRoles/waiter"), { name: "Floor staff" }));
+    await assertSucceeds(updateDoc(doc(as("a1"), "taskTemplates/waiter-round"), { active: false }));
+  });
+
+  test("only admin/owner can change a staff member's dutyRole", async () => {
+    await assertFails(updateDoc(doc(as("w1"), "staff/w1"), { dutyRole: "cashier" }));
+    await assertFails(updateDoc(doc(as("m1"), "staff/w1"), { dutyRole: "cashier" }));
+    await assertSucceeds(updateDoc(doc(as("a1"), "staff/w1"), { dutyRole: "cashier" }));
+  });
+
+  test("daily task reads are staff-scoped and direct staff writes are denied", async () => {
+    const today = todayIndiaKey();
+    const waiterDb = as("w1");
+    await assertSucceeds(getDoc(doc(waiterDb, `dailyTasks/w1_${today}`)));
+    await assertFails(getDoc(doc(waiterDb, `dailyTasks/w2_${today}`)));
+    await assertFails(updateDoc(doc(waiterDb, `dailyTasks/w1_${today}`), {
+      tasks: [{ taskId: "waiter-round", title: "Changed title", section: "service", done: true, doneAt: Date.now(), note: "", photoUrl: "" }],
+    }));
+    await assertFails(setDoc(doc(waiterDb, `dailyTasks/w1_${today}_other`), {
+      staffId: "w1",
+      dutyRole: "waiter",
+      date: today,
+      tasks: [],
+      extraTasks: [],
+    }));
+    await assertSucceeds(updateDoc(doc(as("o1"), `dailyTasks/w1_${today}`), { extraTasks: [] }));
+  });
 });
 
 describe("other collections", () => {

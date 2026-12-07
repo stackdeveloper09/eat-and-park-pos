@@ -113,6 +113,251 @@ function attendanceCloseUpdates(record, checkOutAt) {
   };
 }
 
+function validDateKey(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""));
+  if (!match) return false;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return date.toISOString().slice(0, 10) === value;
+}
+
+async function getActiveStaffProfile(uid) {
+  const snapshot = await admin.firestore().collection("staff").doc(uid).get();
+  if (!snapshot.exists || snapshot.data().active === false) {
+    throw new functions.https.HttpsError("permission-denied", "Active staff profile required.");
+  }
+  return snapshot.data();
+}
+
+function isValidChecklistPhotoUrl(value) {
+  if (typeof value !== "string" || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:"
+      && url.hostname === "res.cloudinary.com"
+      && url.pathname.startsWith("/nnddxvcn/image/upload/");
+  } catch {
+    return false;
+  }
+}
+
+exports.ensureDailyTaskChecklist = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Login required.");
+  }
+  const uid = context.auth.uid;
+  const staff = await getActiveStaffProfile(uid);
+  const date = data && data.date;
+  if (!validDateKey(date) || date !== getTodayIST()) {
+    throw new functions.https.HttpsError("invalid-argument", "Checklist date must be today in India time.");
+  }
+
+  const templatesSnapshot = await admin.firestore().collection("taskTemplates").get();
+  const tasks = templatesSnapshot.docs
+    .map((entry) => ({ id: entry.id, ...entry.data() }))
+    .filter((task) => staff.dutyRole && task.dutyRole === staff.dutyRole && task.active !== false)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0))
+    .map((task) => ({
+      taskId: task.id,
+      title: String(task.title || ""),
+      section: ["opening", "service", "closing"].includes(task.section) ? task.section : "service",
+      done: false,
+      doneAt: null,
+      note: "",
+      photoUrl: "",
+      requirePhoto: task.requirePhoto === true,
+      requireNote: task.requireNote === true,
+    }))
+    .filter((task) => task.title);
+  const taskRef = admin.firestore().collection("dailyTasks").doc(`${uid}_${date}`);
+  const created = await admin.firestore().runTransaction(async (transaction) => {
+    const current = await transaction.get(taskRef);
+    if (current.exists) {
+      const existing = current.data();
+      if (existing.staffId !== uid || existing.date !== date) {
+        throw new functions.https.HttpsError("failed-precondition", "Existing daily checklist is invalid.");
+      }
+      if (existing.templatesInitialized === true) return false;
+      const existingTasks = Array.isArray(existing.tasks) ? existing.tasks : [];
+      const existingIds = new Set(existingTasks.map((task) => task.taskId));
+      const missingTasks = tasks.filter((task) => !existingIds.has(task.taskId));
+      transaction.update(taskRef, {
+        tasks: [...existingTasks, ...missingTasks],
+        templatesInitialized: true,
+      });
+      return missingTasks.length > 0;
+    }
+    transaction.create(taskRef, {
+      staffId: uid,
+      dutyRole: staff.dutyRole || "",
+      date,
+      tasks,
+      extraTasks: [],
+      templatesInitialized: true,
+    });
+    return true;
+  });
+  return { created, taskCount: tasks.length, date };
+});
+
+exports.updateDailyTaskProgress = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Login required.");
+  }
+  const uid = context.auth.uid;
+  await getActiveStaffProfile(uid);
+  const date = data && data.date;
+  const taskId = data && data.taskId;
+  const isExtra = data && data.isExtra;
+  const updates = data && data.updates;
+  if (
+    !validDateKey(date) ||
+    date !== getTodayIST() ||
+    typeof taskId !== "string" ||
+    !taskId ||
+    taskId.length > 200 ||
+    typeof isExtra !== "boolean" ||
+    !updates ||
+    typeof updates !== "object" ||
+    Array.isArray(updates)
+  ) {
+    throw new functions.https.HttpsError("invalid-argument", "Checklist task update is invalid.");
+  }
+  const updateKeys = Object.keys(updates);
+  if (!updateKeys.length || updateKeys.some((key) => !["done", "note", "photoUrl"].includes(key))) {
+    throw new functions.https.HttpsError("invalid-argument", "Only task progress fields can be changed.");
+  }
+  if ("done" in updates && typeof updates.done !== "boolean") {
+    throw new functions.https.HttpsError("invalid-argument", "Task done value must be boolean.");
+  }
+  if ("note" in updates && (typeof updates.note !== "string" || updates.note.length > 500)) {
+    throw new functions.https.HttpsError("invalid-argument", "Task note is invalid.");
+  }
+  if ("photoUrl" in updates && updates.photoUrl !== "" && !isValidChecklistPhotoUrl(updates.photoUrl)) {
+    throw new functions.https.HttpsError("invalid-argument", "Task photo URL is invalid.");
+  }
+
+  const taskRef = admin.firestore().collection("dailyTasks").doc(`${uid}_${date}`);
+  const field = isExtra ? "extraTasks" : "tasks";
+  const doneAt = await admin.firestore().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(taskRef);
+    if (!snapshot.exists || snapshot.data().staffId !== uid || snapshot.data().date !== date) {
+      throw new functions.https.HttpsError("permission-denied", "Only your own checklist can be updated.");
+    }
+    const dataList = snapshot.data()[field];
+    if (!Array.isArray(dataList)) {
+      throw new functions.https.HttpsError("failed-precondition", "Checklist task list is invalid.");
+    }
+    const itemIndex = dataList.findIndex((item) => (isExtra ? item.id : item.taskId) === taskId);
+    if (itemIndex < 0) {
+      throw new functions.https.HttpsError("not-found", "Checklist task was not found.");
+    }
+    const currentItem = dataList[itemIndex];
+    const nextItem = { ...currentItem };
+    if ("done" in updates) {
+      nextItem.done = updates.done;
+      nextItem.doneAt = updates.done ? Date.now() : null;
+    }
+    if ("note" in updates) nextItem.note = updates.note;
+    if ("photoUrl" in updates) nextItem.photoUrl = updates.photoUrl;
+    if (nextItem.done === true && currentItem.requireNote === true && !String(nextItem.note || "").trim()) {
+      throw new functions.https.HttpsError("failed-precondition", "A note is required before completing this task.");
+    }
+    if (nextItem.done === true && currentItem.requirePhoto === true && !nextItem.photoUrl) {
+      throw new functions.https.HttpsError("failed-precondition", "A photo is required before completing this task.");
+    }
+    const nextList = dataList.slice();
+    nextList[itemIndex] = nextItem;
+    transaction.update(taskRef, { [field]: nextList });
+    return nextItem.doneAt || null;
+  });
+  return { ok: true, doneAt };
+});
+
+exports.assignDailyExtraTask = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Login required.");
+  }
+  const uid = context.auth.uid;
+  const requester = await getActiveStaffProfile(uid);
+  const requesterRole = String(requester.role || "").toLowerCase();
+  const canManage = ["admin", "owner"].includes(requesterRole);
+  const canCaptainAssign = requester.dutyRole === "captain";
+  if (!canManage && !canCaptainAssign) {
+    throw new functions.https.HttpsError("permission-denied", "Admin, owner, or captain access required.");
+  }
+
+  const targetType = data && data.targetType;
+  const targetId = data && data.targetId;
+  const title = typeof (data && data.title) === "string" ? data.title.trim() : "";
+  const date = data && data.date;
+  const deadline = typeof (data && data.deadline) === "string" ? data.deadline : "";
+  if (
+    !["staff", "dutyRole"].includes(targetType) ||
+    typeof targetId !== "string" ||
+    !targetId ||
+    targetId.length > 128 ||
+    !title ||
+    title.length > 120 ||
+    !validDateKey(date) ||
+    (deadline && (!Number.isFinite(Date.parse(deadline)) || deadline.length > 40))
+  ) {
+    throw new functions.https.HttpsError("invalid-argument", "Extra task assignment details are invalid.");
+  }
+
+  const staffSnapshot = await admin.firestore().collection("staff").get();
+  const targets = staffSnapshot.docs
+    .map((entry) => ({ id: entry.id, ...entry.data() }))
+    .filter((member) => member.active !== false && (
+      targetType === "staff" ? member.id === targetId : member.dutyRole === targetId
+    ));
+  if (!targets.length) {
+    throw new functions.https.HttpsError("failed-precondition", "No active staff match the selected target.");
+  }
+  if (targets.length > 450) {
+    throw new functions.https.HttpsError("resource-exhausted", "Assign to 450 or fewer staff at a time.");
+  }
+
+  const taskRefs = targets.map((member) => admin.firestore().collection("dailyTasks").doc(`${member.id}_${date}`));
+  const taskId = crypto.randomBytes(12).toString("hex");
+  await admin.firestore().runTransaction(async (transaction) => {
+    const snapshots = await Promise.all(taskRefs.map((taskRef) => transaction.get(taskRef)));
+    snapshots.forEach((current, index) => {
+      const member = targets[index];
+      const taskRef = taskRefs[index];
+      const extraTask = {
+        id: taskId,
+        title,
+        deadline,
+        done: false,
+        doneAt: null,
+        note: "",
+        photoUrl: "",
+      };
+      if (current.exists) {
+        const existing = current.data();
+        if (
+          existing.staffId !== member.id ||
+          existing.date !== date ||
+          !Array.isArray(existing.extraTasks)
+        ) {
+          throw new functions.https.HttpsError("failed-precondition", "Existing daily checklist is invalid.");
+        }
+        transaction.update(taskRef, { extraTasks: [...existing.extraTasks, extraTask] });
+      } else {
+        transaction.create(taskRef, {
+          staffId: member.id,
+          dutyRole: member.dutyRole || "",
+          date,
+          tasks: [],
+          extraTasks: [extraTask],
+          templatesInitialized: false,
+        });
+      }
+    });
+  });
+  return { assignedCount: targets.length };
+});
+
 exports.autoCloseStaffAttendance = onSchedule({
   schedule: "0 22 * * *",
   timeZone: "Asia/Kolkata",

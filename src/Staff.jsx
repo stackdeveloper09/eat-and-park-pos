@@ -1980,38 +1980,15 @@ export default function Staff({ C, isMobile }) {
     const deadline = deadlineTime == null ? "" : new Date(deadlineTime).toISOString();
     setAssigningExtraTask(true);
     try {
-      const taskRefs = targets.map((member) => doc(db, "dailyTasks", `${member.id}_${extraTaskDraft.date}`));
-      const extraTaskId = doc(collection(db, "dailyTasks")).id;
-      await runTransaction(db, async (transaction) => {
-        const snapshots = await Promise.all(taskRefs.map((taskRef) => transaction.get(taskRef)));
-        snapshots.forEach((current, index) => {
-          const member = targets[index];
-          const taskRef = taskRefs[index];
-          const extraTask = {
-            id: extraTaskId,
-            title,
-            deadline,
-            done: false,
-            doneAt: null,
-            note: "",
-            photoUrl: "",
-          };
-          if (current.exists()) {
-            const data = current.data();
-            transaction.update(taskRef, { extraTasks: [...(data.extraTasks || []), extraTask] });
-          } else {
-            transaction.set(taskRef, {
-              staffId: member.id,
-              dutyRole: member.dutyRole || "",
-              date: extraTaskDraft.date,
-              tasks: [],
-              extraTasks: [extraTask],
-            });
-          }
-        });
+      const result = await httpsCallable(functions, "assignDailyExtraTask")({
+        targetType: extraTaskDraft.targetType,
+        targetId: extraTaskDraft.targetId,
+        title,
+        date: extraTaskDraft.date,
+        deadline,
       });
       setExtraTaskDraft((draft) => ({ ...draft, title: "", deadline: "" }));
-      setDutyTaskError(`${targets.length} staff ke liye extra task assign hua.`);
+      setDutyTaskError(`${result.data.assignedCount} staff ke liye extra task assign hua.`);
     } catch (error) {
       console.error("Extra duty task assignment failed:", error);
       setDutyTaskError(`Extra task assign nahi hua: ${getErrorMessage(error)}`);

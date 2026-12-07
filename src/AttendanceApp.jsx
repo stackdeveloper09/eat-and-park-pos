@@ -9,8 +9,9 @@ import {
   signOut,
   updatePassword,
 } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
-import { auth } from "./firebase";
+import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
+import { auth, functions } from "./firebase";
 import { db } from "./firebase";
 import {
   ATTENDANCE_RADIUS_METERS,
@@ -1270,34 +1271,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
 
   const ensureDailyTaskChecklist = async (date) => {
     if (!staffUid) return;
-    const taskRef = doc(db, "dailyTasks", `${staffUid}_${date}`);
-    const templatesSnapshot = await getDocs(collection(db, "taskTemplates"));
-    const tasks = templatesSnapshot.docs
-      .map((entry) => ({ id: entry.id, ...entry.data() }))
-      .filter((task) => staff?.dutyRole && task.dutyRole === staff.dutyRole && task.active !== false)
-      .sort((a, b) => Number(a.order || 0) - Number(b.order || 0))
-      .map((task) => ({
-        taskId: task.id,
-        title: String(task.title || ""),
-        section: ["opening", "service", "closing"].includes(task.section) ? task.section : "service",
-        done: false,
-        doneAt: null,
-        note: "",
-        photoUrl: "",
-        requirePhoto: task.requirePhoto === true,
-        requireNote: task.requireNote === true,
-      }));
-    await runTransaction(db, async (transaction) => {
-      const current = await transaction.get(taskRef);
-      if (current.exists()) return;
-      transaction.set(taskRef, {
-        staffId: staffUid,
-        dutyRole: staff.dutyRole || "",
-        date,
-        tasks,
-        extraTasks: [],
-      });
-    });
+    await httpsCallable(functions, "ensureDailyTaskChecklist")({ date });
   };
 
   const updateChecklistItem = async (item, updates, isExtra = false) => {
@@ -1305,23 +1279,13 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       setTaskActionError("Aaj ka checklist load nahi hua. Dobara try karein.");
       return false;
     }
-    const field = isExtra ? "extraTasks" : "tasks";
     const itemKey = isExtra ? item.id : item.taskId;
     try {
-      const taskRef = doc(db, "dailyTasks", dailyTaskRecord.id);
-      await runTransaction(db, async (transaction) => {
-        const snapshot = await transaction.get(taskRef);
-        if (!snapshot.exists() || snapshot.data().staffId !== staffUid || snapshot.data().date !== today) {
-          throw new Error("Checklist ownership or date could not be verified.");
-        }
-        const nextItems = (snapshot.data()[field] || []).map((entry) => {
-          const entryKey = isExtra ? entry.id : entry.taskId;
-          return entryKey === itemKey ? { ...entry, ...updates } : entry;
-        });
-        if (!nextItems.some((entry) => (isExtra ? entry.id : entry.taskId) === itemKey)) {
-          throw new Error("Task no longer exists in today's checklist.");
-        }
-        transaction.update(taskRef, { [field]: nextItems });
+      await httpsCallable(functions, "updateDailyTaskProgress")({
+        date: today,
+        taskId: itemKey,
+        isExtra,
+        updates,
       });
       setTaskActionError("");
       return true;
@@ -1343,7 +1307,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       setTaskActionError("Is task ko tick karne se pehle photo upload karein.");
       return;
     }
-    const saved = await updateChecklistItem(item, { done, doneAt: done ? Date.now() : null, note }, isExtra);
+    const saved = await updateChecklistItem(item, { done, note }, isExtra);
     if (saved) setTaskNoteDrafts((current) => ({ ...current, [key]: note }));
   };
 

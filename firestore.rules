@@ -185,7 +185,8 @@ service cloud.firestore {
         && getAfter(paymentRequestPath).data.status == 'Disputed';
     }
     function hasVendorDisputeNotification(requestId, vendorId) {
-      let notificationPath = /databases/$(db)/documents/vendorMessages/payment-dispute-$(requestId);
+      let notificationId = 'payment-dispute-' + requestId;
+      let notificationPath = /databases/$(db)/documents/vendorMessages/$(notificationId);
       return existsAfter(notificationPath)
         && getAfter(notificationPath).data.vendorId == vendorId
         && getAfter(notificationPath).data.paymentRequestId == requestId
@@ -195,6 +196,7 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.name is string && d.name.size() > 0 && d.name.size() <= 80
         && d.role in ['admin', 'owner', 'manager', 'staff', 'waiter', 'cashier', 'chef', 'delivery']
+        && (!('dutyRole' in d) || (d.dutyRole is string && d.dutyRole.size() <= 60))
         && (!('active' in d) || d.active is bool)
         && (!('shiftId' in d) || d.shiftId is string)
         && (!('skipGeofence' in d) || d.skipGeofence is bool)
@@ -341,11 +343,13 @@ service cloud.firestore {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow create: if isAdmin()
         && request.resource.data.keys().hasAll(['name', 'role', 'monthlySalary', 'active'])
-        && request.resource.data.keys().hasOnly(['name', 'role', 'monthlySalary', 'active', 'shiftId', 'phone', 'skipGeofence'])
+        && request.resource.data.keys().hasOnly(['name', 'role', 'monthlySalary', 'active', 'shiftId', 'phone', 'skipGeofence', 'dutyRole'])
+        && (!('dutyRole' in request.resource.data) || isAdminOrOwner())
         && validStaffProfile();
       allow update: if (isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['name', 'role', 'monthlySalary', 'active', 'shiftId', 'phone', 'skipGeofence'])
+          .hasOnly(['name', 'role', 'monthlySalary', 'active', 'shiftId', 'phone', 'skipGeofence', 'dutyRole'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['dutyRole']) || isAdminOrOwner())
         && validStaffProfile())
         || (signedIn()
           && request.auth.uid == uid
@@ -353,6 +357,47 @@ service cloud.firestore {
           && request.resource.data.phone is string
           && request.resource.data.phone.size() <= 20);
       allow delete: if false;
+    }
+
+    match /dutyRoles/{roleId} {
+      allow read: if isStaff();
+      allow create, update: if isAdminOrOwner()
+        && request.resource.data.keys().hasAll(['name', 'active', 'order'])
+        && request.resource.data.keys().hasOnly(['name', 'active', 'order', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.active is bool
+        && request.resource.data.order is int;
+      allow delete: if isAdminOrOwner();
+    }
+
+    match /taskTemplates/{taskId} {
+      allow read: if isStaff();
+      allow create, update: if isAdminOrOwner()
+        && request.resource.data.keys().hasAll([
+          'dutyRole', 'title', 'section', 'order', 'active', 'requirePhoto', 'requireNote'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'dutyRole', 'title', 'section', 'order', 'active', 'requirePhoto', 'requireNote'
+        ])
+        && request.resource.data.dutyRole is string
+        && request.resource.data.dutyRole.size() > 0
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.section in ['opening', 'service', 'closing']
+        && request.resource.data.order is number
+        && request.resource.data.active is bool
+        && request.resource.data.requirePhoto is bool
+        && request.resource.data.requireNote is bool;
+      allow delete: if isAdminOrOwner();
+    }
+
+    match /dailyTasks/{taskId} {
+      allow read: if isAdminOrOwner()
+        || (isStaff() && resource.data.staffId == request.auth.uid);
+      allow create, update, delete: if isAdminOrOwner();
     }
 
     match /staffPayroll/{uid} {
