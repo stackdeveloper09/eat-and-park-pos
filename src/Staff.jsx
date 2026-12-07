@@ -3,8 +3,8 @@ import { auth, db, functions } from "./firebase";
 import { httpsCallable } from "firebase/functions";
 import {
   addDoc,
-  deleteDoc,
   collection,
+  deleteDoc,
   doc,
   getDocs,
   onSnapshot,
@@ -43,8 +43,8 @@ import {
 import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServerTime";
 import { ROLES } from "./lib/roles";
 
-const NOTIFICATION_RECIPIENT_ROLES = ["chef", "cashier", "waiter", "delivery", "staff"];
 const ATTENDANCE_STATUSES = ["Present", "Half Day", "Late", "Absent", "Paid Leave"];
+const NOTIFICATION_RECIPIENT_ROLES = ["chef", "cashier", "waiter", "delivery", "staff"];
 const DEFAULT_DUTY_ROLES = [
   { id: "captain", name: "Captain" },
   { id: "waiter", name: "Waiter" },
@@ -68,8 +68,8 @@ const DEFAULT_DUTY_TASKS = [
   { dutyRole: "captain", title: "Complete daily report", section: "closing" },
 ];
 const TABS = [
-  { id: "dutyTasks", label: "Duty Tasks" },
   { id: "staff", label: "Staff Management" },
+  { id: "dutyTasks", label: "Duty Tasks" },
   { id: "shifts", label: "Shift Settings" },
   { id: "gps", label: "GPS Settings" },
   { id: "advances", label: "Advance Requests" },
@@ -103,8 +103,8 @@ function getStaffId(record) {
 
 function displayStaffName(member) {
   return String(member?.name || member?.fullName || member?.displayName || member?.staffName || "").trim();
-
 }
+
 function dutyRoleIdFromName(name) {
   return String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
@@ -213,8 +213,8 @@ export default function Staff({ C, isMobile }) {
   const [attendanceToday, setAttendanceToday] = useState("");
   const attendanceDateRef = useRef("");
   const todayIST = attendanceToday || getTodayIST();
-  const [members, setMembers] = useState([]);
   const [attendanceServerMinutes, setAttendanceServerMinutes] = useState(null);
+  const [members, setMembers] = useState([]);
   const [dutyRoles, setDutyRoles] = useState([]);
   const [taskTemplates, setTaskTemplates] = useState([]);
   const [dailyTaskRecords, setDailyTaskRecords] = useState([]);
@@ -301,8 +301,8 @@ export default function Staff({ C, isMobile }) {
     email: "",
     phone: "",
     name: "",
-    dutyRole: "",
     role: "staff",
+    dutyRole: "",
     monthlySalary: "",
     active: true,
     shiftId: "morning",
@@ -324,8 +324,8 @@ export default function Staff({ C, isMobile }) {
     checkInTime: "",
   });
 
-  const currentAdminMember = members.find((member) => member.id === auth.currentUser?.uid);
   const currentAdminRole = members.find((member) => member.id === auth.currentUser?.uid)?.role;
+  const currentAdminMember = members.find((member) => member.id === auth.currentUser?.uid);
   const canManageDutyTasks = ["admin", "owner"].includes(String(currentAdminRole || "").toLowerCase());
   const canAssignDutyTasks = canManageDutyTasks || currentAdminMember?.dutyRole === "captain";
   const dutyRoleLabels = useMemo(
@@ -413,8 +413,8 @@ export default function Staff({ C, isMobile }) {
       setStaffLoadError(`Staff list load nahi hui: ${getErrorMessage(error)}. Baaki dashboard data chalta rahega.`);
     });
     return unsubscribe;
-
   }, [shifts]);
+
   useEffect(() => {
     const unsubscribe = onSnapshot(collection(db, "dutyRoles"), (snapshot) => {
       const roles = snapshot.docs
@@ -922,6 +922,24 @@ export default function Staff({ C, isMobile }) {
     paid: summary.paid + row.paid,
     payable: summary.payable + row.balanceDue,
   }), { gross: 0, advances: 0, paid: 0, payable: 0 }), [payrollRows]);
+  const taskProgressByStaff = useMemo(() => {
+    const records = new Map();
+    dailyTaskRecords.filter((record) => record.date === progressDate)
+      .forEach((record) => records.set(record.staffId, record));
+    return records;
+  }, [dailyTaskRecords, progressDate]);
+  const monthlyTaskProgressByStaff = useMemo(() => {
+    const progress = new Map();
+    dailyTaskRecords.filter((record) => String(record.date || "").startsWith(month))
+      .forEach((record) => {
+        const tasks = [...(record.tasks || []), ...(record.extraTasks || [])];
+        const row = progress.get(record.staffId) || { done: 0, total: 0 };
+        row.total += tasks.length;
+        row.done += tasks.filter((task) => task.done === true).length;
+        progress.set(record.staffId, row);
+      });
+    return progress;
+  }, [dailyTaskRecords, month]);
 
   const advanceHistory = useMemo(() => allAdvances.filter((advance) => (
     (advanceFilterStaff === "all" || getStaffId(advance) === advanceFilterStaff)
@@ -1000,10 +1018,10 @@ export default function Staff({ C, isMobile }) {
           role: newStaff.role,
           monthlySalary,
           active: newStaff.active,
-          dutyRole: newStaff.dutyRole || "",
           shiftId: newStaff.shiftId || "",
-        setCreatedStaffCredentials(response.data);
+          dutyRole: newStaff.dutyRole || "",
         });
+        setCreatedStaffCredentials(response.data);
         try {
           await updateDoc(doc(db, "staff", response.data.uid), { dutyRole: newStaff.dutyRole || "" });
         } catch (error) {
@@ -1022,8 +1040,8 @@ export default function Staff({ C, isMobile }) {
           }
           transaction.set(staffRef, {
             name,
-            dutyRole: newStaff.dutyRole || "",
             role: newStaff.role,
+            dutyRole: newStaff.dutyRole || "",
             monthlySalary,
             active: newStaff.active,
             shiftId: newStaff.shiftId || "",
@@ -1036,8 +1054,8 @@ export default function Staff({ C, isMobile }) {
         email: "",
         phone: "",
         name: "",
-        dutyRole: "",
         role: "staff",
+        dutyRole: "",
         monthlySalary: "",
         active: true,
         shiftId: "morning",
@@ -1655,8 +1673,8 @@ export default function Staff({ C, isMobile }) {
         if (value === "" || !Number.isFinite(updates.monthlySalary) || updates.monthlySalary < 0) {
           throw new Error("Valid non-negative monthly salary enter karein.");
         }
-        throw new Error("Valid staff role select karein.");
       } else if (field === "role" && !ROLES.some((role) => role.value === value)) {
+        throw new Error("Valid staff role select karein.");
       } else if (field === "dutyRole" && value && !dutyRoles.some((role) => role.id === value)) {
         throw new Error("Valid duty role select karein.");
       } else if (field === "shiftId" && value && !shifts[value]) {
@@ -1697,8 +1715,8 @@ export default function Staff({ C, isMobile }) {
     const draft = staffDrafts[member.id] || {};
     const name = String(draft.name ?? displayStaffName(member) ?? "").trim();
     const phone = String(draft.phone ?? staffPhone(member) ?? "").trim();
-    const dutyRole = String(draft.dutyRole ?? member.dutyRole ?? "").trim();
     const role = String(draft.role ?? member.role ?? "staff").trim();
+    const dutyRole = String(draft.dutyRole ?? member.dutyRole ?? "").trim();
     const shiftId = String(draft.shiftId ?? staffShiftId(member) ?? "").trim();
     const monthlySalary = String(draft.monthlySalary ?? legacyPayroll[member.id]?.monthlySalary ?? staffMonthlySalary(member) ?? "").trim();
     const skipGeofence = Boolean(draft.skipGeofence ?? member.skipGeofence === true);
@@ -1708,8 +1726,8 @@ export default function Staff({ C, isMobile }) {
 
     try {
       if (!name) throw new Error("Naam daalo.");
-      if (dutyRole && !dutyRoles.some((entry) => entry.id === dutyRole)) throw new Error("Valid duty role select karein.");
       if (!ROLES.some((entry) => entry.value === role)) throw new Error("Valid staff role select karein.");
+      if (dutyRole && !dutyRoles.some((entry) => entry.id === dutyRole)) throw new Error("Valid duty role select karein.");
       if (shiftId && !shifts[shiftId]) throw new Error("Valid shift select karein.");
 
       const normalizedPhone = phone ? normalizeStaffPhone(phone) : "";
@@ -1726,8 +1744,8 @@ export default function Staff({ C, isMobile }) {
       const updates = {
         name,
         phone: normalizedPhone,
-        dutyRole,
         role,
+        dutyRole,
         shiftId,
         monthlySalary: salary,
         active: member.active !== false,
@@ -1749,8 +1767,8 @@ export default function Staff({ C, isMobile }) {
           ...draft,
           name,
           phone: normalizedPhone,
-          dutyRole,
           role,
+          dutyRole,
           shiftId,
           monthlySalary: String(salary),
           skipGeofence,
@@ -1765,6 +1783,7 @@ export default function Staff({ C, isMobile }) {
       console.error(`Staff row save failed for ${member.id}:`, error);
     }
   };
+
   const addDutyRole = async (event) => {
     event.preventDefault();
     const name = dutyRoleDraft.trim();
@@ -2001,7 +2020,6 @@ export default function Staff({ C, isMobile }) {
     }
   };
 
-
   const handleToggleActive = async (member, active) => {
     const saveKey = `${member.id}-active`;
     setStaffSaveStates((current) => ({ ...current, [saveKey]: { status: "saving", message: "" } }));
@@ -2204,8 +2222,8 @@ export default function Staff({ C, isMobile }) {
               Role
               <select value={newStaff.role} onChange={(event) => setNewStaff((form) => ({ ...form, role: event.target.value }))} style={inputStyle}>
                 {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
-            </label>
               </select>
+            </label>
             <label style={labelStyle}>
               Duty role
               <select value={newStaff.dutyRole} onChange={(event) => setNewStaff((form) => ({ ...form, dutyRole: event.target.value }))} style={inputStyle}>
@@ -2325,8 +2343,8 @@ export default function Staff({ C, isMobile }) {
                             >
                               {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
                             </select>
-                          </td>
                             {renderStaffSaveStatus(member, "role")}
+                          </td>
                           <td style={{ padding: "8px", borderBottom: `1px solid ${C.line}` }}>
                             <select
                               aria-label={`Duty role for ${member.id}`}
@@ -2429,6 +2447,7 @@ export default function Staff({ C, isMobile }) {
                   </div>
         </div>
       )}
+
       {activeTab === "dutyTasks" && (
         <section style={{ display: "grid", gap: 14 }}>
           {dutyTaskError && <div role="alert" style={{ color: "#FCA5A5", background: "#451A1A", borderRadius: 9, padding: 10, fontSize: 12 }}>{dutyTaskError}</div>}
@@ -2552,7 +2571,6 @@ export default function Staff({ C, isMobile }) {
           </section>
         </section>
       )}
-
 
       {activeTab === "shifts" && (
         <section style={{ display: "grid", gap: 12 }}>
@@ -2993,6 +3011,41 @@ export default function Staff({ C, isMobile }) {
 
       {activeTab === "payroll" && (
         <section>
+          <section style={{ ...cardStyle, marginBottom: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+              <h3 style={{ margin: 0, color: C.ink, fontSize: 16 }}>Duty task progress</h3>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, color: C.gray, fontSize: 12, fontWeight: 700 }}>
+                Checklist date
+                <input type="date" max={todayIST} value={progressDate} onChange={(event) => {
+                  if (isValidDateKey(event.target.value) && event.target.value <= todayIST) setProgressDate(event.target.value);
+                }} style={{ ...inputStyle, width: 170 }} />
+              </label>
+            </div>
+            {dutyTaskError && <div role="alert" style={{ color: "#FCA5A5", fontSize: 12, marginBottom: 8 }}>{dutyTaskError}</div>}
+            <div style={{ display: "grid", gap: 8 }}>
+              {members.map((member) => {
+                const record = taskProgressByStaff.get(member.id);
+                const tasks = [...(record?.tasks || []), ...(record?.extraTasks || [])];
+                const pending = tasks.filter((task) => task.done !== true);
+                return (
+                  <article key={member.id} style={{ padding: 10, border: `1px solid ${C.line}`, borderRadius: 9 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", color: C.ink, fontSize: 13 }}>
+                      <strong>{displayStaffName(member)} · {dutyRoleLabels[member.dutyRole] || "Unassigned"}</strong>
+                      <span style={{ color: C.gold, fontWeight: 800 }}>{tasks.filter((task) => task.done === true).length}/{tasks.length} done</span>
+                    </div>
+                    {!record
+                      ? <div style={{ color: C.gray, fontSize: 12, marginTop: 5 }}>Is date ke liye checklist nahi bani.</div>
+                      : <div style={{ color: C.gray, fontSize: 12, marginTop: 5 }}>
+                        {pending.length
+                          ? `Pending: ${pending.map((task) => task.title).join(", ")}`
+                          : "All tasks complete."}
+                      </div>}
+                  </article>
+                );
+              })}
+              {!members.length && <div style={{ color: C.gray, fontSize: 12 }}>Staff profiles available nahi hain.</div>}
+            </div>
+          </section>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
             <div>
               <h3 style={{ margin: 0, color: C.ink, fontSize: 16 }}>Payroll calculation</h3>
@@ -3147,7 +3200,14 @@ export default function Staff({ C, isMobile }) {
                       aria-label={`View payroll details for ${displayStaffName(member)}`}
                       style={{ cursor: "pointer" }}
                     >
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, fontWeight: 800, whiteSpace: "nowrap" }}>{displayStaffName(member)}</td>
+                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, fontWeight: 800, whiteSpace: "nowrap" }}>
+                        {displayStaffName(member)}
+                        <small style={{ display: "block", marginTop: 4, color: C.gray, fontWeight: 500 }}>
+                          {dutyRoleLabels[member.dutyRole] || "Unassigned"} · Monthly tasks {monthlyTaskProgressByStaff.get(member.id)?.total
+                            ? `${Math.round((monthlyTaskProgressByStaff.get(member.id).done / monthlyTaskProgressByStaff.get(member.id).total) * 100)}%`
+                            : "0%"}
+                        </small>
+                      </td>
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}` }}>{dateValue}</td>
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}` }}>{paidLeaveDays}</td>
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}` }}>{salary.earnedLeaves}</td>
