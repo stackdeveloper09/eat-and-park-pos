@@ -27,11 +27,12 @@ beforeAll(async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, "staff/w1"), { name: "Waiter", role: "waiter", dutyRole: "waiter", active: true });
-    await setDoc(doc(db, "staff/a1"), { role: "admin" });
+    await setDoc(doc(db, "staff/a1"), { name: "Admin", role: "admin", active: true, monthlySalary: 0 });
     await setDoc(doc(db, "staff/o1"), { role: "owner" });
+    await setDoc(doc(db, "staff/inactiveOtpAdmin"), { name: "Inactive OTP Admin", role: "admin", active: false, monthlySalary: 0 });
+    await setDoc(doc(db, "staff/inactiveOtpAdmin2"), { name: "Inactive OTP Admin Two", role: "admin", active: false, monthlySalary: 0 });
     await setDoc(doc(db, "staff/m1"), { role: "manager" });
     await setDoc(doc(db, "staff/inactive1"), { role: "staff", active: false });
-    await setDoc(doc(db, "staff/inactiveAdmin"), { role: "admin", active: false });
     await setDoc(doc(db, "staff/d1"), { role: "delivery" });
     await setDoc(doc(db, "staff/c1"), { role: "cashier" });
     await setDoc(doc(db, "staff/ch1"), { role: "chef" });
@@ -55,6 +56,7 @@ beforeAll(async () => {
       date: todayIndiaKey(),
       tasks: [{ taskId: "waiter-round", title: "Floor round", section: "service", done: false, doneAt: null, note: "", photoUrl: "" }],
       extraTasks: [],
+      templatesInitialized: true,
     });
     await setDoc(doc(db, `dailyTasks/w2_${todayIndiaKey()}`), {
       staffId: "w2",
@@ -157,16 +159,84 @@ describe("duty roles and daily tasks", () => {
     await assertSucceeds(updateDoc(doc(as("a1"), "staff/w1"), { dutyRole: "cashier" }));
   });
 
-  test("daily task reads are staff-scoped and direct staff writes are denied", async () => {
+  test("admin cannot deactivate itself but can toggle another staff member", async () => {
+    const adminDb = as("a1");
+    await assertFails(updateDoc(doc(adminDb, "staff/a1"), { active: false }));
+    await assertSucceeds(updateDoc(doc(adminDb, "staff/wskip"), { active: false }));
+    await assertSucceeds(updateDoc(doc(adminDb, "staff/wskip"), { active: true }));
+  });
+
+  test("active linked Admin OTP can reactivate only its own inactive Admin profile", async () => {
+    const phone = "+919876543210";
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `adminPhones/${phone}`), {
+        active: true,
+        role: "admin",
+        uid: "inactiveOtpAdmin",
+      });
+    });
+
+    const inactiveAdminDb = as("inactiveOtpAdmin");
+    await assertFails(updateDoc(doc(inactiveAdminDb, "staff/inactiveOtpAdmin"), { active: true }));
+
+    const otpAdminDb = env.authenticatedContext("inactiveOtpAdmin", {
+      adminPhone: true,
+      phone_number: phone,
+    }).firestore();
+    await assertFails(updateDoc(doc(otpAdminDb, "staff/inactiveOtpAdmin2"), { active: true }));
+    await assertFails(updateDoc(doc(otpAdminDb, "staff/inactiveOtpAdmin"), {
+      active: true,
+      role: "owner",
+    }));
+    await assertSucceeds(updateDoc(doc(otpAdminDb, "staff/inactiveOtpAdmin"), { active: true }));
+
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "staff/inactiveOtpAdmin"), {
+        name: "Inactive OTP Admin",
+        role: "admin",
+        active: false,
+        monthlySalary: 0,
+      });
+      await setDoc(doc(ctx.firestore(), "staff/inactiveOtpAdmin2"), {
+        name: "Inactive OTP Admin Two",
+        role: "admin",
+        active: false,
+        monthlySalary: 0,
+      });
+      await setDoc(doc(ctx.firestore(), `adminPhones/${phone}`), {
+        active: false,
+        role: "admin",
+        uid: "inactiveOtpAdmin",
+      });
+    });
+    await assertFails(updateDoc(doc(otpAdminDb, "staff/inactiveOtpAdmin"), { active: true }));
+    await assertSucceeds(updateDoc(doc(as("o1"), "staff/inactiveOtpAdmin2"), { active: true }));
+  });
+
+  // Future strict version: move done/note/photo into a progress map and keep the tasks list immutable in Rules.
+  test("KNOWN LIMITATION: staff same-size checklist update me task fields (title) badal sakta hai (accepted risk)", async () => {
     const today = todayIndiaKey();
     const waiterDb = as("w1");
     await assertSucceeds(getDoc(doc(waiterDb, `dailyTasks/w1_${today}`)));
     await assertSucceeds(getDoc(doc(waiterDb, "dailyTasks/w1_2099-12-31")));
     await assertFails(getDoc(doc(waiterDb, `dailyTasks/w2_${today}`)));
+    await assertFails(updateDoc(doc(waiterDb, `dailyTasks/w2_${today}`), { tasks: [] }));
     await assertFails(getDoc(doc(waiterDb, "dailyTasks/w1_2099-12-30")));
-    await assertFails(updateDoc(doc(waiterDb, `dailyTasks/w1_${today}`), {
+    await assertSucceeds(updateDoc(doc(waiterDb, `dailyTasks/w1_${today}`), {
       tasks: [{ taskId: "waiter-round", title: "Changed title", section: "service", done: true, doneAt: Date.now(), note: "", photoUrl: "" }],
     }));
+    await assertFails(updateDoc(doc(waiterDb, `dailyTasks/w1_${today}`), {
+      tasks: [
+        { taskId: "waiter-round", title: "Changed title", section: "service", done: true, doneAt: Date.now(), note: "", photoUrl: "" },
+        { taskId: "extra-task", title: "Extra", section: "closing", done: false, doneAt: null, note: "", photoUrl: "" },
+      ],
+    }));
+    await assertFails(updateDoc(doc(waiterDb, `dailyTasks/w1_${today}`), {
+      extraTasks: [{ taskId: "extra-task", title: "Extra", done: false }],
+    }));
+    await assertFails(updateDoc(doc(waiterDb, `dailyTasks/w1_${today}`), { dutyRole: "captain" }));
+    await assertFails(updateDoc(doc(waiterDb, `dailyTasks/w1_${today}`), { staffId: "w2" }));
+    await assertFails(deleteDoc(doc(waiterDb, `dailyTasks/w1_${today}`)));
     await assertFails(setDoc(doc(waiterDb, `dailyTasks/w1_${today}_other`), {
       staffId: "w1",
       dutyRole: "waiter",

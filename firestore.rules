@@ -13,6 +13,18 @@ service cloud.firestore {
     function isStaff() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager', 'chef', 'cashier', 'waiter', 'delivery', 'staff']; }
     function isAdmin() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager']; }
     function isAdminOrOwner() { return hasStaffDoc() && staffRole() in ['admin', 'owner']; }
+    function hasActiveLinkedAdminPhone(uid, role) {
+      let phone = request.auth.token.get('phone_number', '');
+      let phonePath = /databases/$(db)/documents/adminPhones/$(phone);
+      return signedIn()
+        && request.auth.token.get('adminPhone', false) == true
+        && phone is string && phone.size() > 0
+        && role in ['admin', 'owner']
+        && exists(phonePath)
+        && get(phonePath).data.get('active', false) == true
+        && get(phonePath).data.get('uid', '') == uid
+        && get(phonePath).data.get('role', '') == role;
+    }
     function canManagePartyDue() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager', 'cashier']; }
     function vendorPhoneMatches(phone) {
       return signedIn()
@@ -45,6 +57,50 @@ service cloud.firestore {
         || (data.loginEnabled is bool
           && (!data.loginEnabled
             || (data.phone is string && data.phone.matches('^[6-9][0-9]{9}$'))));
+    }
+    function validVendorRateHistoryEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['rate', 'rateUnit', 'at'])
+        && entry.keys().hasOnly(['rate', 'rateUnit', 'at'])
+        && entry.rate is number && entry.rate > 0
+        && entry.rateUnit is string && entry.rateUnit.size() > 0
+        && entry.at is int;
+    }
+    function validVendorRateHistory(history) {
+      return history is list
+        && history.size() <= 10
+        && (history.size() < 1 || validVendorRateHistoryEntry(history[0]))
+        && (history.size() < 2 || validVendorRateHistoryEntry(history[1]))
+        && (history.size() < 3 || validVendorRateHistoryEntry(history[2]))
+        && (history.size() < 4 || validVendorRateHistoryEntry(history[3]))
+        && (history.size() < 5 || validVendorRateHistoryEntry(history[4]))
+        && (history.size() < 6 || validVendorRateHistoryEntry(history[5]))
+        && (history.size() < 7 || validVendorRateHistoryEntry(history[6]))
+        && (history.size() < 8 || validVendorRateHistoryEntry(history[7]))
+        && (history.size() < 9 || validVendorRateHistoryEntry(history[8]))
+        && (history.size() < 10 || validVendorRateHistoryEntry(history[9]));
+    }
+    function validVendorRate(data) {
+      return data.keys().hasAll([
+          'vendorId', 'itemKey', 'itemName', 'rate', 'rateUnit',
+          'updatedAt', 'updatedBy', 'history'
+        ])
+        && data.keys().hasOnly([
+          'vendorId', 'itemKey', 'itemName', 'rate', 'rateUnit',
+          'updatedAt', 'updatedBy', 'history', 'packSize',
+          'sourceRequirementId', 'sourceItem'
+        ])
+        && data.vendorId is string && data.vendorId.size() > 0
+        && data.itemKey is string && data.itemKey.size() > 0
+        && data.itemName is string && data.itemName.size() > 0
+        && data.rate is number && data.rate > 0
+        && data.rateUnit is string && data.rateUnit.size() > 0
+        && data.updatedAt is int
+        && data.updatedBy is string
+        && validVendorRateHistory(data.history)
+        && (!('packSize' in data) || data.packSize is string)
+        && (!('sourceRequirementId' in data) || data.sourceRequirementId is string)
+        && (!('sourceItem' in data) || data.sourceItem is map);
     }
     function validVendorPhoto(photo) {
       return photo is map
@@ -371,7 +427,16 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['name', 'role', 'monthlySalary', 'active', 'shiftId', 'phone', 'skipGeofence', 'dutyRole'])
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['dutyRole']) || isAdminOrOwner())
+        && !(uid == request.auth.uid
+          && (request.resource.data.get('active', true) == false
+            || request.resource.data.get('role', '') != resource.data.get('role', '')))
         && validStaffProfile())
+        || (signedIn()
+          && request.auth.uid == uid
+          && resource.data.active == false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+          && request.resource.data.active == true
+          && hasActiveLinkedAdminPhone(uid, resource.data.role))
         || (signedIn()
           && request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone'])
@@ -433,8 +498,8 @@ service cloud.firestore {
           && request.resource.data.staffId == request.auth.uid
           && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           && taskId == request.auth.uid + '_' + request.resource.data.date
-          && exists(/databases/$(db)/documents/attendance/$(taskId))
-          && get(/databases/$(db)/documents/attendance/$(taskId)).data.get('checkInAt', null) is number
+          && existsAfter(/databases/$(db)/documents/attendance/$(taskId))
+          && getAfter(/databases/$(db)/documents/attendance/$(taskId)).data.get('checkInAt', null) is number
           && request.resource.data.dutyRole
             == get(/databases/$(db)/documents/staff/$(request.auth.uid)).data.get('dutyRole', '')
           && request.resource.data.tasks is list
@@ -442,7 +507,22 @@ service cloud.firestore {
           && request.resource.data.extraTasks is list
           && request.resource.data.extraTasks.size() == 0
           && request.resource.data.templatesInitialized == false);
-      allow update, delete: if isAdminOrOwner();
+      allow update: if isAdminOrOwner()
+        || (isStaff()
+          && taskId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && resource.data.staffId == request.auth.uid
+          && request.resource.data.staffId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['tasks', 'extraTasks', 'templatesInitialized'])
+          && request.resource.data.tasks is list
+          && request.resource.data.tasks.size() <= 80
+          && request.resource.data.extraTasks is list
+          && request.resource.data.extraTasks.size() == resource.data.get('extraTasks', []).size()
+          && (resource.data.get('templatesInitialized', true) == true
+            ? (request.resource.data.tasks.size() == resource.data.tasks.size()
+              && request.resource.data.get('templatesInitialized', true) == true)
+            : request.resource.data.get('templatesInitialized', false) == true));
+      allow delete: if isAdminOrOwner();
     }
 
     match /staffPayroll/{uid} {
@@ -931,6 +1011,18 @@ service cloud.firestore {
             'name', 'phone', 'category', 'openingDue', 'active', 'loginEnabled', 'createdAt'
           ]));
       allow delete: if isStaff();
+    }
+    match /vendorRates/{rateId} {
+      allow read: if isStaff()
+        || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
+      allow create: if (isAdmin() || vendorOwns(request.resource.data.vendorId))
+        && validVendorRate(request.resource.data)
+        && rateId == request.resource.data.vendorId + '__' + request.resource.data.itemKey;
+      allow update: if (isAdmin() || vendorOwns(resource.data.vendorId))
+        && request.resource.data.vendorId == resource.data.vendorId
+        && validVendorRate(request.resource.data)
+        && rateId == request.resource.data.vendorId + '__' + request.resource.data.itemKey;
+      allow delete: if isAdmin();
     }
     match /vendorSettings/{id} {
       allow read: if isStaff()
