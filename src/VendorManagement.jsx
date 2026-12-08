@@ -23,6 +23,20 @@ import { compressVendorPhoto } from "./lib/vendorMedia";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { formatVendorName } from "./lib/vendorDisplay";
 import { matchVendor, parseStockList, rememberVendor } from "./lib/parseStockList";
+import {
+  calculateRateTotal,
+  collectReceivedRateCandidates,
+  findOtherVendorRate,
+  findVendorRate,
+  rateDiffersByMoreThanThirtyPercent,
+  vendorRateDocId,
+} from "./lib/vendorRates";
+import {
+  mergeVendorRates,
+  removeVendorRate,
+  saveQuoteAndVendorRates,
+  saveVendorRate,
+} from "./lib/vendorRateStore";
 import "./VendorManagement.css";
 
 const todayKey = () => {
@@ -48,6 +62,16 @@ const shortDateLabel = (value) => new Date(`${value}T12:00:00`).toLocaleDateStri
   month: "short",
 });
 const nowMillis = () => Date.now();
+const rateDateLabel = (value) => {
+  const date = value?.toDate ? value.toDate() : new Date(Number(value) || value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+  });
+};
+const lastRateLabel = (rate) => rate
+  ? `Last: Rs ${Number(rate.rate).toLocaleString("en-IN", { maximumFractionDigits: 2 })}/${rate.rateUnit}, ${rateDateLabel(rate.updatedAt)}`
+  : "";
 const whatsappUrl = (phone, message) => {
   const normalizedPhone = normalizeIndianPhone(phone);
   return normalizedPhone ? `https://wa.me/91${normalizedPhone}?text=${encodeURIComponent(message)}` : "";
@@ -69,7 +93,12 @@ function Status({ value }) {
   return <span className="vendor-status" data-status={status}>{value || "Pending"}</span>;
 }
 
-export default function VendorManagement({ isMobile, waiterName, canManageVendorAccess = false }) {
+export default function VendorManagement({
+  isMobile,
+  waiterName,
+  canManageVendorAccess = false,
+  canManageVendorRates = false,
+}) {
   const noticeTimerRef = useRef(null);
   const pendingMessageReadsRef = useRef(new Set());
   const sendingRef = useRef(false);
@@ -77,6 +106,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [savedCustomCategories, setSavedCustomCategories] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [requirements, setRequirements] = useState([]);
+  const [vendorRates, setVendorRates] = useState([]);
   const [paymentRequests, setPaymentRequests] = useState([]);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -137,10 +167,11 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
   const [receiptEditor, setReceiptEditor] = useState(null);
   const [receiptDraft, setReceiptDraft] = useState({ items: [], billAmount: "", note: "" });
   const [receiptSaving, setReceiptSaving] = useState(false);
+  const [rateMigrationBusy, setRateMigrationBusy] = useState(false);
 
   useEffect(() => {
     const initialSnapshots = new Set();
-    const expectedSnapshots = canManageVendorAccess ? 7 : 6;
+    const expectedSnapshots = canManageVendorAccess ? 8 : 7;
     const markLoaded = (key) => {
       initialSnapshots.add(key);
       if (initialSnapshots.size === expectedSnapshots) setLoading(false);
@@ -163,6 +194,10 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
       onSnapshot(collection(db, "vendorRequirements"), (snapshot) => {
         setRequirements(snapshotRows(snapshot));
         markLoaded("requirements");
+      }, handleError),
+      onSnapshot(collection(db, "vendorRates"), (snapshot) => {
+        setVendorRates(snapshotRows(snapshot));
+        markLoaded("vendorRates");
       }, handleError),
       onSnapshot(collection(db, "vendorPaymentRequests"), (snapshot) => {
         setPaymentRequests(snapshotRows(snapshot));
@@ -534,7 +569,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
 
   const itemTotal = requirement.items.reduce((sum, item) => {
-    return sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+    return sum + (calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) || 0);
   }, 0);
   const ledgerVendor = vendorRows.find((vendor) => vendor.id === ledgerVendorId);
   const drawerVendor = vendorRows.find((vendor) => vendor.id === drawerVendorId);
@@ -962,15 +997,20 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     }
     try {
       const draftItems = draft.items || [];
-      const draftTotal = draftItems.reduce((sum, item) =>
-        sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
+      const draftTotal = draftItems.reduce((sum, item) => {
+        const total = calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit);
+        return sum + (total || 0);
+      }, 0);
       const allowedVendors = activeVendors.filter((vendor) => vendorCategory(vendor) === draft.category);
       if (!draft.category || !draft.vendorId || !allowedVendors.some((vendor) => vendor.id === draft.vendorId)
         || !draftItems.length || draftItems.some((item) => !String(item.name || "").trim()
         || String(item.name).trim().length > 100 || !Number.isFinite(Number(item.quantity))
         || !(Number(item.quantity) > 0)
         || !String(item.unit || "").trim() || String(item.unit).trim().length > 20
-        || (String(item.unitPrice || "").trim() && (!Number.isFinite(Number(item.unitPrice)) || !(Number(item.unitPrice) >= 0))))
+        || (String(item.rateUnit || item.unit || "").trim().length > 20)
+        || (String(item.unitPrice || "").trim() && (!Number.isFinite(Number(item.unitPrice))
+          || !(Number(item.unitPrice) >= 0)
+          || calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) == null)))
         || !Number.isFinite(draftTotal) || draftTotal < 0 || draftTotal > 100000000) {
         showNotice("Choose a vendor and enter valid stock items and quantities.", "error");
         return false;
@@ -999,8 +1039,11 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           name: item.name.trim(),
           quantity: Number(item.quantity),
           unit: item.unit.trim(),
+          rateUnit: String(item.rateUnit || item.unit).trim(),
           unitPrice: String(item.unitPrice || "").trim() ? Number(item.unitPrice) : null,
-          total: String(item.unitPrice || "").trim() ? Number(item.quantity) * Number(item.unitPrice) : null,
+          total: String(item.unitPrice || "").trim()
+            ? calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit)
+            : null,
         })),
         amount: draftTotal,
         note: String(draft.note || "").trim(),
@@ -1045,11 +1088,17 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     setRequirementEditor({
       ...entry,
       free: entry.free === true,
-      items: (entry.items || []).map((item) => ({
-        ...item,
-        quantity: String(item.quantity ?? ""),
-        unitPrice: item.unitPrice == null ? "" : String(item.unitPrice),
-      })),
+      items: (entry.items || []).map((item) => {
+        const savedRate = findVendorRate(vendorRates, entry.vendorId, item.name);
+        return {
+          ...item,
+          quantity: String(item.quantity ?? ""),
+          rateUnit: String(item.rateUnit || savedRate?.rateUnit || item.unit || ""),
+          unitPrice: item.unitPrice == null && savedRate
+            ? String(savedRate.rate)
+            : item.unitPrice == null ? "" : String(item.unitPrice),
+        };
+      }),
     });
   };
   const saveRequirementRates = async (event) => {
@@ -1057,15 +1106,25 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     if (!requirementEditor || requirementEditor.items.length === 0
       || requirementEditor.items.some((item) => !String(item.name || "").trim()
         || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0
-        || !String(item.unit || "").trim() || !String(item.unitPrice).trim()
-        || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0)) {
+          || !String(item.unit || "").trim() || !String(item.rateUnit || item.unit || "").trim()
+          || !String(item.unitPrice).trim()
+          || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0
+          || calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) == null)) {
       showNotice("Enter valid items, quantities, units, and non-negative rates.", "error");
       return;
     }
     const items = requirementEditor.items.map((item) => {
       const quantity = Number(item.quantity);
       const unitPrice = Number(item.unitPrice);
-      return { ...item, name: String(item.name).trim(), quantity, unit: String(item.unit).trim(), unitPrice, total: quantity * unitPrice };
+        return {
+          ...item,
+          name: String(item.name).trim(),
+          quantity,
+          unit: String(item.unit).trim(),
+          rateUnit: String(item.rateUnit || item.unit).trim(),
+          unitPrice,
+          total: calculateRateTotal(quantity, item.unit, unitPrice, item.rateUnit || item.unit),
+        };
     });
     const amount = items.reduce((sum, item) => sum + item.total, 0);
     if (!Number.isFinite(amount) || amount > 100000000 || (amount === 0 && requirementEditor.free !== true)) {
@@ -1074,15 +1133,25 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     }
     if (!window.confirm(`Save the updated ${money(amount)} total? Vendor due and Reports will recalculate.`)) return;
     try {
-      await updateDoc(doc(db, "vendorRequirements", requirementEditor.id), {
+      const result = await saveQuoteAndVendorRates({
+        db,
+        requirementId: requirementEditor.id,
+        vendorId: requirementEditor.vendorId,
+        items,
+        updatedBy: auth.currentUser?.uid || "",
+        requirementUpdate: {
         items,
         amount,
         free: amount === 0,
         rateReviewedAt: Date.now(),
         rateReviewedBy: auth.currentUser?.uid || "",
+        },
       });
       setRequirementEditor(null);
-      showNotice("Approved requirement updated; vendor due and Reports recalculated.");
+      showNotice(result.ratesSaved
+        ? "Approved requirement updated; vendor due and Reports recalculated."
+        : "Requirement updated, but rate memory was denied. Apply the vendorRates Rules and edit the approved rate again.",
+        result.ratesSaved ? "success" : "error");
     } catch (error) {
       showNotice(`Could not update approved requirement: ${error.message}`, "error");
     }
@@ -1107,17 +1176,22 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
     const receivedItems = receiptDraft.items.map((item) => {
       const quantity = Number(item.receivedQuantity);
       const unitPrice = item.unitPrice == null ? null : Number(item.unitPrice);
+      const rateUnit = String(item.rateUnit || item.unit || "").trim();
       return {
         name: String(item.name || "").trim(),
         quantity,
         unit: String(item.unit || "").trim(),
+        rateUnit,
         unitPrice,
-        total: Number.isFinite(unitPrice) ? quantity * unitPrice : 0,
+        total: Number.isFinite(unitPrice)
+          ? calculateRateTotal(quantity, item.unit, unitPrice, rateUnit) || 0
+          : 0,
       };
     });
     if (receivedItems.some((item) => !item.name || !Number.isFinite(item.quantity)
       || item.quantity < 0 || item.quantity > 1000000
-      || (item.unitPrice != null && (!Number.isFinite(item.unitPrice) || item.unitPrice < 0)))) {
+      || (item.unitPrice != null && (!Number.isFinite(item.unitPrice) || item.unitPrice < 0
+        || calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit) == null)))) {
       showNotice("Enter valid received quantities and rates.", "error");
       return;
     }
@@ -1551,15 +1625,29 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
           onClick={() => navigateVendorSection("messages")}>
           Messages &amp; Notifications{unreadAdminMessageCount > 0 && <span className="vendor-message-nav-badge">{unreadAdminMessageCount}</span>}
         </button>}
+        <button type="button" className={`${button} vendor-section-tab ${sectionTab === "rates" ? "primary" : ""}`}
+          aria-current={sectionTab === "rates" ? "page" : undefined}
+          onClick={() => navigateVendorSection("rates")}>Saved Rates</button>
       </nav>
 
       <nav className="vendor-mobile-bottom-nav" aria-label={`Quick vendor views · last selected ${vendorSubtab}`}>
-        {[["overview", "Overview"], ["payments", "Pay"], ["ledger", "Ledger"], ["requirements", "Stock"], ["settings", "Settings"]].map(([id, label]) => (
+        {[["overview", "Overview"], ["payments", "Pay"], ["ledger", "Ledger"], ["requirements", "Stock"], ["rates", "Rates"], ["settings", "Settings"]].map(([id, label]) => (
           <button key={id} type="button" className={sectionTab === id ? "is-active" : ""}
             aria-current={sectionTab === id ? "page" : undefined}
             onClick={() => navigateVendorSection(id)}>{label}</button>
         ))}
       </nav>
+
+      {sectionTab === "rates" && <VendorRateMaster
+        rates={vendorRates}
+        vendors={vendors}
+        requirements={requirements}
+        canManage={canManageVendorRates}
+        loading={loading}
+        migrationBusy={rateMigrationBusy}
+        setMigrationBusy={setRateMigrationBusy}
+        showNotice={showNotice}
+      />}
 
       {sectionTab === "overview" && <section className="vendor-summary-strip" aria-label="Vendor operations summary">
         <article className="vendor-summary-card vendor-summary-card-primary">
@@ -1909,7 +1997,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                 const category = event.target.value;
                 const unit = (VENDOR_ITEM_TEMPLATES[category] || [])[0]?.unit || "unit";
                 setRequirementPhoto(null);
-                setRequirement({ ...requirement, category, vendorId: "", items: [{ name: "", quantity: "1", unit, unitPrice: "" }] });
+                  setRequirement({ ...requirement, category, vendorId: "", items: [{ name: "", quantity: "1", unit, rateUnit: unit, unitPrice: "" }] });
               }} required>
                 <option value="">Choose category</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}
               </select>
@@ -1917,7 +2005,18 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Step 2 · Vendor
               <select className={field} value={requirement.vendorId} onChange={(event) => {
                 if (event.target.value !== requirement.vendorId) setRequirementPhoto(null);
-                setRequirement({ ...requirement, vendorId: event.target.value });
+                const nextVendorId = event.target.value;
+                setRequirement({
+                  ...requirement,
+                  vendorId: nextVendorId,
+                  items: requirement.items.map((item) => {
+                    if (String(item.unitPrice || "").trim()) return item;
+                    const savedRate = findVendorRate(vendorRates, nextVendorId, item.name);
+                    return savedRate
+                      ? { ...item, unitPrice: String(savedRate.rate), rateUnit: savedRate.rateUnit }
+                      : item;
+                  }),
+                });
               }} required disabled={!requirement.category}>
                 <option value="">Choose vendor</option>{vendorsForRequirement.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}
               </select>
@@ -1926,25 +2025,68 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
               <span style={{ color: "#8592a7", fontSize: 10, fontWeight: 800 }}>QUICK ITEMS</span>
               {(VENDOR_ITEM_TEMPLATES[requirement.category] || []).map((template) => (
                 <button key={template.name} type="button" className={button} onClick={() => {
-                  const newItem = { ...template, quantity: "1", unitPrice: "" };
+                  const newItem = { ...template, quantity: "1", rateUnit: template.unit, unitPrice: "" };
                   const firstIsBlank = requirement.items.length === 1 && !requirement.items[0].name.trim();
                   setRequirement({ ...requirement, items: firstIsBlank ? [newItem] : [...requirement.items, newItem] });
                 }}>{template.name}</button>
               ))}
             </div>}
             <div style={{ overflowX: "auto" }}>
-            {requirement.items.map((item, index) => (
-              <div key={index} className="vendor-item-row" style={{ display: "grid", gridTemplateColumns: "minmax(100px, 2fr) minmax(65px, 1fr) minmax(75px, 0.8fr) minmax(75px, 1fr) minmax(85px, 1fr) auto", gap: 6, minWidth: isMobile ? 540 : 0, marginBottom: 6 }}>
-                <input className={field} maxLength={100} value={item.name} placeholder="Item" aria-label="Item name" onChange={(event) => setRequirement({ ...requirement, items: requirement.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, name: event.target.value } : entry) })} />
-                <input className={field} type="number" min="0.01" step="0.01" value={item.quantity} placeholder="Qty" aria-label="Quantity" onChange={(event) => setRequirement({ ...requirement, items: requirement.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, quantity: event.target.value } : entry) })} />
-                <input className={field} maxLength={20} value={item.unit} placeholder="Unit" aria-label="Unit" onChange={(event) => setRequirement({ ...requirement, items: requirement.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, unit: event.target.value } : entry) })} />
-                <input className={field} type="number" min="0" step="0.01" value={item.unitPrice} placeholder="Unit ₹ optional" aria-label="Unit price (optional; vendor may quote)" onChange={(event) => setRequirement({ ...requirement, items: requirement.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, unitPrice: event.target.value } : entry) })} />
-                <div aria-label="Item total" style={{ display: "grid", alignContent: "center", padding: "0 8px", color: "#ffd09b", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" }}>{money((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0))}</div>
-                <button type="button" className={`${button} danger`} aria-label="Remove item" onClick={() => setRequirement({ ...requirement, items: requirement.items.filter((_, itemIndex) => itemIndex !== index) })}>×</button>
-              </div>
-            ))}
+            {requirement.items.map((item, index) => {
+              const savedRate = findVendorRate(vendorRates, requirement.vendorId, item.name);
+              const otherRate = requirement.vendorId
+                ? findOtherVendorRate(vendorRates, requirement.vendorId, item.name)
+                : null;
+              const updateItem = (changes) => setRequirement((current) => ({
+                ...current,
+                items: current.items.map((entry, itemIndex) => itemIndex === index
+                  ? { ...entry, ...changes }
+                  : entry),
+              }));
+              return (
+                <div key={index} className="vendor-item-row" style={{ display: "grid", gridTemplateColumns: "minmax(100px, 2fr) minmax(65px, 1fr) minmax(75px, 0.8fr) minmax(75px, 1fr) minmax(80px, .9fr) minmax(85px, 1fr) auto", gap: 6, minWidth: isMobile ? 680 : 0, marginBottom: 6 }}>
+                  <input className={field} maxLength={100} value={item.name} placeholder="Item" aria-label="Item name" onChange={(event) => {
+                    const name = event.target.value;
+                    const matchingRate = findVendorRate(vendorRates, requirement.vendorId, name);
+                    updateItem({
+                      name,
+                      ...(!String(item.unitPrice || "").trim() && matchingRate
+                        ? { unitPrice: String(matchingRate.rate), rateUnit: matchingRate.rateUnit }
+                        : {}),
+                    });
+                  }} />
+                  <input className={field} type="number" min="0.01" step="0.01" value={item.quantity} placeholder="Qty" aria-label="Quantity"
+                    onChange={(event) => updateItem({ quantity: event.target.value })} />
+                  <input className={field} maxLength={20} value={item.unit} placeholder="Unit" aria-label="Unit"
+                    onChange={(event) => updateItem({ unit: event.target.value })} />
+                  <div>
+                    <input className={field} type="number" min="0" step="0.01" value={item.unitPrice}
+                      placeholder={otherRate ? `Other: Rs ${otherRate.rate}/${otherRate.rateUnit}` : "Unit ₹ optional"}
+                      aria-label="Unit price (optional; vendor may quote)"
+                      onChange={(event) => updateItem({ unitPrice: event.target.value })} />
+                    {savedRate && <small style={{ display: "block", color: "#9ba8ba" }}>{lastRateLabel(savedRate)}</small>}
+                    {!savedRate && otherRate && <button type="button" className={button} style={{ padding: "3px 6px", color: "#9ba8ba", fontSize: 9 }}
+                      onClick={() => updateItem({ unitPrice: String(otherRate.rate), rateUnit: otherRate.rateUnit })}>
+                      Use other vendor's rate
+                    </button>}
+                    {savedRate && rateDiffersByMoreThanThirtyPercent(item.unitPrice, savedRate.rate)
+                      && <small role="status" style={{ display: "block", color: "#ffd09b" }}>Rate pichhli baar se bahut alag hai</small>}
+                  </div>
+                  <input className={field} maxLength={20} value={item.rateUnit || item.unit} placeholder="Rate unit" aria-label="Rate unit"
+                    onChange={(event) => updateItem({ rateUnit: event.target.value })} />
+                  <div aria-label="Item total" style={{ display: "grid", alignContent: "center", padding: "0 8px", color: "#ffd09b", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" }}>
+                    {money(calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) || 0)}
+                  </div>
+                  <button type="button" className={`${button} danger`} aria-label="Remove item"
+                    onClick={() => setRequirement({ ...requirement, items: requirement.items.filter((_, itemIndex) => itemIndex !== index) })}>×</button>
+                </div>
+              );
+            })}
             </div>
-            <button type="button" className={button} disabled={requirement.items.length >= 50} onClick={() => setRequirement({ ...requirement, items: [...requirement.items, { name: "", quantity: "1", unit: (VENDOR_ITEM_TEMPLATES[requirement.category] || [])[0]?.unit || "unit", unitPrice: "" }] })}>+ Add item</button>
+            <button type="button" className={button} disabled={requirement.items.length >= 50} onClick={() => {
+              const unit = (VENDOR_ITEM_TEMPLATES[requirement.category] || [])[0]?.unit || "unit";
+              setRequirement({ ...requirement, items: [...requirement.items, { name: "", quantity: "1", unit, rateUnit: unit, unitPrice: "" }] });
+            }}>+ Add item</button>
             <textarea className={field} maxLength={500} value={requirement.note} onChange={(event) => setRequirement({ ...requirement, note: event.target.value })} placeholder="Optional note / delivery details" />
             {requirementPhoto && <div className="vendor-message-attachment">
               <img src={requirementPhoto.dataUrl} alt="Stock requirement bill or slip" />
@@ -2073,7 +2215,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
               </div>
               {expanded && <div className="vendor-requirement-details">
                 <span className="vendor-status">{requirementCategory(entry)}</span>
-                <div>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Vendor to quote" : money(item.unitPrice)}`).join(" · ")}</div>
+                <div>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Vendor to quote" : `${money(item.unitPrice)} / ${item.rateUnit || item.unit}`}`).join(" · ")}</div>
                 {entry.note && <div>{entry.note}</div>}
                 {entry.photo?.dataUrl && <img className="vendor-message-photo" src={entry.photo.dataUrl} alt="Stock requirement bill or slip" />}
                 {entry.vendorRemark && <div className="vendor-requirement-remark">Vendor: {entry.vendorRemark}</div>}
@@ -2460,18 +2602,36 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
             <p style={{ color: "#9ba8ba", fontSize: 12 }}>{selectedVendor(requirementEditor.vendorId)} · {requirementEditor.category}</p>
             <div style={{ display: "grid", gap: 8 }}>
               {requirementEditor.items.map((item, index) => (
-                <div key={`${requirementEditor.id}-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(110px, 1.4fr) minmax(70px, .7fr) minmax(70px, .7fr) minmax(85px, .9fr) minmax(90px, .9fr)", gap: 6, alignItems: "center" }}>
-                  <input className={field} aria-label={`Requirement item ${index + 1}`} maxLength={100} value={item.name} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, name: event.target.value } : row) })} />
-                  <input className={field} aria-label={`Quantity ${index + 1}`} type="number" min="0.01" step="0.01" value={item.quantity} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, quantity: event.target.value } : row) })} />
-                  <input className={field} aria-label={`Unit ${index + 1}`} maxLength={20} value={item.unit} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, unit: event.target.value } : row) })} />
-                  <input className={field} aria-label={`Unit rate ${index + 1}`} type="number" min="0" step="0.01" value={item.unitPrice} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, unitPrice: event.target.value } : row) })} />
-                  <strong style={{ color: "#ffd09b", fontSize: 11 }}>{money(Number(item.quantity) * Number(item.unitPrice))}</strong>
-                </div>
+                (() => {
+                  const savedRate = findVendorRate(vendorRates, requirementEditor.vendorId, item.name);
+                  const otherRate = findOtherVendorRate(vendorRates, requirementEditor.vendorId, item.name);
+                  return <div key={`${requirementEditor.id}-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(110px, 1.4fr) minmax(70px, .7fr) minmax(70px, .7fr) minmax(85px, .9fr) minmax(85px, .9fr) minmax(90px, .9fr)", gap: 6, alignItems: "center" }}>
+                    <input className={field} aria-label={`Requirement item ${index + 1}`} maxLength={100} value={item.name} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, name: event.target.value } : row) })} />
+                    <input className={field} aria-label={`Quantity ${index + 1}`} type="number" min="0.01" step="0.01" value={item.quantity} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, quantity: event.target.value } : row) })} />
+                    <input className={field} aria-label={`Unit ${index + 1}`} maxLength={20} value={item.unit} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, unit: event.target.value } : row) })} />
+                    <div>
+                      <input className={field} aria-label={`Unit rate ${index + 1}`} type="number" min="0" step="0.01" value={item.unitPrice}
+                        placeholder={!savedRate && otherRate ? `Other: Rs ${otherRate.rate}/${otherRate.rateUnit}` : ""}
+                        onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, unitPrice: event.target.value } : row) })} />
+                      {savedRate && <small style={{ display: "block", color: "#9ba8ba" }}>{lastRateLabel(savedRate)}</small>}
+                      {!savedRate && otherRate && <button type="button" className={button} style={{ padding: "3px 6px", color: "#9ba8ba", fontSize: 9 }}
+                        onClick={() => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index
+                          ? { ...row, unitPrice: String(otherRate.rate), rateUnit: otherRate.rateUnit }
+                          : row) })}>Use other vendor's rate</button>}
+                      {savedRate && rateDiffersByMoreThanThirtyPercent(item.unitPrice, savedRate.rate)
+                        && <small role="status" style={{ display: "block", color: "#ffd09b" }}>Rate pichhli baar se bahut alag hai</small>}
+                    </div>
+                    <input className={field} aria-label={`Rate unit ${index + 1}`} maxLength={20} value={item.rateUnit || item.unit}
+                      onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, rateUnit: event.target.value } : row) })} />
+                    <strong style={{ color: "#ffd09b", fontSize: 11 }}>{money(calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) || 0)}</strong>
+                  </div>;
+                })()
               ))}
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", margin: "14px 0", color: "#ffd09b", fontWeight: 850 }}>
               <span>Corrected total</span>
-              <span>{money(requirementEditor.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0))}</span>
+              <span>{money(requirementEditor.items.reduce((sum, item) =>
+                sum + (calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) || 0), 0))}</span>
             </div>
             <label style={{ display: "flex", gap: 7, alignItems: "center", color: "#c4ccda", fontSize: 11, marginBottom: 14 }}>
               <input type="checkbox" checked={requirementEditor.free} onChange={(event) => setRequirementEditor({ ...requirementEditor, free: event.target.checked })} />
@@ -2505,7 +2665,7 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
                       items: current.items.map((row, rowIndex) => rowIndex === index
                         ? { ...row, receivedQuantity: event.target.value } : row),
                     }))} />
-                  <span style={{ color: "#9ba8ba", fontSize: 11 }}>{item.unitPrice == null ? "Bill rate" : `${money(item.unitPrice)} / ${item.unit}`}</span>
+                  <span style={{ color: "#9ba8ba", fontSize: 11 }}>{item.unitPrice == null ? "Bill rate" : `${money(item.unitPrice)} / ${item.rateUnit || item.unit}`}</span>
                 </div>
               ))}
             </div>
@@ -2545,5 +2705,186 @@ export default function VendorManagement({ isMobile, waiterName, canManageVendor
         </div>
       )}
     </div>
+  );
+}
+
+function VendorRateMaster({
+  rates,
+  vendors,
+  requirements,
+  canManage,
+  loading,
+  migrationBusy,
+  setMigrationBusy,
+  showNotice,
+}) {
+  const [rateDrafts, setRateDrafts] = useState({});
+  const [mergeDrafts, setMergeDrafts] = useState({});
+  const vendorById = new Map(vendors.map((vendor) => [vendor.id, vendor]));
+  const groupedRates = vendors.map((vendor) => ({
+    vendor,
+    rates: rates.filter((rate) => rate.vendorId === vendor.id)
+      .sort((left, right) => String(left.itemName || "").localeCompare(String(right.itemName || ""))),
+  }));
+  const orphanRates = rates.filter((rate) => !vendorById.has(rate.vendorId));
+  if (orphanRates.length) groupedRates.push({ vendor: { id: "__unknown__", name: "Unknown vendor" }, rates: orphanRates });
+
+  const saveRate = async (rate) => {
+    const draft = rateDrafts[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
+    if (!String(draft.rate).trim() || !Number.isFinite(Number(draft.rate)) || Number(draft.rate) <= 0
+      || !String(draft.rateUnit || "").trim()) {
+      showNotice("Enter a positive rate and its unit.", "error");
+      return;
+    }
+    try {
+      const saved = await saveVendorRate({
+        db,
+        vendorId: rate.vendorId,
+        itemName: rate.itemName,
+        rate: draft.rate,
+        rateUnit: draft.rateUnit,
+        updatedBy: auth.currentUser?.uid || "",
+        sourceRequirementId: rate.sourceRequirementId || "",
+      });
+      if (!saved) {
+        showNotice("The saved rate was not changed.", "error");
+        return;
+      }
+      setRateDrafts((current) => {
+        const next = { ...current };
+        delete next[rate.id];
+        return next;
+      });
+      showNotice("Saved vendor rate updated.");
+    } catch (error) {
+      showNotice(`Could not update saved rate: ${error.message}`, "error");
+    }
+  };
+
+  const deleteRate = async (rate) => {
+    if (!window.confirm(`Delete the saved rate for ${rate.itemName} from ${formatVendorName(vendorById.get(rate.vendorId)?.name || "this vendor")}?`)) return;
+    try {
+      await removeVendorRate(db, rate);
+      showNotice("Saved vendor rate deleted.");
+    } catch (error) {
+      showNotice(`Could not delete saved rate: ${error.message}`, "error");
+    }
+  };
+
+  const mergeRate = async (rate) => {
+    const targetItemName = String(mergeDrafts[rate.id] || "").trim();
+    if (!targetItemName) {
+      showNotice("Enter the destination item name before merging.", "error");
+      return;
+    }
+    const target = rates.find((entry) => entry.vendorId === rate.vendorId
+      && entry.itemKey === targetItemName.toLowerCase().replace(/\s+/g, " "));
+    if (target && !window.confirm(`Merge ${rate.itemName} into ${target.itemName}? The destination's current rate will remain current.`)) return;
+    try {
+      await mergeVendorRates(db, rate, target || null, targetItemName, auth.currentUser?.uid || "");
+      setMergeDrafts((current) => ({ ...current, [rate.id]: "" }));
+      showNotice(`Merged saved rate as ${targetItemName}. Historical requirements were not changed.`);
+    } catch (error) {
+      showNotice(`Could not merge saved rate: ${error.message}`, "error");
+    }
+  };
+
+  const loadReceivedRates = async () => {
+    if (!canManage || migrationBusy) return;
+    const candidates = collectReceivedRateCandidates(requirements);
+    setMigrationBusy(true);
+    let created = 0;
+    let skipped = 0;
+    try {
+      for (const candidate of candidates) {
+        const exists = rates.some((rate) => rate.id === vendorRateDocId(candidate.vendorId, candidate.itemName));
+        if (exists) {
+          skipped += 1;
+          continue;
+        }
+        const saved = await saveVendorRate({
+          db,
+          ...candidate,
+          updatedBy: auth.currentUser?.uid || "",
+          onlyIfMissing: true,
+        });
+        if (saved) created += 1;
+        else skipped += 1;
+      }
+      showNotice(`Received-rate import complete: ${created} added, ${skipped} already saved. Existing requirements and received totals were not changed.`);
+    } catch (error) {
+      showNotice(`Received-rate import stopped after ${created} rates: ${error.message}`, "error");
+    } finally {
+      setMigrationBusy(false);
+    }
+  };
+
+  return (
+    <section className="vendor-card" aria-label="Saved vendor rates" style={{ display: "grid", gap: 14, marginTop: 14 }}>
+      <div className="vendor-overview-card-heading">
+        <div>
+          <span className="vendor-eyebrow">RATE MEMORY</span>
+          <h2 className="vendor-section-heading">Saved rates</h2>
+        </div>
+        {canManage && <button type="button" className="vendor-button" onClick={loadReceivedRates}
+          disabled={loading || migrationBusy}>
+          {migrationBusy ? "Importing…" : "Load rates from previously received"}
+        </button>}
+      </div>
+      <p style={{ color: "#9ba8ba", fontSize: 11, margin: 0 }}>
+        Saved rates are vendor-specific. Renaming or merging a rate changes this master only, not past requirements or received totals.
+      </p>
+      {loading && <div role="status" style={{ color: "#9ba8ba" }}>Loading saved rates…</div>}
+      {!loading && !rates.length && <div style={{ color: "#9ba8ba" }}>No saved rates yet.</div>}
+      {groupedRates.map(({ vendor, rates: vendorRateRows }) => (
+        <section key={vendor.id} className="vendor-card" aria-label={`Saved rates for ${vendor.name}`} style={{ display: "grid", gap: 10 }}>
+          <h3 style={{ margin: 0, fontSize: 14 }}>{formatVendorName(vendor.name)}</h3>
+          {!vendorRateRows.length && <span style={{ color: "#9ba8ba", fontSize: 11 }}>No saved rates for this vendor yet.</span>}
+          {vendorRateRows.map((rate) => {
+            const draft = rateDrafts[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
+            const targetItemName = mergeDrafts[rate.id] || "";
+            const history = Array.isArray(rate.history) ? [...rate.history].reverse() : [];
+            return (
+              <article key={rate.id} style={{ borderTop: "1px solid #30394c", paddingTop: 10, display: "grid", gap: 7 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  <strong>{rate.itemName}</strong>
+                  <span>{money(rate.rate)} / {rate.rateUnit} · updated {rateDateLabel(rate.updatedAt) || "date unavailable"}</span>
+                </div>
+                {canManage && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <input className="vendor-field" aria-label={`Edit rate for ${rate.itemName}`} type="number" min="0.01" step="0.01"
+                    value={draft.rate} onChange={(event) => setRateDrafts((current) => {
+                      const latest = current[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
+                      return { ...current, [rate.id]: { ...latest, rate: event.target.value } };
+                    })} />
+                  <input className="vendor-field" aria-label={`Edit rate unit for ${rate.itemName}`} maxLength={20}
+                    value={draft.rateUnit} onChange={(event) => setRateDrafts((current) => {
+                      const latest = current[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
+                      return { ...current, [rate.id]: { ...latest, rateUnit: event.target.value } };
+                    })} />
+                  <button type="button" className="vendor-button" onClick={() => saveRate(rate)}>Save</button>
+                  <button type="button" className="vendor-button" onClick={() => deleteRate(rate)}>Delete</button>
+                </div>}
+                <details>
+                  <summary style={{ cursor: "pointer", color: "#9ba8ba", fontSize: 11 }}>History ({history.length})</summary>
+                  {history.length
+                    ? <ul style={{ margin: "8px 0 0", paddingLeft: 20, color: "#9ba8ba", fontSize: 11 }}>
+                      {history.map((entry, index) => <li key={`${entry.at}-${index}`}>
+                        Rs {Number(entry.rate).toLocaleString("en-IN", { maximumFractionDigits: 2 })}/{entry.rateUnit} · {rateDateLabel(entry.at)}
+                      </li>)}
+                    </ul>
+                    : <p style={{ color: "#9ba8ba", fontSize: 11 }}>No previous rates.</p>}
+                </details>
+                {canManage && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <input className="vendor-field" aria-label={`Merge ${rate.itemName} into item name`}
+                    placeholder="Merge into item name" value={targetItemName}
+                    onChange={(event) => setMergeDrafts((current) => ({ ...current, [rate.id]: event.target.value }))} />
+                  <button type="button" className="vendor-button" onClick={() => mergeRate(rate)}>Merge name</button>
+                </div>}
+              </article>
+            );
+          })}
+        </section>
+      ))}
+    </section>
   );
 }

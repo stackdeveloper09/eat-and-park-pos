@@ -1801,7 +1801,7 @@ function StaffAppInner() {
         {activeTab === "audit" && <AuditLogView C={C} isMobile={isMobile} />}
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} />}
-        {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} />}
+        {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} canManageVendorRates={["admin", "owner"].includes(roleKey)} />}
         {activeTab === "parties" && canManagePartyDue && <PartiesView C={C} isMobile={isMobile} waiterName={waiterName} roleKey={roleKey} dueOrders={dueOrders} />}
         {activeTab === "attendance" && <AttendanceView C={C} isMobile={isMobile} isOwner={isOwner} />}
         {activeTab === "import" && <ImportView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDone={() => {}} />}

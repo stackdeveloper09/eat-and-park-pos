@@ -810,7 +810,7 @@
 
 .vendor-portal-quote-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(110px, 1.4fr) minmax(90px, .8fr) minmax(120px, 1fr) minmax(90px, .8fr) minmax(110px, 1fr);
   gap: 7px;
   margin-top: 10px;
 }

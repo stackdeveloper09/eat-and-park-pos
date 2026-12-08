@@ -21,6 +21,12 @@ import {
   getConfirmedVendorPaymentTotal,
 } from "./lib/vendorLedger";
 import { blobToDataUrl, compressVendorPhoto } from "./lib/vendorMedia";
+import {
+  calculateRateTotal,
+  findVendorRate,
+  rateDiffersByMoreThanThirtyPercent,
+} from "./lib/vendorRates";
+import { saveQuoteAndVendorRates } from "./lib/vendorRateStore";
 import "./AttendanceApp.css";
 import "./VendorPortal.css";
 
@@ -335,6 +341,13 @@ function dateKey() {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 const nowMillis = () => Date.now();
+const rateDateLabel = (value) => {
+  const date = value?.toDate ? value.toDate() : new Date(Number(value) || value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+  });
+};
 
 function errorText(error) {
   const messages = {
@@ -381,6 +394,7 @@ export default function VendorPortal() {
   const [purchases, setPurchases] = useState([]);
   const [payments, setPayments] = useState([]);
   const [requirements, setRequirements] = useState([]);
+  const [vendorRates, setVendorRates] = useState([]);
   const [paymentRequests, setPaymentRequests] = useState([]);
   const [paymentRequestForm, setPaymentRequestForm] = useState({ amount: "", note: "", mode: "cash" });
   const [paymentResponseId, setPaymentResponseId] = useState("");
@@ -653,6 +667,21 @@ export default function VendorPortal() {
   }, [vendor?.id]);
 
   useEffect(() => {
+    if (!vendor?.id) {
+      return undefined;
+    }
+    return onSnapshot(query(
+      collection(db, "vendorRates"),
+      where("vendorId", "==", vendor.id),
+    ), (snapshot) => {
+      setVendorRates(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+    }, (loadError) => {
+      console.error("Could not load saved vendor rates:", loadError);
+      setLedgerError("Could not load saved rates: " + errorText(loadError));
+    });
+  }, [vendor?.id]);
+
+  useEffect(() => {
     if (!vendor) {
       return undefined;
     }
@@ -862,12 +891,7 @@ export default function VendorPortal() {
       respondedAt: nowMillis(),
     };
     if (status === "Approved") {
-      const quoteItems = requirementQuotes[item.id] || (item.items || []).map((stock) => ({
-        ...stock,
-        quantity: String(stock.quantity ?? ""),
-        unitPrice: stock.unitPrice == null ? "" : String(stock.unitPrice),
-        total: stock.total == null ? "" : String(stock.total),
-      }));
+      const quoteItems = quoteItemsFor(item);
       if (!quoteItems.length || quoteItems.length > 50) {
         setLedgerError("This stock requirement has no valid item rows.");
         return;
@@ -877,19 +901,25 @@ export default function VendorPortal() {
         const quantity = Number(stock.quantity);
         const rate = stock.unitPrice === "" ? NaN : Number(stock.unitPrice);
         const enteredTotal = stock.total === "" ? NaN : Number(stock.total);
+        const rateUnit = String(stock.rateUnit || stock.unit || "").trim();
         if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000
           || (!Number.isFinite(rate) && !Number.isFinite(enteredTotal))
           || (Number.isFinite(rate) && rate < 0)
-          || (Number.isFinite(enteredTotal) && enteredTotal < 0)) {
+          || (Number.isFinite(enteredTotal) && enteredTotal < 0)
+          || (Number.isFinite(rate) && !Number.isFinite(enteredTotal)
+            && calculateRateTotal(quantity, stock.unit, rate, rateUnit) == null)) {
           setLedgerError("Enter a valid delivered quantity and either a unit rate or item total for every item.");
           return;
         }
-        const total = Number.isFinite(enteredTotal) ? enteredTotal : quantity * rate;
-        const unitPrice = Number.isFinite(enteredTotal) ? total / quantity : rate;
+        const total = Number.isFinite(enteredTotal)
+          ? enteredTotal
+          : calculateRateTotal(quantity, stock.unit, rate, rateUnit);
+        const unitPrice = Number.isFinite(rate) ? rate : total / quantity;
         quotedItems.push({
           name: String(stock.name || "").trim(),
           quantity,
           unit: String(stock.unit || "").trim(),
+          rateUnit: Number.isFinite(rate) ? rateUnit : String(stock.unit || "").trim(),
           unitPrice,
           total,
         });
@@ -914,14 +944,28 @@ export default function VendorPortal() {
       };
     }
     try {
-      await updateDoc(doc(db, "vendorRequirements", item.id), update);
+      let rateSaveResult = { ratesSaved: true };
+      if (status === "Approved") {
+        rateSaveResult = await saveQuoteAndVendorRates({
+          db,
+          requirementId: item.id,
+          requirementUpdate: update,
+          vendorId: vendor.id,
+          items: update.items,
+          updatedBy: auth.currentUser?.uid || "",
+        });
+      } else {
+        await updateDoc(doc(db, "vendorRequirements", item.id), update);
+      }
       setRequirementRemarks((current) => ({ ...current, [item.id]: "" }));
       setRequirementPhotos((current) => {
         const next = { ...current };
         delete next[item.id];
         return next;
       });
-      setLedgerError("");
+      setLedgerError(rateSaveResult.ratesSaved
+        ? ""
+        : "Quote saved, but rate memory could not be updated. Ask the administrator to apply the vendorRates Rules, then update the quote from Staff.");
     } catch (actionError) {
       setLedgerError("Could not update stock requirement: " + errorText(actionError));
     }
@@ -968,36 +1012,50 @@ export default function VendorPortal() {
     }
   };
 
-  const quoteItemsFor = (item) => requirementQuotes[item.id] || (item.items || []).map((stock) => ({
-    ...stock,
-    quantity: String(stock.quantity ?? ""),
-    unitPrice: stock.unitPrice == null ? "" : String(stock.unitPrice),
-    total: stock.total == null ? "" : String(stock.total),
-  }));
+  const quoteItemsFor = (item) => requirementQuotes[item.id] || (item.items || []).map((stock) => {
+    const savedRate = findVendorRate(vendorRates, vendor?.id, stock.name);
+    const unitPrice = stock.unitPrice == null && savedRate
+      ? String(savedRate.rate)
+      : stock.unitPrice == null ? "" : String(stock.unitPrice);
+    const rateUnit = stock.rateUnit || (stock.unitPrice == null
+      ? savedRate?.rateUnit || stock.unit
+      : stock.unit);
+    const quantity = String(stock.quantity ?? "");
+    const total = (stock.total == null || (stock.unitPrice == null && savedRate)) && unitPrice !== ""
+      ? calculateRateTotal(quantity, stock.unit, Number(unitPrice), rateUnit)
+      : stock.total;
+    return {
+      ...stock,
+      quantity,
+      unitPrice,
+      rateUnit,
+      total: total == null ? "" : String(total),
+    };
+  });
   const updateRequirementQuote = (item, index, field, value) => {
     setRequirementQuotes((current) => {
-      const currentItems = current[item.id] || (item.items || []).map((stock) => ({
-        ...stock,
-        quantity: String(stock.quantity ?? ""),
-        unitPrice: stock.unitPrice == null ? "" : String(stock.unitPrice),
-        total: stock.total == null ? "" : String(stock.total),
-      }));
+      const currentItems = current[item.id] || quoteItemsFor(item);
       const items = currentItems.map((stock, itemIndex) => {
         if (itemIndex !== index) return stock;
         const updated = { ...stock, [field]: value };
         const quantity = Number(updated.quantity);
-        if (field === "quantity") {
-          if (updated.unitPrice !== "" && Number.isFinite(Number(updated.unitPrice))) {
-            updated.total = String(quantity * Number(updated.unitPrice));
+        if (field === "quantity" || field === "unitPrice" || field === "rateUnit") {
+          const total = updated.unitPrice !== ""
+            ? calculateRateTotal(quantity, updated.unit, Number(updated.unitPrice), updated.rateUnit)
+            : null;
+          if (total != null) {
+            updated.total = String(total);
           } else if (updated.total !== "" && quantity > 0) {
-            updated.unitPrice = String(Number(updated.total) / quantity);
+            const convertedQuantity = calculateRateTotal(quantity, updated.unit, 1, updated.rateUnit);
+            updated.unitPrice = convertedQuantity ? String(Number(updated.total) / convertedQuantity) : "";
+          } else if (field !== "quantity") {
+            updated.total = "";
           }
-        } else if (field === "unitPrice") {
-          updated.total = value === "" || !Number.isFinite(quantity) ? "" : String(quantity * Number(value));
         } else if (field === "total") {
-          updated.unitPrice = value === "" || !Number.isFinite(quantity) || quantity <= 0
+          const convertedQuantity = calculateRateTotal(quantity, updated.unit, 1, updated.rateUnit);
+          updated.unitPrice = value === "" || !Number.isFinite(quantity) || !convertedQuantity
             ? ""
-            : String(Number(value) / quantity);
+            : String(Number(value) / convertedQuantity);
         }
         return updated;
       });
@@ -1326,7 +1384,7 @@ export default function VendorPortal() {
                     <article key={item.id} className="vendor-portal-stock-item">
                       <div className="vendor-portal-stock-heading">
                         <strong className="vendor-portal-stock-description">
-                          {(item.items || []).map((stock) => `${stock.name} × ${stock.quantity} ${stock.unit || ""}${stock.unitPrice == null ? "" : ` @ ${currency(stock.unitPrice)}`}`).join(" · ") || item.description || "Stock requirement"}
+                          {(item.items || []).map((stock) => `${stock.name} × ${stock.quantity} ${stock.unit || ""}${stock.unitPrice == null ? "" : ` @ ${currency(stock.unitPrice)} / ${stock.rateUnit || stock.unit}`}`).join(" · ") || item.description || "Stock requirement"}
                         </strong>
                         <StatusBadge value={getVendorRequirementStatus(item) || "Requested"} language={language} />
                       </div>
@@ -1355,17 +1413,29 @@ export default function VendorPortal() {
                       </>}
                       {["Requested", "Pending Vendor Approval"].includes(item.status) && <>
                         <div className="vendor-portal-quote-grid">
-                          {quoteItemsFor(item).map((stock, index) => (
-                            <Fragment key={`${item.id}-${index}`}>
-                              <strong className="vendor-portal-quote-name">{stock.name} · {stock.unit}</strong>
-                              <input className="vendor-portal-field" aria-label={`${t("deliveredQuantity")} ${stock.name}`} type="number" min="0.01" step="0.01"
-                                value={stock.quantity} onChange={(event) => updateRequirementQuote(item, index, "quantity", event.target.value)} placeholder={t("deliveredQuantity")} />
-                              <input className="vendor-portal-field" aria-label={`${t("unitRate")} ${stock.name}`} type="number" min="0" step="0.01"
-                                value={stock.unitPrice} onChange={(event) => updateRequirementQuote(item, index, "unitPrice", event.target.value)} placeholder={`${t("unitRate")} ₹`} />
-                              <input className="vendor-portal-field" aria-label={`${t("itemTotal")} ${stock.name}`} type="number" min="0" step="0.01"
-                                value={stock.total} onChange={(event) => updateRequirementQuote(item, index, "total", event.target.value)} placeholder={`${t("itemTotal")} ₹`} />
-                            </Fragment>
-                          ))}
+                          {quoteItemsFor(item).map((stock, index) => {
+                            const savedRate = findVendorRate(vendorRates, vendor.id, stock.name);
+                            return (
+                              <Fragment key={`${item.id}-${index}`}>
+                                <strong className="vendor-portal-quote-name">{stock.name} · {stock.unit}</strong>
+                                <input className="vendor-portal-field" aria-label={`${t("deliveredQuantity")} ${stock.name}`} type="number" min="0.01" step="0.01"
+                                  value={stock.quantity} onChange={(event) => updateRequirementQuote(item, index, "quantity", event.target.value)} placeholder={t("deliveredQuantity")} />
+                                <div>
+                                  <input className="vendor-portal-field" aria-label={`${t("unitRate")} ${stock.name}`} type="number" min="0" step="0.01"
+                                    value={stock.unitPrice} onChange={(event) => updateRequirementQuote(item, index, "unitPrice", event.target.value)} placeholder={`${t("unitRate")} ₹`} />
+                                  {savedRate && <small style={{ display: "block", color: "#aab4c4", marginTop: 3 }}>
+                                    Last: Rs {Number(savedRate.rate).toLocaleString("en-IN", { maximumFractionDigits: 2 })}/{savedRate.rateUnit}, {rateDateLabel(savedRate.updatedAt)}
+                                  </small>}
+                                  {savedRate && rateDiffersByMoreThanThirtyPercent(stock.unitPrice, savedRate.rate)
+                                    && <small role="status" style={{ display: "block", color: "#ffd09b", marginTop: 3 }}>Rate pichhli baar se bahut alag hai</small>}
+                                </div>
+                                <input className="vendor-portal-field" aria-label={`Rate unit ${stock.name}`} maxLength={20}
+                                  value={stock.rateUnit} onChange={(event) => updateRequirementQuote(item, index, "rateUnit", event.target.value)} placeholder={stock.unit || "Rate unit"} />
+                                <input className="vendor-portal-field" aria-label={`${t("itemTotal")} ${stock.name}`} type="number" min="0" step="0.01"
+                                  value={stock.total} onChange={(event) => updateRequirementQuote(item, index, "total", event.target.value)} placeholder={`${t("itemTotal")} ₹`} />
+                              </Fragment>
+                            );
+                          })}
                         </div>
                         <div className="vendor-portal-grand-total">
                           <span>{t("grandTotal")}</span>
