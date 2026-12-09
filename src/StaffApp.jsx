@@ -1283,6 +1283,8 @@ function StaffAppInner() {
   const [orders, setOrders] = useState([]);
   const [dueOrders, setDueOrders] = useState([]);
   const [menu, setMenu] = useState([]);
+  const [parcelMarkupEnabled, setParcelMarkupEnabled] = useState(true);
+  const [parcelMarkupPercent, setParcelMarkupPercent] = useState(10);
   const [tableLayout, setTableLayout] = useState(null);
   const [activeTab, setActiveTab] = useState("tables");
   const [selectedTable, setSelectedTable] = useState(null);
@@ -1460,6 +1462,19 @@ function StaffAppInner() {
     });
     return () => unsub();
   }, []);
+  const saveParcelPricing = async (enabled, percent) => {
+    const parsedPercent = Number(percent);
+    if (!Number.isFinite(parsedPercent) || parsedPercent < 0 || parsedPercent > 100) {
+      throw new Error("Markup must be between 0 and 100.");
+    }
+    const nextEnabled = Boolean(enabled);
+    await setDoc(doc(db, "settings", "menu"), {
+      parcelMarkupEnabled: nextEnabled,
+      parcelMarkupPercent: parsedPercent,
+    }, { merge: true });
+    setParcelMarkupEnabled(nextEnabled);
+    setParcelMarkupPercent(parsedPercent);
+  };
   // Data
   useEffect(() => {
     if (!user || passwordChangeRequired) return;
@@ -1470,9 +1485,14 @@ function StaffAppInner() {
 
 
 		const unsubMenu = onSnapshot(doc(db, "settings", "menu"), (snap) => {
-  if (snap.exists() && Array.isArray(snap.data().items) && snap.data().items.length > 0) {
+  const menuSettings = snap.exists() ? snap.data() : {};
+  setParcelMarkupEnabled(typeof menuSettings.parcelMarkupEnabled === "boolean" ? menuSettings.parcelMarkupEnabled : true);
+  const configuredMarkup = Number(menuSettings.parcelMarkupPercent);
+  setParcelMarkupPercent(menuSettings.parcelMarkupPercent != null && menuSettings.parcelMarkupPercent !== ""
+    && Number.isFinite(configuredMarkup) ? Math.min(100, Math.max(0, configuredMarkup)) : 10);
+  if (snap.exists() && Array.isArray(menuSettings.items) && menuSettings.items.length > 0) {
     // 🚀 FIX: 3900 items se crash hone se bachane ke liye sirf 150 items load karo
-    setMenu(snap.data().items);
+    setMenu(menuSettings.items);
   } else {
     console.warn("⚠️ Menu khali hai. Customer app se pehli baar khulne pe seed hoga.");
     setMenu([]);
@@ -1823,7 +1843,7 @@ function StaffAppInner() {
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} />}
         {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} canManageVendorRates={["admin", "owner"].includes(roleKey)} />}
-        {activeTab === "menu" && canManageMenu && <MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} />}
+        {activeTab === "menu" && canManageMenu && <MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} />}
         {activeTab === "parties" && canManagePartyDue && <PartiesView C={C} isMobile={isMobile} waiterName={waiterName} roleKey={roleKey} dueOrders={dueOrders} />}
         {activeTab === "attendance" && <AttendanceView C={C} isMobile={isMobile} isOwner={isOwner} />}
         {activeTab === "import" && <ImportView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDone={() => {}} />}
@@ -1914,7 +1934,7 @@ function StaffAppInner() {
       <ConnectionBadge C={C} />
 
       {selectedTable && (
-        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue}
+        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent}
           tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
           onGuestChange={async (order, guests) => {
             if (!order?.id || !Number.isInteger(guests) || guests < 1) return;
@@ -3733,6 +3753,14 @@ function getMenuCategoryIcon(category) {
   return "🍲";
 }
 
+function applyParcelRate(price, orderType, enabled, percent) {
+  const basePrice = Number(price || 0);
+  const orderMode = String(orderType || "").trim().toLowerCase();
+  const markupPercent = Number(percent);
+  if (!["parcel", "takeaway", "take away"].includes(orderMode) || !enabled || !(markupPercent > 0)) return basePrice;
+  return Math.round(basePrice * (1 + markupPercent / 100));
+}
+
 const SETTLE_MAX_RS = 50;
 const SETTLE_MAX_PCT = 5;
 const BILLING_KITCHEN_NOTE_PRESETS = ["Less Spicy", "Extra Spicy", "No Onion/Garlic", "Less Oil", "Pack Separate"];
@@ -3773,7 +3801,7 @@ function getOrderLineKey(item) {
   return makeBillingLineKey(item?.itemId || item?.id, item?.portion || "", item?.selectedAddons || [], item?.kitchenNote || "");
 }
 
-function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange }) {
+function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10 }) {
   const toast = useToast();
   const haptic = useHaptic();
   const [search, setSearch] = useState("");
@@ -3782,6 +3810,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [dietFilter, setDietFilter] = useState("all");
   const [mobileBillingTab, setMobileBillingTab] = useState("menu");
   const [orderMode, setOrderMode] = useState(() => table === "parcel" ? (existingOrder && isDeliveryOrder(existingOrder) ? "delivery" : "takeaway") : "dine_in");
+  const activeMenuPrice = price => applyParcelRate(price, orderMode, parcelMarkupEnabled, parcelMarkupPercent);
   const [tableNumber, setTableNumber] = useState(() => table === "parcel" ? (Number(existingOrder?.table) || 1) : Number(table));
   const [selectedWaiter, setSelectedWaiter] = useState(() => existingOrder?.waiter || waiterName || "Staff");
   const [guestCount, setGuestCount] = useState(() => getOrderGuests(existingOrder) || 1);
@@ -4176,21 +4205,37 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     const menuItem = menu.find(item => item.id === line.itemId);
     const existing = existingItems.find(item => getOrderLineKey(item) === lineId)
       || existingItems.find(item => item.itemId === line.itemId && lineId === line.itemId);
-    if (existing && !addMoreMode) return existing;
+    if (existing && !addMoreMode) {
+      const savedPrice = Number(existing.price) || 0;
+      const rateOverride = Number(rates[lineId]);
+      return {
+        ...existing,
+        basePrice: Number.isFinite(Number(existing.basePrice)) ? Number(existing.basePrice) : savedPrice,
+        price: Number.isFinite(rateOverride) && Object.prototype.hasOwnProperty.call(rates, lineId) ? rateOverride : savedPrice,
+      };
+    }
     const source = menuItem || existing;
     if (!source) return null;
     const portion = line.portion || existing?.portion || source.portion || "";
     const selectedAddons = line.selectedAddons.length ? line.selectedAddons : (existing?.selectedAddons || []);
     const variantPrice = Number(source.variants?.[portion]);
-    const basePrice = portion && Number.isFinite(variantPrice) ? variantPrice : Number(source.price) || 0;
+    const dishBasePrice = portion && Number.isFinite(variantPrice)
+      ? variantPrice
+      : Number(source.basePrice ?? source.price) || 0;
     const addonPrice = selectedAddons.reduce((sum, addon) => sum + (Number(addon.price) || 0), 0);
+    const configuredBasePrice = dishBasePrice + addonPrice;
+    const rateOverride = Number(rates[lineId]);
+    const basePrice = Object.prototype.hasOwnProperty.call(rates, lineId) && Number.isFinite(rateOverride)
+      ? rateOverride
+      : configuredBasePrice;
     return {
       ...source,
       itemId: line.itemId,
       portion,
       selectedAddons,
       kitchenNote: line.kitchenNote || existing?.kitchenNote || "",
-      price: basePrice + addonPrice,
+      basePrice,
+      price: activeMenuPrice(basePrice),
     };
   };
   /*P2*/ const cartItems = Object.entries(cart).filter(([lineId, qty]) => {
@@ -4201,6 +4246,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     const line = readBillingLineKey(lineId);
     const item = resolveItem(lineId);
     if (!item) return null;
+    const savedLine = existingItems.find(existing => getOrderLineKey(existing) === lineId);
     const note = itemNotes[lineId] ?? itemNotes[line.itemId] ?? item.note ?? "";
     const kitchenNote = line.kitchenNote || item.kitchenNote || "";
     return {
@@ -4208,7 +4254,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       name: item.name,
       category: item.category || "Anya",
       portion: item.portion || "",
-      price: rates[lineId] ?? item.price,
+      ...(!savedLine || addMoreMode || Object.prototype.hasOwnProperty.call(savedLine, "basePrice")
+        ? { basePrice: Number.isFinite(Number(item.basePrice)) ? Number(item.basePrice) : Number(item.price) || 0 }
+        : {}),
+      price: Number(item.price) || 0,
       qty: Number(qty) || 0,
       kotNumber,
       ...(Array.isArray(item.selectedAddons) && item.selectedAddons.length ? { selectedAddons: item.selectedAddons } : {}),
@@ -4220,7 +4269,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   // Isliye subtotal = sum(cart qty x price). Purani qty yahan add NAHI karni.
   const billItems = cartItems.map(([id, qty]) => {
     const item = resolveItem(id);
-    return { price: rates[id] ?? item?.price ?? 0, qty: Number(qty) || 0 };
+    return { price: Number(item?.price) || 0, qty: Number(qty) || 0 };
   });
   const cartSubtotal = calcBillTotals({ items: billItems }).subTotal;
   const grossSub = cartSubtotal;
@@ -4657,7 +4706,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           const liveKots = live.kots && live.kots.length ? live.kots : baseKots;
           const mergedItems = [...(live.items || [])].map(it => ({ ...it }));
           newItems.forEach(newItem => {
-            const existing = mergedItems.find(i => getOrderLineKey(i) === getOrderLineKey(newItem));
+            const existing = mergedItems.find(i => getOrderLineKey(i) === getOrderLineKey(newItem)
+              && Number(i.price) === Number(newItem.price)
+              && Number(i.basePrice) === Number(newItem.basePrice));
             if (existing) existing.qty += newItem.qty;
             else mergedItems.push(newItem);
           });
@@ -5147,7 +5198,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         tx.update(oref, { kots: [...liveKots, runKot], items: (() => {
               const merged = [...(live.items || [])];
               newItems.forEach(newItem => {
-                const existing = merged.find(i => getOrderLineKey(i) === getOrderLineKey(newItem));
+                const existing = merged.find(i => getOrderLineKey(i) === getOrderLineKey(newItem)
+                  && Number(i.price) === Number(newItem.price)
+                  && Number(i.basePrice) === Number(newItem.basePrice));
                 if (existing) existing.qty += newItem.qty;
                 else merged.push(newItem);
               });
@@ -5220,7 +5273,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                       } else {
                         setCustomizing(previous => ({ ...previous, portion }));
                       }
-                    }} style={{ border: `1px solid ${customizing.portion === portion ? C.gold : C.line}`, borderRadius: 20, padding: "8px 11px", background: customizing.portion === portion ? C.gold : C.cardAlt, color: C.ink, fontSize: 12, fontWeight: 800, cursor: "pointer" }}>{portion} · {inr(price)}{!customizing.cartId && customizationAddons.length === 0 ? " · Add" : ""}</button>
+                    }} style={{ border: `1px solid ${customizing.portion === portion ? C.gold : C.line}`, borderRadius: 20, padding: "8px 11px", background: customizing.portion === portion ? C.gold : C.cardAlt, color: C.ink, fontSize: 12, fontWeight: 800, cursor: "pointer" }}>{portion} · {inr(activeMenuPrice(price))}{!customizing.cartId && customizationAddons.length === 0 ? " · Add" : ""}</button>
                   ))}
                 </div>
               </div>
@@ -5265,7 +5318,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               <textarea value={customizing.kitchenFreeText} maxLength={100} onChange={event => setCustomizing(previous => ({ ...previous, kitchenFreeText: event.target.value }))} placeholder="Optional short kitchen note" rows={2} style={{ width: "100%", boxSizing: "border-box", marginTop: 8, padding: 9, borderRadius: 8, border: `1px solid ${C.line}`, background: C.bg, color: C.ink, font: "inherit", fontSize: 12 }} />
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 14 }}>
-              <strong style={{ color: C.gold }}>Unit price · {inr(customizationBasePrice + customizationAddonTotal)}</strong>
+              <strong style={{ color: C.gold }}>Unit price · {inr(activeMenuPrice(customizationBasePrice + customizationAddonTotal))}</strong>
               <button type="button" disabled={customizationVariants.length > 0 && !customizing.portion} onClick={applyCustomization} style={{ ...buttonStyle, background: C.gold, color: "#fff" }}>{customizing.cartId ? "Update item" : "Add to order"}</button>
             </div>
           </section>
@@ -5305,6 +5358,11 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   </select>
                 </label>
               )}
+              {parcelMarkupEnabled && Number(parcelMarkupPercent) > 0 && (
+                <span style={{ flex: "0 0 auto", padding: "4px 7px", border: `1px solid ${C.line}`, borderRadius: 12, color: C.gray, fontSize: 10, fontWeight: 700, whiteSpace: "nowrap" }}>
+                  Take Away (+{Number(parcelMarkupPercent)}%)
+                </span>
+              )}
               <div className="ep-pos-menu-tools">
                 <SecondaryButton className="ep-pos-estimate-button" onClick={onShowEstimate}>📋 Estimate</SecondaryButton>
                 {favItems.length > 0 && !search.trim() && (
@@ -5318,7 +5376,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               <strong style={{ color: C.gold, fontSize: 11, whiteSpace: "nowrap" }}>⚡ Fast Moving</strong>
               {fastMovingItems.map(item => (
                 <button key={`fast-${item.id}`} type="button" onClick={() => addMenuItem(item)} style={{ flex: "0 0 auto", border: `1px solid ${C.line}`, borderRadius: 18, padding: "6px 10px", background: C.card, color: C.ink, fontSize: 11, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
-                  {item.favorite ? "⭐ " : ""}{item.name} · {inr(item.price)}
+                  {item.favorite ? "⭐ " : ""}{item.name} · {inr(activeMenuPrice(item.price))}
                 </button>
               ))}
             </div>
@@ -5371,7 +5429,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                       <div className="ep-pos-menu-card__content">
                         <span className="ep-pos-menu-card__name">{m.name}</span>
                         <div className="ep-pos-menu-card__bottom">
-                          <strong className="ep-pos-menu-card__price">{inr(m.price)}</strong>
+                          <strong className="ep-pos-menu-card__price">{inr(activeMenuPrice(m.price))}</strong>
                           {q > 0 && (
                             <div className="ep-pos-stepper ep-pos-menu-card__stepper" aria-label={`Quantity for ${m.name}`}>
                               <button type="button" onClick={event => { event.stopPropagation(); changeMenuQuantity(m, -1); }} aria-label={`Decrease ${m.name}`}>−</button>
@@ -5513,9 +5571,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                     </div>
                   </div>
                   <div className="ep-pos-cart-price">
-                    <strong>{inr((rates[id] ?? m.price) * (Number(q) || 0))}</strong>
+                    <strong>{inr(m.price * (Number(q) || 0))}</strong>
                   </div>
-                  <button type="button" className="ep-pos-rate ep-pos-cart-edit" aria-label={`Edit price for ${m.name}`} title={`Unit price ${inr(rates[id] ?? m.price)}`} onClick={() => editRate(id, rates[id] ?? m.price, m.name)}>✎</button>
+                  <button type="button" className="ep-pos-rate ep-pos-cart-edit" aria-label={`Edit price for ${m.name}`} title={`Base unit price ${inr(rates[id] ?? m.basePrice ?? m.price)}`} onClick={() => editRate(id, rates[id] ?? m.basePrice ?? m.price, m.name)}>✎</button>
                   <button type="button" className="ep-pos-remove-item" aria-label={`Remove ${m.name}`} onClick={() => setQty(id, 0)}>×</button>
                   {noteOpenId === id && <input className="ep-pos-note-input" aria-label={`Note for ${m.name}`} placeholder="Add preparation note..." value={legacyNote} onChange={event => setItemNotes(previous => ({ ...previous, [id]: event.target.value }))} />}
                 </div>

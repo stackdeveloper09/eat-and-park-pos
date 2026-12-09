@@ -1,4 +1,4 @@
-import React, { Component, useMemo, useRef, useState } from "react";
+import React, { Component, useEffect, useMemo, useRef, useState } from "react";
 import { doc, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
 
@@ -178,7 +178,7 @@ const COMMON_ADDON_PRESETS = [
   { name: "Extra Gravy", price: 25 },
 ];
 
-function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
+function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEnabled = true, parcelMarkupPercent = 10, onSaveParcelPricing }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const [draft, setDraft] = useState({ name: "", category: "", price: "", veg: true });
@@ -192,7 +192,14 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [parcelMarkupDraftEnabled, setParcelMarkupDraftEnabled] = useState(parcelMarkupEnabled !== false);
+  const [parcelMarkupDraftPercent, setParcelMarkupDraftPercent] = useState(String(parcelMarkupPercent ?? 10));
   const fileInput = useRef(null);
+
+  useEffect(() => {
+    setParcelMarkupDraftEnabled(parcelMarkupEnabled !== false);
+    setParcelMarkupDraftPercent(String(parcelMarkupPercent ?? 10));
+  }, [parcelMarkupEnabled, parcelMarkupPercent]);
 
   const categories = useMemo(() => ["All", ...new Set(menu.map((item) => item.category).filter(Boolean))], [menu]);
   const filteredMenu = useMemo(() => {
@@ -513,6 +520,29 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
     }
   };
 
+  const saveParcelPricing = async () => {
+    const percent = Number(parcelMarkupDraftPercent);
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+      setError("Markup must be between 0 and 100.");
+      return;
+    }
+    if (typeof onSaveParcelPricing !== "function") {
+      setError("Parcel pricing save is unavailable.");
+      return;
+    }
+    setError("");
+    setBusy("parcel-pricing");
+    try {
+      await onSaveParcelPricing(parcelMarkupDraftEnabled, percent);
+      setNotice("Parcel pricing saved.");
+    } catch (caught) {
+      console.error("Parcel pricing save failed:", caught);
+      setError(`Parcel pricing could not be saved: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const labelStyle = { display: "grid", gap: 5, color: C.gray, fontSize: 11, fontWeight: 800 };
   return (
     <FeatureErrorBoundary>
@@ -537,6 +567,30 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
 
         {error && <div role="alert" style={{ ...cardStyle, color: "#FCA5A5", borderColor: C.red }}>{error}</div>}
         {notice && <div role="status" style={{ ...cardStyle, color: "#86EFAC", borderColor: C.green }}>{notice}</div>}
+
+        <section style={{ ...cardStyle, display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <div>
+              <strong style={{ color: C.ink, fontSize: 14 }}>Parcel Pricing</strong>
+              <div style={{ color: C.gray, fontSize: 11, marginTop: 3 }}>Optional markup for Take Away orders only.</div>
+            </div>
+            <button type="button" aria-pressed={parcelMarkupDraftEnabled} onClick={() => setParcelMarkupDraftEnabled(value => !value)} style={{ ...buttonStyle, background: parcelMarkupDraftEnabled ? C.green : C.cardAlt, borderColor: parcelMarkupDraftEnabled ? C.green : C.line }}>
+              Parcel / Take Away Markup · {parcelMarkupDraftEnabled ? "ON" : "OFF"}
+            </button>
+          </div>
+          <div style={{ display: "flex", alignItems: "end", gap: 10, flexWrap: "wrap" }}>
+            <label style={{ ...labelStyle, width: 140 }}>
+              Markup %
+              <input aria-label="Parcel markup percent" type="number" min="0" max="100" step="0.1" value={parcelMarkupDraftPercent} onChange={event => setParcelMarkupDraftPercent(event.target.value)} style={inputStyle} />
+            </label>
+            <div style={{ color: C.gray, fontSize: 12, padding: "9px 0" }}>
+              Live example: <strong style={{ color: C.ink }}>₹120 → ₹{Math.round(120 * (1 + (parcelMarkupDraftEnabled ? Number(parcelMarkupDraftPercent) || 0 : 0) / 100))}</strong>{parcelMarkupDraftEnabled && Number(parcelMarkupDraftPercent) > 0 ? " when ON" : " (markup off)"}
+            </div>
+            <button type="button" disabled={busy !== ""} onClick={() => void saveParcelPricing()} style={{ ...buttonStyle, background: C.gold, color: "#fff", opacity: busy !== "" ? 0.6 : 1 }}>
+              {busy === "parcel-pricing" ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </section>
 
         <form onSubmit={saveNewItem} style={{ ...cardStyle, display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "minmax(160px, 2fr) minmax(130px, 1.3fr) 120px minmax(120px, 1fr) auto", gap: 8, alignItems: "end" }}>
           <strong style={{ gridColumn: "1 / -1", color: C.ink, fontSize: 14 }}>Add Item</strong>
