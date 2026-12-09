@@ -1638,9 +1638,11 @@ export default function VendorManagement({
           onClick={() => navigateVendorSection("rates")}>Saved Rates</button>
       </nav>
 
-      <nav className="vendor-mobile-bottom-nav" aria-label={`Quick vendor views · last selected ${vendorSubtab}`}>
+      <nav className="vendor-mobile-bottom-nav" aria-label={`Quick vendor views · last selected ${vendorSubtab}`}
+        style={{ display: "flex", flexWrap: "nowrap", overflowX: "auto", whiteSpace: "nowrap" }}>
         {[["overview", "Overview"], ["payments", "Pay"], ["ledger", "Ledger"], ["requirements", "Stock"], ["rates", "Rates"], ["settings", "Settings"]].map(([id, label]) => (
           <button key={id} type="button" className={sectionTab === id ? "is-active" : ""}
+            style={{ flex: "0 0 auto", whiteSpace: "nowrap" }}
             aria-current={sectionTab === id ? "page" : undefined}
             onClick={() => navigateVendorSection(id)}>{label}</button>
         ))}

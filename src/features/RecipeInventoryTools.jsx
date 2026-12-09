@@ -1,4 +1,5 @@
 import React, { Component, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { addDoc, collection, doc, onSnapshot, runTransaction, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 
@@ -353,19 +354,21 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
         {buttonLabel}
       </button>
       {open && (
-        <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }} style={{ position: "fixed", inset: 0, zIndex: 1400, display: "grid", placeItems: "center", padding: 10, background: "rgba(0,0,0,.78)" }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="recipe-inventory-title" style={{ width: "min(960px, 100%)", maxHeight: "94vh", overflowY: "auto", boxSizing: "border-box", padding: 14, borderRadius: 14, border: `1px solid ${border}`, background: dark, color: "#F5E7DC" }}>
-            <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        createPortal(
+          <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }} style={{ position: "fixed", inset: 0, zIndex: 9999, padding: 12, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.72)", boxSizing: "border-box" }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="recipe-inventory-title" style={{ width: "100%", maxWidth: 520, maxHeight: "90dvh", display: "flex", flexDirection: "column", overflow: "hidden", boxSizing: "border-box", padding: 14, borderRadius: 14, border: `1px solid ${border}`, background: dark, color: "#F5E7DC" }}>
+            <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexShrink: 0, paddingBottom: 10, borderBottom: `1px solid ${border}` }}>
               <div>
                 <h2 id="recipe-inventory-title" style={{ margin: 0, fontSize: 18, color: "#FDBA74" }}>Recipes &amp; Inventory</h2>
                 <small style={{ color: muted }}>Settled bills deduct recipe quantities from expected stock.</small>
               </div>
-              <button type="button" aria-label="Close inventory tools" onClick={() => setOpen(false)} style={buttonStyle}>Close</button>
+              <button type="button" aria-label="Close inventory tools" onClick={() => setOpen(false)} style={{ ...buttonStyle, width: 34, height: 34, minWidth: 34, padding: 0, borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 22, lineHeight: 1 }}>×</button>
             </header>
-            {loading && <div role="status" style={{ marginTop: 10, color: muted }}>Loading recipes, stock, and settled bills…</div>}
-            {error && <div role="alert" style={{ marginTop: 10, color: "#FCA5A5", overflowWrap: "anywhere" }}>{error}</div>}
-            {notice && <div role="status" style={{ marginTop: 10, color: "#86EFAC" }}>{notice}</div>}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 12, marginTop: 14 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: "auto", paddingTop: 10, paddingBottom: 24 }}>
+              {loading && <div role="status" style={{ marginTop: 10, color: muted }}>Loading recipes, stock, and settled bills…</div>}
+              {error && <div role="alert" style={{ marginTop: 10, color: "#FCA5A5", overflowWrap: "anywhere" }}>{error}</div>}
+              {notice && <div role="status" style={{ marginTop: 10, color: "#86EFAC" }}>{notice}</div>}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 12, marginTop: 14 }}>
               <form onSubmit={saveRecipe} style={{ display: "grid", gap: 8, padding: 12, border: `1px solid ${border}`, borderRadius: 10, background: surface }}>
                 <h3 style={{ margin: 0, fontSize: 14 }}>Menu recipe</h3>
                 <label style={labelStyle}>Menu item name<input required value={recipeDraft.menuItemName} onChange={(event) => setRecipeDraft({ ...recipeDraft, menuItemName: event.target.value })} style={inputStyle} /></label>
@@ -387,9 +390,9 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
                 <label style={labelStyle}>Vendor category<input value={inventoryDraft.category} onChange={(event) => setInventoryDraft({ ...inventoryDraft, category: event.target.value })} style={inputStyle} /></label>
                 <button type="submit" disabled={saving === "inventory"} style={{ ...buttonStyle, background: orange, color: dark }}>{saving === "inventory" ? "Saving…" : "Save inventory item"}</button>
               </form>
-            </div>
+              </div>
 
-            <section style={{ marginTop: 14, padding: 12, border: `1px solid ${border}`, borderRadius: 10, background: surface }}>
+              <section style={{ marginTop: 14, padding: 12, border: `1px solid ${border}`, borderRadius: 10, background: surface }}>
               <h3 style={{ margin: "0 0 8px", fontSize: 14 }}>Expected vs Physical Stock · wastage / pilferage check</h3>
               {!inventory.length && <div style={{ color: muted, fontSize: 12 }}>Add inventory items and opening expected/physical counts to begin.</div>}
               <div style={{ display: "grid", gap: 7 }}>
@@ -421,9 +424,9 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
                   );
                 })}
               </div>
-            </section>
+              </section>
 
-            <section style={{ marginTop: 12, padding: 12, border: `1px solid ${border}`, borderRadius: 10, background: surface }}>
+              <section style={{ marginTop: 12, padding: 12, border: `1px solid ${border}`, borderRadius: 10, background: surface }}>
               <h3 style={{ margin: "0 0 8px", fontSize: 14 }}>Saved recipes</h3>
               {!recipes.length && <div style={{ color: muted, fontSize: 12 }}>No recipes saved.</div>}
               {recipes.map((recipe) => (
@@ -431,9 +434,12 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
                   <strong>{recipe.menuItemName}</strong> · {(recipe.ingredients || []).map((entry) => `${entry.material} ${entry.quantity} ${entry.unit}`).join(" · ")}
                 </div>
               ))}
-            </section>
+              </section>
+            </div>
           </section>
-        </div>
+          </div>,
+          document.body,
+        )
       )}
     </>
   );
