@@ -2,6 +2,7 @@ import React, { Component, useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { collection, doc, onSnapshot, runTransaction, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
+import { isOpenDineIn, OPEN_WINDOW_MS } from "../lib/orderRules";
 
 const palette = {
   dark: "#110C09",
@@ -136,6 +137,15 @@ function elapsedLabel(createdAt, now) {
   const minutes = Math.floor((elapsed % 3600) / 60);
   const seconds = elapsed % 60;
   return hours ? `${hours}h ${minutes}m` : minutes ? `${minutes}m ${seconds}s` : `${seconds}s`;
+}
+
+function isFreshOpenDineIn(order, now = Date.now()) {
+  const createdAt = order.createdAt && typeof order.createdAt.toMillis === "function"
+    ? order.createdAt.toMillis()
+    : Number(order.createdAt);
+  return Number.isFinite(createdAt)
+    && now - createdAt < OPEN_WINDOW_MS
+    && isOpenDineIn({ ...order, createdAt });
 }
 
 function FeatureCard({ children, label }) {
@@ -372,9 +382,7 @@ function TableOperations({ orders, onMove }) {
     return () => { try { if (timer) window.clearInterval(timer); } catch (error) { console.warn("Table timer cleanup failed:", error); } };
   }, []);
 
-  const activeOrders = (orders || []).filter((order) =>
-    order.orderType === "dine_in" && order.status !== "cancelled" && order.status !== "served" && !order.paid
-  );
+  const activeOrders = (orders || []).filter((order) => isFreshOpenDineIn(order, now));
   const byTable = new Map();
   activeOrders.forEach((order) => {
     const table = Number(order.table);
@@ -599,7 +607,7 @@ function StaffBillingUpgradesInner({ canConfigure = false }) {
 
   const moveTables = async (sourceTable, targetTable, mode) => {
     if (!sourceTable || !targetTable || sourceTable === targetTable) throw new Error("Choose two different tables.");
-    const active = orders.filter((order) => order.orderType === "dine_in" && order.status !== "cancelled" && order.status !== "served" && !order.paid);
+    const active = orders.filter((order) => isFreshOpenDineIn(order));
     const sourceOrders = active.filter((order) => Number(order.table) === sourceTable);
     if (!sourceOrders.length) throw new Error("The source table has no active unpaid orders.");
     const targetOccupied = active.some((order) => Number(order.table) === targetTable);

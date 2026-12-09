@@ -1,5 +1,5 @@
 import React, { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, onSnapshot } from "firebase/firestore";
 import { auth, db } from "../firebase";
 
 const OWNER_DARK = "#110C09";
@@ -11,6 +11,7 @@ const COSTS_STORAGE_KEY = "eatpark_owner_cost_prices";
 const FIXED_COST_STORAGE_KEY = "eatpark_owner_monthly_fixed_cost";
 const PAYROLL_STORAGE_KEY = "eatpark_owner_daily_payroll";
 const DISCOUNT_THRESHOLD_KEY = "eatpark_owner_discount_threshold";
+const CASH_COUNT_STORAGE_KEY = "eatpark_owner_day_close_cash";
 
 const cardStyle = {
   background: OWNER_SURFACE,
@@ -89,6 +90,22 @@ function toLocalDateKey(value) {
 
 function todayKey() {
   return toLocalDateKey(new Date());
+}
+
+function offsetDayKey(day, offset) {
+  const [year, month, date] = day.split("-").map(Number);
+  const localDate = new Date(year, month - 1, date + offset);
+  return toLocalDateKey(localDate);
+}
+
+function readCashCount(day) {
+  try {
+    const saved = window.localStorage.getItem(`${CASH_COUNT_STORAGE_KEY}_${day}`);
+    return saved == null ? "" : saved;
+  } catch (error) {
+    console.warn("Could not read saved physical cash count:", error);
+    return "";
+  }
 }
 
 function amountOf(record = {}) {
@@ -176,6 +193,75 @@ function downloadText(filename, mimeType, text) {
 function formatRupees(value) {
   const amount = Number(value);
   return `₹${(Number.isFinite(amount) ? amount : 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
+
+function auditActor(entry, staffRows) {
+  const actorIds = ["uid", "userId", "staffId", "by", "actorUid", "createdBy"]
+    .map((key) => entry[key])
+    .filter((value) => typeof value === "string" && value.trim());
+  const matchedStaff = staffRows.find((member) => {
+    const memberIds = [member.id, member.uid, member.userId, member.staffId, member.authUid]
+      .filter((value) => typeof value === "string")
+      .map(String);
+    return actorIds.some((actorId) => memberIds.includes(actorId));
+  });
+  if (matchedStaff) {
+    const name = matchedStaff.name || matchedStaff.displayName || matchedStaff.fullName || matchedStaff.email || "Staff";
+    return `${name}${matchedStaff.role ? ` · ${matchedStaff.role}` : ""}`;
+  }
+
+  const savedName = String(entry.staffName || entry.actorName || "").trim();
+  if (savedName && !actorIds.includes(savedName)) {
+    const role = entry.role || entry.staffRole;
+    return `${savedName}${role ? ` · ${role}` : ""}`;
+  }
+  const email = String(entry.email || entry.actorEmail || "").trim();
+  if (email) return email;
+  const actorId = actorIds[0] || "";
+  return actorId ? `${actorId.slice(0, 8)}${actorId.length > 8 ? "…" : ""}` : "Unknown staff";
+}
+
+function auditFieldText(value) {
+  if (value == null || value === "") return "";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return "";
+  if (typeof value === "object") {
+    const total = value.total ?? value.finalTotal ?? value.amount ?? value.value;
+    return total == null ? "" : formatRupees(total);
+  }
+  return "";
+}
+
+function auditItemSummary(items) {
+  if (!Array.isArray(items) || !items.length) return "";
+  const labels = items.map((item) => {
+    if (typeof item === "string") return item;
+    const name = item?.name || item?.itemName || item?.item || item?.title || "Item";
+    const quantity = item?.qty ?? item?.quantity ?? item?.count;
+    return quantity == null ? String(name) : `${name} × ${quantity}`;
+  }).filter(Boolean);
+  return labels.length ? `Items: ${labels.join(", ")}` : "";
+}
+
+function auditSummary(entry) {
+  const parts = [];
+  ["details", "message", "reason", "note"].forEach((key) => {
+    const text = auditFieldText(entry[key]);
+    if (text && !parts.includes(text)) parts.push(text);
+  });
+  const table = auditFieldText(entry.table ?? entry.tableNumber);
+  if (table) parts.push(`Table ${table}`);
+  const discount = auditFieldText(entry.discount ?? entry.discountPct ?? entry.discountPercent);
+  if (discount) parts.push(`Discount ${discount}${String(discount).includes("%") ? "" : "%"}`);
+  const items = auditItemSummary(entry.removedItems) || auditItemSummary(entry.items);
+  if (items) parts.push(items);
+  const before = auditFieldText(entry.before ?? entry.beforeTotal ?? entry.oldTotal);
+  const after = auditFieldText(entry.after ?? entry.afterTotal ?? entry.newTotal);
+  if (before) parts.push(`Before: ${before}`);
+  if (after) parts.push(`After: ${after}`);
+  const amount = auditFieldText(entry.amount);
+  if (amount) parts.push(`Amount: ${amount}`);
+  return parts.length ? parts.join(" · ") : "Existing audit record";
 }
 
 function AuditObserver({ threshold, onError }) {
@@ -280,9 +366,29 @@ function AuditObserver({ threshold, onError }) {
 function DayClosePanel({ dailyOrders, orderLoadError }) {
   const [ancillary, setAncillary] = useState({ vendors: [], attendance: [], expenses: [] });
   const [sourceWarnings, setSourceWarnings] = useState([]);
-  const [actualCash, setActualCash] = useState("");
+  const [day, setDay] = useState(todayKey);
+  const [actualCash, setActualCash] = useState(() => readCashCount(todayKey()));
   const [loadError, setLoadError] = useState("");
-  const day = todayKey();
+  const [cashSaveError, setCashSaveError] = useState("");
+
+  const selectDay = (nextDay) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDay)) return;
+    setDay(nextDay);
+    setActualCash(readCashCount(nextDay));
+    setCashSaveError("");
+  };
+
+  const updateActualCash = (value) => {
+    setActualCash(value);
+    try {
+      if (value === "") window.localStorage.removeItem(`${CASH_COUNT_STORAGE_KEY}_${day}`);
+      else window.localStorage.setItem(`${CASH_COUNT_STORAGE_KEY}_${day}`, value);
+      setCashSaveError("");
+    } catch (error) {
+      console.error("Could not save physical cash count:", error);
+      setCashSaveError("Cash count could not be saved on this device.");
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -342,6 +448,14 @@ function DayClosePanel({ dailyOrders, orderLoadError }) {
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <div style={cardStyle}>
+        <div style={{ display: "flex", alignItems: "end", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          <label style={{ display: "grid", gap: 4, color: OWNER_TEXT, fontSize: 11, fontWeight: 800 }}>
+            Closing date
+            <input aria-label="Day close date" type="date" value={day} onChange={(event) => selectDay(event.target.value)} style={{ ...fieldStyle, width: 180 }} />
+          </label>
+          <button type="button" aria-pressed={day === todayKey()} onClick={() => selectDay(todayKey())} style={{ ...actionStyle, background: day === todayKey() ? OWNER_ORANGE : OWNER_DARK, color: day === todayKey() ? OWNER_DARK : "#FDBA74" }}>Today</button>
+          <button type="button" aria-pressed={day === offsetDayKey(todayKey(), -1)} onClick={() => selectDay(offsetDayKey(todayKey(), -1))} style={{ ...actionStyle, background: day === offsetDayKey(todayKey(), -1) ? OWNER_ORANGE : OWNER_DARK, color: day === offsetDayKey(todayKey(), -1) ? OWNER_DARK : "#FDBA74" }}>Yesterday</button>
+        </div>
         <div style={{ color: "#FDBA74", fontWeight: 900, fontSize: 18 }}>Day Close · {day}</div>
         <div style={{ color: OWNER_MUTED, fontSize: 12, marginTop: 4 }}>Expected cash = cash sales − cash vendor payments − cash staff advances.</div>
         {(orderLoadError || loadError) && <div role="alert" style={{ color: "#FCA5A5", fontSize: 12, marginTop: 8 }}>{orderLoadError || loadError}</div>}
@@ -363,8 +477,9 @@ function DayClosePanel({ dailyOrders, orderLoadError }) {
         </div>
         <label style={{ display: "block", maxWidth: 320, marginTop: 14, color: OWNER_TEXT, fontSize: 12, fontWeight: 800 }}>
           Actual physical cash counted (₹)
-          <input type="number" min="0" step="0.01" value={actualCash} onChange={(event) => setActualCash(event.target.value)} style={{ ...fieldStyle, marginTop: 5 }} />
+          <input type="number" min="0" step="0.01" value={actualCash} onChange={(event) => updateActualCash(event.target.value)} style={{ ...fieldStyle, marginTop: 5 }} />
         </label>
+        {cashSaveError && <div role="alert" style={{ color: "#FCA5A5", fontSize: 11, marginTop: 6 }}>{cashSaveError}</div>}
         {variance != null && (
           <div role="status" style={{ marginTop: 10, padding: 10, borderRadius: 8, background: variance >= 0 ? "#12351F" : "#471C18", color: variance >= 0 ? "#86EFAC" : "#FCA5A5", fontWeight: 900 }}>
             {variance >= 0 ? "Surplus" : "Shortage"}: {formatRupees(Math.abs(variance))}
@@ -376,7 +491,7 @@ function DayClosePanel({ dailyOrders, orderLoadError }) {
   );
 }
 
-function AuditTrailPanel({ threshold, onThresholdChange, auditRows, auditError }) {
+function AuditTrailPanel({ threshold, onThresholdChange, auditRows, auditError, staffRows, staffLoadError }) {
   const [thresholdError, setThresholdError] = useState("");
   const saveThreshold = (value) => {
     const next = Math.max(0, Math.min(100, Number(value) || 0));
@@ -402,7 +517,7 @@ function AuditTrailPanel({ threshold, onThresholdChange, auditRows, auditError }
             <input type="number" min="0" max="100" step="1" value={threshold} onChange={(event) => saveThreshold(event.target.value)} style={{ ...fieldStyle, marginTop: 4 }} />
           </label>
         </div>
-        {(auditError || thresholdError) && <div role="alert" style={{ color: "#FCA5A5", fontSize: 12, marginTop: 8 }}>{auditError || thresholdError}</div>}
+        {(auditError || staffLoadError || thresholdError) && <div role="alert" style={{ color: "#FCA5A5", fontSize: 12, marginTop: 8 }}>{auditError || staffLoadError || thresholdError}</div>}
       </div>
       <div style={{ display: "grid", gap: 8 }}>
         {auditRows.length === 0 && <div style={cardStyle}>No audit events are available yet.</div>}
@@ -415,9 +530,9 @@ function AuditTrailPanel({ threshold, onThresholdChange, auditRows, auditError }
                 <strong style={{ color: highRisk ? "#FCA5A5" : "#FDBA74" }}>{String(entry.action || "event").replaceAll("_", " ")}</strong>
                 <span style={{ color: OWNER_MUTED, fontSize: 11 }}>{when ? new Date(typeof when?.toDate === "function" ? when.toDate() : when).toLocaleString("en-IN") : "Time unavailable"}</span>
               </div>
-              <div style={{ fontSize: 12, marginTop: 6 }}>{entry.reason || entry.details || "Existing audit record"}</div>
+              <div style={{ fontSize: 12, marginTop: 6 }}>{auditSummary(entry)}</div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 6, color: OWNER_MUTED, fontSize: 11 }}>
-                <span>{entry.staffName || entry.by || "Unknown staff"}{entry.orderId ? ` · Order ${entry.orderId}` : ""}</span>
+                <span>{auditActor(entry, staffRows)}{entry.orderId ? ` · Order ${entry.orderId}` : ""}</span>
                 {entry.amount != null && <strong style={{ color: OWNER_TEXT }}>{formatRupees(entry.amount)}</strong>}
               </div>
             </div>
@@ -534,6 +649,8 @@ function OwnerFinanceToolsInner({ menu = [], orders = [], auditMonitoring = true
   const [orderLoadError, setOrderLoadError] = useState("");
   const [auditRows, setAuditRows] = useState([]);
   const [auditError, setAuditError] = useState("");
+  const [staffRows, setStaffRows] = useState([]);
+  const [staffLoadError, setStaffLoadError] = useState("");
   const [auditWriteError, setAuditWriteError] = useState("");
   const [threshold, setThreshold] = useState(() => {
     try {
@@ -577,25 +694,40 @@ function OwnerFinanceToolsInner({ menu = [], orders = [], auditMonitoring = true
   useEffect(() => {
     let unsubscribe;
     try {
-      const start = new Date();
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 1);
-      const todayOrdersQuery = query(collection(db, "orders"), where("createdAt", ">=", start.getTime()), where("createdAt", "<", end.getTime()));
-      unsubscribe = onSnapshot(todayOrdersQuery, (snapshot) => {
+      unsubscribe = onSnapshot(collection(db, "orders"), (snapshot) => {
         setDailyOrders(rowsFromSnapshot(snapshot));
         setOrderLoadError("");
       }, (error) => {
-        console.error("Could not load today's orders for owner tools:", error);
-        setOrderLoadError(`Today's sales data unavailable: ${error.message || "permission or network error"}`);
+        console.error("Could not load orders for owner tools:", error);
+        setOrderLoadError(`Sales data unavailable: ${error.message || "permission or network error"}`);
       });
     } catch (error) {
-      console.error("Could not subscribe to today's orders:", error);
-      setOrderLoadError(`Today's sales data unavailable: ${error.message || "browser or Firestore error"}`);
+      console.error("Could not subscribe to orders:", error);
+      setOrderLoadError(`Sales data unavailable: ${error.message || "browser or Firestore error"}`);
     }
     return () => {
       try { if (unsubscribe) unsubscribe(); }
-      catch (error) { console.warn("Could not stop today's order listener:", error); }
+      catch (error) { console.warn("Could not stop orders listener:", error); }
+    };
+  }, []);
+
+  useEffect(() => {
+    let unsubscribe;
+    try {
+      unsubscribe = onSnapshot(collection(db, "staff"), (snapshot) => {
+        setStaffRows(rowsFromSnapshot(snapshot));
+        setStaffLoadError("");
+      }, (error) => {
+        console.error("Could not load staff names for audit trail:", error);
+        setStaffLoadError(`Staff names unavailable: ${error.message || "permission or network error"}`);
+      });
+    } catch (error) {
+      console.error("Could not subscribe to staff names:", error);
+      setStaffLoadError(`Staff names unavailable: ${error.message || "browser or Firestore error"}`);
+    }
+    return () => {
+      try { if (unsubscribe) unsubscribe(); }
+      catch (error) { console.warn("Could not stop staff names listener:", error); }
     };
   }, []);
 
@@ -701,7 +833,7 @@ function OwnerFinanceToolsInner({ menu = [], orders = [], auditMonitoring = true
             </div>
             {auditWriteError && <div role="alert" style={{ color: "#FCA5A5", fontSize: 11, marginBottom: 8 }}>{auditWriteError}</div>}
             {tab === "day-close" && <FeatureErrorBoundary label="Day-close screen"><DayClosePanel dailyOrders={dailyOrders.length || !orderLoadError ? dailyOrders : orders} orderLoadError={orderLoadError} /></FeatureErrorBoundary>}
-            {tab === "audit" && <FeatureErrorBoundary label="Audit log view"><AuditTrailPanel threshold={threshold} onThresholdChange={setThreshold} auditRows={auditRows} auditError={auditError} /></FeatureErrorBoundary>}
+            {tab === "audit" && <FeatureErrorBoundary label="Audit log view"><AuditTrailPanel threshold={threshold} onThresholdChange={setThreshold} auditRows={auditRows} auditError={auditError} staffRows={staffRows} staffLoadError={staffLoadError} /></FeatureErrorBoundary>}
             {tab === "break-even" && <FeatureErrorBoundary label="Break-even screen"><BreakEvenPanel menu={menuForTools} menuLoadError={menuLoadError} dailyOrders={dailyOrders.length || !orderLoadError ? dailyOrders : orders} /></FeatureErrorBoundary>}
             {tab === "backup" && <FeatureErrorBoundary label="Backup exporter"><BackupPanel onExport={exportBackup} busy={backupBusy} status={backupStatus} error={backupError} /></FeatureErrorBoundary>}
           </div>
