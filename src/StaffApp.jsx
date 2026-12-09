@@ -1688,7 +1688,7 @@ function StaffAppInner() {
           {!isMobile && (
             <button onClick={() => { const n = lang === "en" ? "hi" : "en"; setLang(n); try { localStorage.setItem("staff_lang", n); } catch (_) {} }} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", width: 44, height: 38, borderRadius: 8, fontSize: 12, cursor: "pointer", fontWeight: 800 }}>{lang === "en" ? "EN" : "हि"}</button>
           )}
-          <button onClick={() => setLegacyUI(false)} style={{ background: "rgba(255,255,255,0.25)", border: "none", color: "#fff", padding: isMobile ? "9px 10px" : "9px 16px", borderRadius: 8, fontWeight: 800, fontSize: 12, cursor: "pointer", marginRight: 8 }}>✨ New UI</button>
+          {legacyUI && <button onClick={() => setLegacyUI(false)} style={{ background: "rgba(255,255,255,0.25)", border: "none", color: "#fff", padding: isMobile ? "9px 10px" : "9px 16px", borderRadius: 8, fontWeight: 800, fontSize: 12, cursor: "pointer", marginRight: 8 }}>✨ New UI</button>}
           <button onClick={handleLogout} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", padding: isMobile ? "9px 10px" : "9px 16px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer" }}>Logout</button>
         </div>
       </div>
@@ -1891,7 +1891,7 @@ function StaffAppInner() {
       <ConnectionBadge C={C} />
 
       {selectedTable && (
-        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue}
+        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue}
           tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
           onGuestChange={async (order, guests) => {
             if (!order?.id || !Number.isInteger(guests) || guests < 1) return;
@@ -2261,7 +2261,7 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
               </div>
               <div className="ep-floor-layout-editor__floors">
                 {draftFloors.map((floor, index) => (
-                  <label key={`${index}-${floor}`}>
+                  <label key={index}>
                     <span>Floor {index + 1}</span>
                     <input value={floor} maxLength={40} onChange={event => renameLayoutFloor(floor, event.target.value)} aria-label={`Floor ${index + 1} name`} />
                   </label>
@@ -3214,7 +3214,7 @@ function DashboardView({ C, isMobile, orders, dueOrders, menu, lowItems = [], on
   const paidCount = metrics.paidCount;
   const unpaidCount = metrics.unpaidOrders.length;
   const avgOrder = paidCount ? Math.round(getOrderMetrics(filtered).revenue / paidCount) : 0;
-  const statusCounts = { new: 0, preparing: 0, ready: 0, served: 0 };
+  const statusCounts = { new: 0, preparing: 0, ready: 0, out_for_delivery: 0, served: 0 };
   filtered.forEach(o => { if (statusCounts[o.status] !== undefined) statusCounts[o.status]++; });
   const recentOrders = [...filtered].filter(o => o.status !== "cancelled").sort((a, b) => b.createdAt - a.createdAt).slice(0, 20);
   const hourCounts = Array.from({ length: 24 }, () => 0);
@@ -4423,7 +4423,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         const base = existingOrder;
         const baseKots = base.kots?.length ? base.kots : [{ id: uid("kot"), kotNumber: 1, items: base.items || [], createdAt: base.createdAt, status: base.status }];
         const nextNo = Math.max(1, ...baseKots.map(k => k.kotNumber || 1)) + 1;
-        const newItems = cartItems.map(([id, qty]) => { const m = menu.find(x => x.id === id); const note = itemNotes[id] || ""; return { itemId: id, name: m.name, category: m.category || "Anya", portion: m.portion || "", price: rates[id] ?? m.price, qty, kotNumber: nextNo, ...(note ? { note } : {}) }; });
+        const newItems = cartItems.map(([id, qty]) => { const m = resolveItem(id); if (!m) return null; const note = itemNotes[id] || ""; return { itemId: id, name: m.name, category: m.category || "Anya", portion: m.portion || "", price: rates[id] ?? m.price, qty, kotNumber: nextNo, ...(note ? { note } : {}) }; }).filter(Boolean);
         const addedTotal = Math.round(newItems.reduce((s, it) => s + it.price * it.qty, 0));
         const runKot = { id: uid("kot"), kotNumber: nextNo, items: newItems, createdAt: Date.now(), status: "new", isRunning: true };
         await runTransaction(db, async (tx) => {
@@ -4433,6 +4433,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           const live = osnap.data();
           if (live.paid) throw new Error("Order paid ho chuka hai - items add nahi ho sakte");
           if (live.status === "cancelled") throw new Error("Order cancelled hai");
+          const hasOutstandingDue = live.paymentStatus === "partial" || live.paymentStatus === "due";
+          const addedNetTotal = addedTotals(live, addedTotal).finalTotal - (Number(live.finalTotal) || 0);
           const liveKots = live.kots && live.kots.length ? live.kots : baseKots;
           const mergedItems = [...(live.items || [])].map(it => ({ ...it }));
           newItems.forEach(newItem => {
@@ -4445,9 +4447,13 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             items: mergedItems,
             status: "new",
             ...addedTotals(live, addedTotal),
+            ...(hasOutstandingDue ? {
+              amountDue: (Number(live.amountDue ?? live.dueAmount) || 0) + addedNetTotal,
+              dueAmount: (Number(live.dueAmount ?? live.amountDue) || 0) + addedNetTotal,
+            } : {}),
             subtotal: (Number(live.subtotal) || 0) + addedTotal,
             paid: false,
-            paymentStatus: "pending",
+            paymentStatus: hasOutstandingDue ? live.paymentStatus : "pending",
             lastKotAt: Date.now(),
           });
         });
@@ -4488,6 +4494,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         })
         : billTotals;
       let partyDueResult = null;
+      const orderCreatedAt = Date.now();
       const order = {
         id: orderId,
         table: isDineIn ? activeTable : "",
@@ -4526,7 +4533,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           duePaymentMode: paidNowMode,
           dueAt: Date.now(),
           partyPaymentEvents: newPartyTotals.advance > 0
-            ? [{ amount: newPartyTotals.advance, mode: paidNowMode, createdAt: order.createdAt }]
+            ? [{ amount: newPartyTotals.advance, mode: paidNowMode, createdAt: orderCreatedAt }]
             : [],
           duePaymentSplit: {
             cash: paidNowMode === "cash" ? newPartyTotals.advance : 0,
@@ -4535,7 +4542,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           },
           settledFromDue: newPartyDue.dueAmount === 0,
         } : {}),
-        createdAt: Date.now(),
+        createdAt: orderCreatedAt,
         createdBy: auth.currentUser?.uid,
       };
       const newPartyReversalEntryId = newPartyDue ? newPartyLedgerEntryId(db) : "";
@@ -4886,14 +4893,15 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         setCashReceived("");
         return;
       }
-      if (event.key === "Enter" && !placing && !billingDetail && event.target?.tagName !== "TEXTAREA") {
+      if (event.key === "Enter" && (cancelOpen || addMenuOpen || ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(event.target?.tagName) || event.target?.isContentEditable)) return;
+      if (event.key === "Enter" && !placing && !billingDetail) {
         event.preventDefault();
         handlePaidPrint();
       }
     };
     window.addEventListener("keydown", handleBillingShortcut);
     return () => window.removeEventListener("keydown", handleBillingShortcut);
-  }, [existingOrder?.id, existingOrder?.paid, addMoreMode, placing, billingDetail, handlePaidPrint]);
+  }, [existingOrder?.id, existingOrder?.paid, addMoreMode, placing, billingDetail, handlePaidPrint, cancelOpen, addMenuOpen]);
 
   const addRunningItems = async (orderId) => {
     if (cartItems.length === 0 || placing) return;
@@ -4903,7 +4911,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       if (!baseOrder) return;
       const baseKots = baseOrder.kots?.length ? baseOrder.kots : [{ id: uid("kot"), kotNumber: 1, items: baseOrder.items || [], createdAt: baseOrder.createdAt, status: baseOrder.status }];
       const nextNo = Math.max(1, ...baseKots.map(k => k.kotNumber || 1)) + 1;
-      const newItems = cartItems.map(([id, qty]) => { const m = menu.find(x => x.id === id); const note = itemNotes[id] || ""; return { itemId: id, name: m.name, category: m.category || "Anya", portion: m.portion || "", price: rates[id] ?? m.price, qty, kotNumber: nextNo, ...(note ? { note } : {}) }; });
+      const newItems = cartItems.map(([id, qty]) => { const m = resolveItem(id); if (!m) return null; const note = itemNotes[id] || ""; return { itemId: id, name: m.name, category: m.category || "Anya", portion: m.portion || "", price: rates[id] ?? m.price, qty, kotNumber: nextNo, ...(note ? { note } : {}) }; }).filter(Boolean);
       const addedTotal = Math.round(newItems.reduce((s, it) => s + it.price * it.qty, 0));
       const runKot = { id: uid("kot"), kotNumber: nextNo, items: newItems, createdAt: Date.now(), status: "new", isRunning: true };
       await runTransaction(db, async (tx) => { // live-total txn (running)
@@ -4913,6 +4921,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         const live = osnap.data();
         if (live.paid) throw new Error("Order paid ho chuka hai - items add nahi ho sakte");
         if (live.status === "cancelled") throw new Error("Order cancelled hai");
+        const hasOutstandingDue = live.paymentStatus === "partial" || live.paymentStatus === "due";
+        const addedNetTotal = addedTotals(live, addedTotal).finalTotal - (Number(live.finalTotal) || 0);
         const liveKots = live.kots && live.kots.length ? live.kots : baseKots;
         tx.update(oref, { kots: [...liveKots, runKot], items: (() => {
               const merged = [...(live.items || [])];
@@ -4922,7 +4932,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 else merged.push(newItem);
               });
               return merged;
-            })(), status: "new", ...addedTotals(live, addedTotal), subtotal: (Number(live.subtotal) || 0) + addedTotal, paid: false, paymentStatus: "pending", lastKotAt: Date.now() });
+            })(), status: "new", ...addedTotals(live, addedTotal), ...(hasOutstandingDue ? {
+              amountDue: (Number(live.amountDue ?? live.dueAmount) || 0) + addedNetTotal,
+              dueAmount: (Number(live.dueAmount ?? live.amountDue) || 0) + addedNetTotal,
+            } : {}), subtotal: (Number(live.subtotal) || 0) + addedTotal, paid: false, paymentStatus: hasOutstandingDue ? live.paymentStatus : "pending", lastKotAt: Date.now() });
       });
       printKOT({ ...baseOrder, items: newItems, kots: [runKot] });
       toast(`KOT #${nextNo} added`, "success");
@@ -6125,6 +6138,10 @@ function HistoryView({ C, isMobile, isOwner }) {
 
   const doDelete = async () => {
     if (!delFor || busy) return;
+    if (delFor.partyId && delFor.status !== "cancelled" && Number(delFor.dueAmount ?? delFor.amountDue) > 0) {
+      toast("Party due wala order pehle Orders tab se cancel/void karo taaki party ledger sahi rahe", "warning");
+      return;
+    }
     setBusy(true);
     try {
       await deleteDoc(doc(db, "orders", delFor.id));
@@ -6420,7 +6437,7 @@ function PartiesView({ C, isMobile, waiterName, roleKey, dueOrders = [] }) {
     };
     load();
     return () => { active = false; };
-  }, [selectedPartyId, parties]);
+  }, [selectedPartyId, selectedParty?.name, selectedParty?.phone]);
 
   const loadLedgerPage = async (reset = false) => {
     if (!selectedPartyId || ledgerLoading) return;
