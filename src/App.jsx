@@ -51,6 +51,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import * as HX from "./hardening";
 import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
 import LoginControl from "./LoginControl";
+import OwnerFinanceTools from "./features/OwnerFinanceTools";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -305,6 +306,52 @@ function smartSearchScore(item, rawQuery) {
     return bonus;
   }
   return total + bonus;
+}
+
+function parseVoiceBillingLines(transcript, menu) {
+  const quantities = {
+    ek: 1, एक: 1, one: 1, a: 1, do: 2, दो: 2, two: 2, teen: 3, तीन: 3, three: 3,
+    char: 4, chaar: 4, चार: 4, four: 4, paanch: 5, panch: 5, पांच: 5, पाँच: 5,
+    five: 5, cheh: 6, छह: 6, six: 6, saat: 7, सात: 7, seven: 7, aath: 8, आठ: 8,
+    eight: 8, nau: 9, नौ: 9, nine: 9, das: 10, दस: 10, ten: 10
+  };
+  const spokenAliases = { कोल्ड: "cold", कॉफी: "coffee", रोल: "roll", चिकन: "chicken", पनीर: "paneer" };
+  const parts = [];
+  let quantity = 1;
+  let words = [];
+  const flush = () => {
+    const name = words.join(" ").trim();
+    if (name) parts.push({ quantity, name });
+    quantity = 1;
+    words = [];
+  };
+
+  const wordsFromTranscript = searchNorm(transcript)
+    .replace(/[०-९]/g, (digit) => String("०१२३४५६७८९".indexOf(digit)))
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => spokenAliases[word] || word);
+  for (const word of wordsFromTranscript) {
+    const parsedQuantity = Number(word);
+    if (Number.isFinite(parsedQuantity) && parsedQuantity > 0) {
+      flush();
+      quantity = parsedQuantity;
+    } else if (Object.prototype.hasOwnProperty.call(quantities, word)) {
+      flush();
+      quantity = quantities[word];
+    } else {
+      words.push(word);
+    }
+  }
+  flush();
+
+  return parts.flatMap(({ quantity: qty, name }) => {
+    const best = (menu || [])
+      .filter((item) => item.available)
+      .map((item) => ({ item, score: smartSearchScore(item, name) }))
+      .sort((a, b) => b.score - a.score)[0];
+    return best && best.score >= 10 ? [{ id: best.item.id, qty }] : [];
+  });
 }
 const getBaseKots = (o) => (o.kots?.length ? o.kots : [{ id: uid("kot"), kotNumber: 1, items: o.items || [], createdAt: o.createdAt, status: o.status }])
   .map(k => (k.status === "new" && o.status !== "new" ? { ...k, status: o.status } : k));
@@ -1268,7 +1315,7 @@ const RunningOrderModal = memo(({ order, menu, onConfirm, onClose, customerTheme
 // 14.5 TABLE STATUS BOARD
 // ==
 
-const TableStatusBoard = memo(({ orders, tables = 12, onTableClick, onEmptyTableClick, showStats = true, compact = false, isDark = false }) => { useLiveNow(30000);
+const TableStatusBoard = memo(({ orders, tables = 12, onTableClick, onEmptyTableClick, showStats = true, compact = false, isDark = false }) => { useLiveNow(1000);
   const tableData = useMemo(() => {
     const activeOrders = (orders || []).filter(o =>
       o.orderType === "dine_in" &&
@@ -1311,9 +1358,9 @@ const TableStatusBoard = memo(({ orders, tables = 12, onTableClick, onEmptyTable
   };
 
   const formatTime = (ts) => {
-    const s = Math.floor((Date.now() - ts) / 1000);
+    const s = Math.max(0, Math.floor((Date.now() - Number(ts || 0)) / 1000));
     const m = Math.floor(s / 60);
-    if (m < 60) return `${m}m`;
+    if (m < 60) return m ? `${m}m ${s % 60}s` : `${s}s`;
     const h = Math.floor(m / 60);
     return `${h}h ${m % 60}m`;
   };
@@ -1330,7 +1377,10 @@ const TableStatusBoard = memo(({ orders, tables = 12, onTableClick, onEmptyTable
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10 }}>
           {tableData.map(t => {
-            const c = statusColors[t.status];
+            const overdue = t.order && Date.now() - Number(t.order.createdAt || 0) > 15 * 60 * 1000;
+            const c = overdue
+              ? { ...statusColors[t.status], bg: "#FEE2E2", border: "#EF4444" }
+              : statusColors[t.status];
             return (
               <button
                 key={t.table}
@@ -1348,6 +1398,7 @@ const TableStatusBoard = memo(({ orders, tables = 12, onTableClick, onEmptyTable
                 }}>
                 <span style={{ fontSize: 11, opacity: 0.7 }}>{c.emoji}</span>
                 <span>T-{t.table}</span>
+                {t.order && <span style={{ fontSize: 9, color: overdue ? "#B91C1C" : COLORS.textLight, fontWeight: 800 }}>{formatTime(t.order.createdAt)}</span>}
               </button>
             );
           })}
@@ -1402,7 +1453,10 @@ const TableStatusBoard = memo(({ orders, tables = 12, onTableClick, onEmptyTable
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
         {tableData.map(t => {
-          const c = statusColors[t.status];
+          const overdue = t.order && Date.now() - Number(t.order.createdAt || 0) > 15 * 60 * 1000;
+          const c = overdue
+            ? { ...statusColors[t.status], bg: "#FEE2E2", border: "#EF4444" }
+            : statusColors[t.status];
           const o = t.order;
           const total = o ? (t.all || [o]).reduce((s, x) => s + getOrderTotal(x), 0) : 0;
 const itemCount = o ? (t.all || [o]).reduce((n, x) => n + x.items.reduce((sum, i) => sum + i.qty, 0), 0) : 0;
@@ -1440,7 +1494,7 @@ const itemCount = o ? (t.all || [o]).reduce((n, x) => n + x.items.reduce((sum, i
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: 10, color: COLORS.textLight, fontWeight: 700 }}>
                     <span>{o.waiter ? `🧑‍🍳 ${o.waiter}` : '🧑‍🍳 —'}</span>
-                    <span>⏱️ {formatTime(o.createdAt)}</span>
+                    <span style={{ color: overdue ? "#B91C1C" : COLORS.textLight }}>⏱️ {formatTime(o.createdAt)}{overdue ? " · PENDING" : ""}</span>
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -4621,6 +4675,15 @@ function BillPOSScreen(p) {
 function BillPOSScreenInner(p) {
   const { order, orders, menu, viewMode, items, setItems, calc } = p;
   const [tab, setTab] = useState(order && order.isDraft ? "menu" : "bill");
+  const [upsellSource, setUpsellSource] = useState(null);
+  const [voiceLang, setVoiceLang] = useState("en-IN");
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceFeedback, setVoiceFeedback] = useState("");
+  const billingRecRef = useRef(null);
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitMode, setSplitMode] = useState("equal");
+  const [splitCount, setSplitCount] = useState(2);
+  const [splitAssignments, setSplitAssignments] = useState({});
   const [presets] = usePresets();
   const waiterNames = presets.waiters || [];
   const gstList = [0, ...((presets.gstRates && presets.gstRates.length ? presets.gstRates : [5, 12, 18]).filter((r) => Number(r) > 0))];
@@ -4644,12 +4707,29 @@ function BillPOSScreenInner(p) {
 
   const qtyOf = (id) => items.filter((it) => it.itemId === id).reduce((s, it) => s + (it.qty || 0), 0);
   const itemCount = items.reduce((s, it) => s + (it.qty || 0), 0);
+  const isAddOnItem = (item) => /drink|shake|dessert|fries|snack|soup|starter|side|tea|coffee|ice cream/i.test(`${item.category || ""} ${item.name || ""}`);
+  const isMainMenuItem = (item) => !isAddOnItem(item) && /thali|mutton|fish|egg|chicken|tandoor|biryani|paneer|mushroom|dal|roti|chole|chaap|chinese|roll|pizza|burger|curry/i.test(`${item.category || ""} ${item.name || ""}`);
+  const upsellItems = useMemo(() => {
+    const source = (menu || []).find((item) => item.id === upsellSource);
+    if (!source) return [];
+    const configuredIds = p.settings?.upsellPairs?.[source.id];
+    const configured = Array.isArray(configuredIds) ? configuredIds : [];
+    const excluded = new Set(items.map((item) => item.itemId));
+    const configuredItems = configured
+      .map((id) => (menu || []).find((item) => item.id === id))
+      .filter((item) => item?.available && !excluded.has(item.id));
+    const categoryItems = (menu || []).filter((item) => item.available && isAddOnItem(item) && !excluded.has(item.id));
+    return [...new Map([...configuredItems, ...categoryItems].map((item) => [item.id, item])).values()].slice(0, 3);
+  }, [menu, items, upsellSource, p.settings]);
 
-  const addItem = (m) => setItems((prev) => {
+  const addItem = (m, quantity = 1) => {
+    setItems((prev) => {
     const i = prev.findIndex((it) => it.itemId === m.id && it.price === m.price && it._new);
-    if (i >= 0) return prev.map((it, k) => (k === i ? { ...it, qty: it.qty + 1 } : it));
-    return [...prev, { _new: true, itemId: m.id, name: m.name, portion: m.portion || "", price: m.price, qty: 1, _rowId: Date.now() + "_" + Math.random().toString(36).slice(2, 6) }];
-  });
+    if (i >= 0) return prev.map((it, k) => (k === i ? { ...it, qty: it.qty + quantity } : it));
+    return [...prev, { _new: true, itemId: m.id, name: m.name, portion: m.portion || "", price: m.price, qty: quantity, _rowId: Date.now() + "_" + Math.random().toString(36).slice(2, 6) }];
+    });
+    setUpsellSource(isMainMenuItem(m) ? m.id : null);
+  };
   const changeQty = (rowId, d) => setItems((prev) => prev.flatMap((it) => (it._rowId !== rowId ? [it] : (Number(it.qty) + Number(d) <= 0 ? [] : [{ ...it, qty: Math.max(0.01, Math.round((Number(it.qty) + Number(d)) * 100) / 100) }]))));
   const [showNew, setShowNew] = useState(false);
     const [savingItem, setSavingItem] = useState(false);
@@ -4664,6 +4744,60 @@ function BillPOSScreenInner(p) {
   const recRef = useRef(null);
 
   const closeAi = () => { try { recRef.current && recRef.current.stop(); } catch (e) {} setAiOpen(false); };
+  useEffect(() => () => {
+    try { billingRecRef.current && billingRecRef.current.stop(); } catch (e) {}
+    try { recRef.current && recRef.current.stop(); } catch (e) {}
+  }, []);
+
+  const startBillingVoice = () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setVoiceFeedback("Voice billing is not supported in this browser.");
+      return;
+    }
+    if (voiceListening && billingRecRef.current) {
+      billingRecRef.current.stop();
+      return;
+    }
+    const recognition = new SR();
+    recognition.lang = voiceLang;
+    recognition.interimResults = false;
+    recognition.continuous = false;
+    recognition.onresult = (event) => {
+      const transcript = Array.from(event.results).map((result) => result[0].transcript).join(" ");
+      const matches = parseVoiceBillingLines(transcript, menu);
+      if (!matches.length) {
+        setVoiceFeedback(`No menu items matched: "${transcript}"`);
+        return;
+      }
+      setItems((prev) => {
+        const next = [...prev];
+        matches.forEach(({ id, qty }) => {
+          const item = (menu || []).find((entry) => entry.id === id);
+          if (!item) return;
+          const index = next.findIndex((entry) => entry.itemId === id && entry.price === item.price && entry._new);
+          if (index >= 0) next[index] = { ...next[index], qty: next[index].qty + qty };
+          else next.push({ _new: true, itemId: item.id, name: item.name, portion: item.portion || "", price: item.price, qty, _rowId: Date.now() + "_" + Math.random().toString(36).slice(2, 6) });
+        });
+        return next;
+      });
+      setUpsellSource(null);
+      setVoiceFeedback(`Added ${matches.map(({ id, qty }) => `${qty}× ${(menu || []).find((item) => item.id === id)?.name}`).join(", ")}`);
+    };
+    recognition.onerror = () => {
+      setVoiceListening(false);
+      setVoiceFeedback("Microphone unavailable. Check browser permission and try again.");
+    };
+    recognition.onend = () => setVoiceListening(false);
+    billingRecRef.current = recognition;
+    setVoiceListening(true);
+    setVoiceFeedback("");
+    try { recognition.start(); }
+    catch (error) {
+      setVoiceListening(false);
+      setVoiceFeedback(error.message || "Could not start voice billing.");
+    }
+  };
 
   const startMic = () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -4833,6 +4967,61 @@ function BillPOSScreenInner(p) {
   const footBtn = (bg, color, border) => ({ flex: 1, padding: isDesktop ? "11px 12px" : "9px 6px", borderRadius: 6, border: border || "none", background: disabled ? "#F3F4F6" : bg, color: disabled ? "#9CA3AF" : color, fontWeight: 700, fontSize: 13, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "inherit", transition: "all 0.15s ease" });
   const actBtn = (bg, color, border) => ({ display: "none", flex: 1, padding: "11px 6px", borderRadius: 10, border: border || "none", background: disabled ? COLORS.paper2 : bg, color: disabled ? COLORS.textLight : color, fontWeight: 800, fontSize: 13, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "inherit" });
   const qtyBtn = { width: isDesktop ? 24 : 28, height: isDesktop ? 24 : 28, border: "none", background: "transparent", color: COLORS.sage, fontSize: 16, fontWeight: 800, cursor: "pointer", padding: 0 };
+  const billNo = String(order?.id || "").slice(1, 9).toUpperCase() || "—";
+  const upiId = String(p.settings?.upiId || RESTAURANT.upiId || "").trim();
+  const upiUrl = upiId
+    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent("Eat & Park")}&am=${String(Number(calc.total) || 0)}&cu=INR&tn=${encodeURIComponent(`Bill-${billNo}`)}`
+    : "";
+  const getSplitAssignments = (item) => {
+    const values = splitAssignments[item._rowId] || [];
+    return Array.from({ length: splitCount }, (_, index) => Number(values[index]) || 0);
+  };
+  const splitSubtotals = Array.from({ length: splitCount }, (_, splitIndex) =>
+    items.reduce((sum, item) => sum + item.price * getSplitAssignments(item)[splitIndex], 0)
+  );
+  const splitAmounts = (() => {
+    const totalCents = Math.round((Number(calc.total) || 0) * 100);
+    if (splitMode === "equal") {
+      const base = Math.floor(totalCents / splitCount);
+      return Array.from({ length: splitCount }, (_, index) => (base + (index < totalCents % splitCount ? 1 : 0)) / 100);
+    }
+    const baseSubtotal = splitSubtotals.reduce((sum, amount) => sum + amount, 0);
+    const amounts = splitSubtotals.map((amount) => baseSubtotal ? Math.round(totalCents * amount / baseSubtotal) : 0);
+    const lastUsed = splitSubtotals.findLastIndex ? splitSubtotals.findLastIndex((amount) => amount > 0) : splitSubtotals.map((amount) => amount > 0).lastIndexOf(true);
+    if (lastUsed >= 0) amounts[lastUsed] += totalCents - amounts.reduce((sum, amount) => sum + amount, 0);
+    return amounts.map((amount) => amount / 100);
+  })();
+  const splitComplete = items.every((item) =>
+    Math.abs(getSplitAssignments(item).reduce((sum, quantity) => sum + quantity, 0) - Number(item.qty || 0)) < 0.001
+  );
+  const setSplitAssignment = (item, splitIndex, rawValue) => {
+    const values = getSplitAssignments(item);
+    const otherQty = values.reduce((sum, quantity, index) => sum + (index === splitIndex ? 0 : quantity), 0);
+    const availableQty = Math.max(0, Number(item.qty || 0) - otherQty);
+    const nextValue = Math.min(availableQty, Math.max(0, Number(rawValue) || 0));
+    setSplitAssignments((prev) => ({
+      ...prev,
+      [item._rowId]: values.map((quantity, index) => index === splitIndex ? nextValue : quantity),
+    }));
+  };
+  const openSplitModal = () => {
+    setSplitAssignments({});
+    setSplitCount(2);
+    setSplitMode("equal");
+    setSplitOpen(true);
+  };
+  const printSplit = (splitIndex) => {
+    const w = window.open("", "_blank", "width=360,height=640");
+    if (!w) { alert("⚠️ Allow pop-ups to print split bills."); return; }
+    const allocatedItems = splitMode === "item"
+      ? items.map((item) => ({ ...item, qty: getSplitAssignments(item)[splitIndex] })).filter((item) => item.qty > 0)
+      : [];
+    const detail = splitMode === "equal"
+      ? `<div style="padding:8px 0;border-bottom:1px dashed #999">Shared bill · ${splitIndex + 1} of ${splitCount}</div>`
+      : allocatedItems.map((item) => `<div style="padding:5px 0;border-bottom:1px dashed #999">${item.qty} × ${escapeHtml(item.name)} <span style="float:right">₹${(item.price * item.qty).toFixed(2)}</span></div>`).join("");
+    w.document.write(`<html><head><title>Split Bill ${splitIndex + 1}</title><style>body{font-family:Arial,sans-serif;width:280px;margin:12px auto;color:#110C09}h2{text-align:center;color:#F97316}small{color:#555}</style></head><body><h2>Eat &amp; Park</h2><small>Bill #${escapeHtml(billNo)} · Split ${splitIndex + 1}/${splitCount}</small><div style="margin-top:12px">${detail}</div><h3 style="text-align:right">Total: ₹${splitAmounts[splitIndex].toFixed(2)}</h3><script>window.print();setTimeout(()=>window.close(),500)</script></body></html>`);
+    w.document.close();
+  };
 
   const menuPane = (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, minHeight: 0, height: "100%", padding: isDesktop ? "16px 20px" : "12px 14px", background: bgMain }}>
@@ -4842,6 +5031,16 @@ function BillPOSScreenInner(p) {
         <button type="button" onClick={() => { setAiOpen(true); setAiErr(""); setAiRes(null); }} style={{ ...chip(true, COLORS.info), padding: "9px 12px" }}>{isDesktop ? "🤖 AI" : "🤖"}</button>
 
       </div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <select aria-label="Voice billing language" value={voiceLang} onChange={(event) => setVoiceLang(event.target.value)} style={{ ...inp, width: 100, padding: "8px 6px" }}>
+          <option value="en-IN">English</option>
+          <option value="hi-IN">हिन्दी</option>
+        </select>
+        <button type="button" onClick={startBillingVoice} style={{ ...chip(voiceListening, COLORS.copper), flex: 1, padding: "9px 12px" }}>
+          {voiceListening ? "⏹ Stop voice billing" : "🎙️ Add by voice"}
+        </button>
+      </div>
+      {voiceFeedback && <div role="status" style={{ fontSize: 11, color: voiceFeedback.startsWith("Added") ? COLORS.sageDark : COLORS.rust, fontWeight: 700 }}>{voiceFeedback}</div>}
             {aiOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 270, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }} onClick={closeAi}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: isDark ? "#161F2F" : "#fff", borderRadius: 16, padding: 16, width: "100%", maxWidth: 400, maxHeight: "90vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
@@ -4903,6 +5102,17 @@ function BillPOSScreenInner(p) {
           <button key={c} type="button" onClick={() => setCat(c)} style={chip(cat === c, "#111827")}>{c === "all" ? "All" : c}</button>
         ))}
       </div>
+      {upsellItems.length > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px", borderRadius: 10, background: "#1C1613", color: "#fff", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11, fontWeight: 800, color: "#FDBA74" }}>Pairs well with it</span>
+          {upsellItems.map((item) => (
+            <button key={item.id} type="button" onClick={() => addItem(item)} style={{ border: "1px solid #F97316", borderRadius: 999, background: "#2A1C15", color: "#fff", padding: "5px 9px", fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
+              + {item.name} · ₹{item.price}
+            </button>
+          ))}
+          <button type="button" onClick={() => setUpsellSource(null)} aria-label="Dismiss suggestions" style={{ marginLeft: "auto", border: 0, background: "transparent", color: "#FDBA74", cursor: "pointer" }}>×</button>
+        </div>
+      )}
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: isDesktop ? "repeat(auto-fill, minmax(170px, 1fr))" : "repeat(2, 1fr)", gap: 6, alignContent: "start" }}>
         {list.length === 0 && <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: 20, color: isDark ? "#8B9BB4" : COLORS.textLight, fontSize: 12 }}>Koi item nahi mila</div>}
         {list.map((m) => {
@@ -5035,6 +5245,10 @@ function BillPOSScreenInner(p) {
         </label>}
       </div>
 
+      <button type="button" disabled={items.length === 0} onClick={openSplitModal} style={{ alignSelf: "flex-start", border: "1px solid #F97316", borderRadius: 8, background: "#1C1613", color: "#FDBA74", padding: "8px 12px", fontWeight: 800, cursor: items.length ? "pointer" : "not-allowed", opacity: items.length ? 1 : 0.5 }}>
+        ⇄ Split Bill
+      </button>
+
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <div style={{ flex: 1, minWidth: 120, display: "flex", flexDirection: "column", gap: 4 }}>
           {(presets.notes || []).length > 0 && (
@@ -5074,6 +5288,14 @@ function BillPOSScreenInner(p) {
         {!p.waiterMode && <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}><span>Balance To Pay</span><b>₹{calc.balance}</b></div>}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 20, fontWeight: 900, borderTop: `2px solid ${COLORS.ink}`, paddingTop: 10, marginTop: 8 }}>
           <span style={{ letterSpacing: "0.05em" }}>TOTAL</span><span style={{ color: COLORS.copper, fontFamily: "'JetBrains Mono', monospace", fontSize: 22 }}>₹{calc.total}</span>
+        </div>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 12, borderRadius: 12, background: "#1C1613", color: "#fff", border: "1px solid #3D2B20" }}>
+        {upiUrl ? <QRCodeSVG value={upiUrl} size={112} level="M" bgColor="#ffffff" fgColor="#110C09" /> : <div style={{ width: 112, height: 112, display: "grid", placeItems: "center", background: "#fff", color: "#777", borderRadius: 6, fontSize: 11, textAlign: "center" }}>Set UPI ID in Admin Settings</div>}
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 800, color: "#FDBA74" }}>Scan to pay · {inr(calc.total)}</div>
+          <div style={{ fontSize: 10, color: "#D6C8BE", marginTop: 4 }}>Bill-{billNo} · {upiId || "UPI not configured"}</div>
         </div>
       </div>
 
@@ -5134,11 +5356,66 @@ function BillPOSScreenInner(p) {
           </>
         )}
       </div>
+      {splitOpen && (
+        <div role="dialog" aria-modal="true" aria-label="Split bill" onClick={(event) => event.stopPropagation()} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(17,12,9,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
+          <div style={{ width: "100%", maxWidth: 560, maxHeight: "88vh", overflowY: "auto", background: "#1C1613", color: "#fff", border: "1px solid #493326", borderRadius: 16, padding: 16, boxSizing: "border-box" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <strong style={{ color: "#FDBA74", fontSize: 18 }}>Split bill · ₹{Number(calc.total).toFixed(2)}</strong>
+              <button type="button" onClick={() => setSplitOpen(false)} aria-label="Close split bill" style={{ border: 0, background: "transparent", color: "#FDBA74", fontSize: 22, cursor: "pointer" }}>×</button>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+              <select value={splitMode} onChange={(event) => { setSplitMode(event.target.value); setSplitAssignments({}); }} style={{ flex: 1, minWidth: 150, padding: 10, borderRadius: 8 }}>
+                <option value="equal">Equal split</option>
+                <option value="item">Item-wise split</option>
+              </select>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 10px", border: "1px solid #493326", borderRadius: 8, color: "#F5E7DC", fontSize: 12 }}>
+                People
+                <select value={splitCount} onChange={(event) => { setSplitCount(Number(event.target.value)); setSplitAssignments({}); }} style={{ padding: 6, borderRadius: 6 }}>
+                  {Array.from({ length: 9 }, (_, index) => index + 2).map((count) => <option key={count} value={count}>{count}</option>)}
+                </select>
+              </label>
+            </div>
+            {splitMode === "item" && (
+              <div style={{ marginTop: 12, maxHeight: "38vh", overflowY: "auto" }}>
+                {items.map((item) => {
+                  const assignments = getSplitAssignments(item);
+                  const remaining = Math.max(0, Number(item.qty || 0) - assignments.reduce((sum, quantity) => sum + quantity, 0));
+                  return (
+                    <div key={item._rowId} style={{ padding: "9px 0", borderBottom: "1px solid #493326" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700 }}>
+                        <span>{item.name} · {item.qty} available</span>
+                        <span style={{ color: remaining > 0.001 ? "#FDBA74" : "#86EFAC" }}>{remaining > 0.001 ? `${remaining} unassigned` : "Assigned"}</span>
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(splitCount, 4)}, minmax(0, 1fr))`, gap: 6, marginTop: 6 }}>
+                        {assignments.map((quantity, splitIndex) => (
+                          <label key={splitIndex} style={{ fontSize: 10, color: "#D6C8BE" }}>
+                            Bill {splitIndex + 1}
+                            <input type="number" min="0" max={item.qty} step="0.01" value={quantity || ""} onChange={(event) => setSplitAssignment(item, splitIndex, event.target.value)} style={{ width: "100%", boxSizing: "border-box", padding: 6, marginTop: 3, borderRadius: 6 }} />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+                {!splitComplete && <div style={{ color: "#FDBA74", fontSize: 11, fontWeight: 700, marginTop: 8 }}>Assign every item quantity before printing the split bills.</div>}
+              </div>
+            )}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 8, marginTop: 14 }}>
+              {splitAmounts.map((amount, index) => (
+                <button key={index} type="button" disabled={splitMode === "item" && !splitComplete} onClick={() => printSplit(index)} style={{ border: "1px solid #F97316", borderRadius: 9, background: "#110C09", color: "#FDBA74", padding: 10, fontWeight: 800, cursor: splitMode === "item" && !splitComplete ? "not-allowed" : "pointer", opacity: splitMode === "item" && !splitComplete ? 0.5 : 1 }}>
+                  🖨️ Bill {index + 1} · ₹{amount.toFixed(2)}
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: 10, color: "#A89687", marginTop: 10 }}>Split receipts are previews and do not change the saved order or payment status.</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function StaffView({ menu = [], orders, advanceStatus, requestPinPrompt, calls, resolveCall, cancelOrderByStaff, placeOrder, categories = [], setMenuState }) {
+function StaffView({ menu = [], orders, advanceStatus, requestPinPrompt, calls, resolveCall, cancelOrderByStaff, placeOrder, categories = [], setMenuState, settings }) {
   const active = orders.filter((o) => o.status !== "served" && o.status !== "cancelled").sort((a, b) => a.createdAt - b.createdAt);
   const activeCalls = calls.filter(c => c.status === 'active');
   const columns = ["new", "preparing", "ready"];
@@ -5169,6 +5446,61 @@ function StaffView({ menu = [], orders, advanceStatus, requestPinPrompt, calls, 
   const [billWaiter, setBillWaiter] = useState("");
   const [billSendKot, setBillSendKot] = useState(true);
   const [billSaving, setBillSaving] = useState(false);
+  const [tableMoveOpen, setTableMoveOpen] = useState(false);
+  const [tableMoveMode, setTableMoveMode] = useState("shift");
+  const [tableMoveFrom, setTableMoveFrom] = useState("");
+  const [tableMoveTo, setTableMoveTo] = useState("");
+  const [tableMoveSaving, setTableMoveSaving] = useState(false);
+  const tableOrders = useMemo(() => (orders || []).filter((order) =>
+    order.orderType === "dine_in" && order.status !== "cancelled" && order.status !== "served" && !order.paid
+  ), [orders]);
+  const occupiedTables = Array.from(new Set(tableOrders.map((order) => Number(order.table)).filter((table) => table >= 1 && table <= 20))).sort((a, b) => a - b);
+  const tableMoveTargets = Array.from({ length: 20 }, (_, index) => index + 1).filter((table) =>
+    table !== Number(tableMoveFrom) && (tableMoveMode === "merge" ? occupiedTables.includes(table) : !occupiedTables.includes(table))
+  );
+  const openTableMove = () => {
+    const source = occupiedTables[0];
+    if (!source) { alert("⚠️ No occupied tables to move."); return; }
+    const emptyTarget = Array.from({ length: 20 }, (_, index) => index + 1).find((table) => !occupiedTables.includes(table) && table !== source);
+    setTableMoveMode("shift");
+    setTableMoveFrom(String(source));
+    setTableMoveTo(emptyTarget ? String(emptyTarget) : "");
+    setTableMoveOpen(true);
+  };
+  const saveTableMove = async () => {
+    const sourceTable = Number(tableMoveFrom);
+    const targetTable = Number(tableMoveTo);
+    if (!sourceTable || !targetTable || sourceTable === targetTable) return;
+    const sourceOrders = tableOrders.filter((order) => Number(order.table) === sourceTable);
+    const targetOccupied = occupiedTables.includes(targetTable);
+    if (!sourceOrders.length || (tableMoveMode === "shift" && targetOccupied) || (tableMoveMode === "merge" && !targetOccupied)) {
+      alert("⚠️ Table status changed. Refresh the table list and try again.");
+      return;
+    }
+    setTableMoveSaving(true);
+    try {
+      await runTransaction(db, async (transaction) => {
+        const refs = tableOrders.map((order) => doc(db, "orders", order.id));
+        const snapshots = await Promise.all(refs.map((ref) => transaction.get(ref)));
+        const liveOrders = snapshots
+          .filter((snapshot) => snapshot.exists())
+          .map((snapshot) => ({ id: snapshot.id, ...snapshot.data() }))
+          .filter((order) => order.orderType === "dine_in" && order.status !== "cancelled" && order.status !== "served" && !order.paid);
+        const liveSources = liveOrders.filter((order) => Number(order.table) === sourceTable);
+        const liveTargetOccupied = liveOrders.some((order) => Number(order.table) === targetTable);
+        if (!liveSources.length || (tableMoveMode === "shift" && liveTargetOccupied) || (tableMoveMode === "merge" && !liveTargetOccupied)) {
+          throw new Error("Table status changed. Please try again.");
+        }
+        liveSources.forEach((order) => transaction.update(doc(db, "orders", order.id), { table: targetTable }));
+      });
+      setTableMoveOpen(false);
+    } catch (error) {
+      console.error("Table shift/merge failed:", error);
+      alert("⚠️ Table change nahi hua: " + (error.message || "Please try again."));
+    } finally {
+      setTableMoveSaving(false);
+    }
+  };
 
   // 📵 Kitchen screen band na ho
   useEffect(() => {
@@ -5491,6 +5823,7 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
         <div style={{ fontFamily: "'Outfit', sans-serif", fontSize: 22, fontWeight: 800 }}>🍳 Kitchen Board</div>
         <div style={{ display: 'flex', gap: 10 }}>
           <button onClick={() => setShowHelpModal(true)} style={{ background: COLORS.paper2, border: `1.5px solid ${COLORS.line}`, borderRadius: 12, padding: "10px 16px", cursor: "pointer", fontWeight: 700 }}>⌨️ Shortcuts</button>
+          <button onClick={openTableMove} style={{ background: "#1C1613", color: "#FDBA74", border: "1px solid #F97316", borderRadius: 12, padding: "10px 14px", cursor: "pointer", fontWeight: 800 }}>⇄ Shift / Merge</button>
           <button onClick={() => openNewOrder()} style={{ background: COLORS.sage, color: "#fff", border: "none", borderRadius: 12, padding: "10px 16px", cursor: "pointer", fontWeight: 800 }}>➕ New Order</button>
           <ViewModeToggle />
           <button onClick={() => requestPinPrompt("admin")} style={{ background: COLORS.ink, color: "#fff", border: "none", borderRadius: 14, padding: "13px 20px", fontWeight: 700, cursor: 'pointer' }}>⚙️ Admin</button>
@@ -5517,6 +5850,56 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
       </div>
 
       {showHelpModal && <KeyboardHelpModal onClose={() => setShowHelpModal(false)} />}
+      {tableMoveOpen && (
+        <div role="dialog" aria-modal="true" aria-label="Shift or merge tables" onClick={(event) => event.stopPropagation()} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(17,12,9,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
+          <div style={{ width: "100%", maxWidth: 420, background: "#1C1613", color: "#fff", border: "1px solid #493326", borderRadius: 16, padding: 18, boxSizing: "border-box" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <strong style={{ color: "#FDBA74", fontSize: 18 }}>Shift / Merge Tables</strong>
+              <button type="button" onClick={() => setTableMoveOpen(false)} aria-label="Close table shift modal" style={{ border: 0, background: "transparent", color: "#FDBA74", fontSize: 22, cursor: "pointer" }}>×</button>
+            </div>
+            <label style={{ display: "block", fontSize: 12, fontWeight: 700, marginBottom: 10 }}>
+              Action
+              <select value={tableMoveMode} onChange={(event) => {
+                const mode = event.target.value;
+                const nextTarget = Array.from({ length: 20 }, (_, index) => index + 1).find((table) =>
+                  table !== Number(tableMoveFrom) && (mode === "merge" ? occupiedTables.includes(table) : !occupiedTables.includes(table))
+                );
+                setTableMoveMode(mode);
+                setTableMoveTo(nextTarget ? String(nextTarget) : "");
+              }} style={{ display: "block", width: "100%", padding: 10, marginTop: 4, borderRadius: 8 }}>
+                <option value="shift">Shift to an empty table</option>
+                <option value="merge">Merge into an occupied table</option>
+              </select>
+            </label>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <label style={{ fontSize: 12, fontWeight: 700 }}>
+                From
+                <select value={tableMoveFrom} onChange={(event) => {
+                  const source = event.target.value;
+                  const nextTarget = tableMoveTargets.find((table) => table !== Number(source));
+                  setTableMoveFrom(source);
+                  setTableMoveTo(nextTarget ? String(nextTarget) : "");
+                }} style={{ display: "block", width: "100%", padding: 10, marginTop: 4, borderRadius: 8 }}>
+                  {occupiedTables.map((table) => <option key={table} value={table}>Table {table}</option>)}
+                </select>
+              </label>
+              <label style={{ fontSize: 12, fontWeight: 700 }}>
+                To
+                <select value={tableMoveTo} onChange={(event) => setTableMoveTo(event.target.value)} style={{ display: "block", width: "100%", padding: 10, marginTop: 4, borderRadius: 8 }}>
+                  <option value="">Choose table</option>
+                  {tableMoveTargets.map((table) => <option key={table} value={table}>Table {table}</option>)}
+                </select>
+              </label>
+            </div>
+            <div style={{ color: "#D6C8BE", fontSize: 11, marginTop: 10 }}>
+              {tableMoveMode === "shift" ? "All active unpaid orders move to an empty table." : "All active unpaid orders move into the selected occupied table."}
+            </div>
+            <button type="button" disabled={tableMoveSaving || !tableMoveTo} onClick={saveTableMove} style={{ width: "100%", marginTop: 14, padding: 12, border: 0, borderRadius: 9, background: "#F97316", color: "#110C09", fontWeight: 900, cursor: tableMoveSaving || !tableMoveTo ? "not-allowed" : "pointer", opacity: tableMoveSaving || !tableMoveTo ? 0.6 : 1 }}>
+              {tableMoveSaving ? "Updating..." : tableMoveMode === "shift" ? "Shift table" : "Merge tables"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {activeCalls.length > 0 && (
         <div className="slide-up" style={{ background: "rgba(239,68,68,0.1)", border: `2px solid ${COLORS.error}`, borderRadius: 16, padding: 16, marginBottom: 24 }}>
@@ -5620,7 +6003,7 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
       {/* 🧾 NEW: ONE-SCREEN ORDER + BILL */}
       {billOrder ? (
         <BillPOSScreen
-          order={billOrder} orders={orders} menu={menu} categories={categories} viewMode={viewMode} setMenuState={setMenuState}
+          order={billOrder} orders={orders} menu={menu} categories={categories} viewMode={viewMode} setMenuState={setMenuState} settings={settings}
           items={billEditItems} setItems={setBillEditItems} calc={billCalc}
           orderType={billOrderType} setOrderType={setBillOrderType}
           table={billTable} setTable={setBillTable}
@@ -6271,11 +6654,15 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
   const [addMenuImage, setAddMenuImage] = useState("");
   const [newGalleryImg, setNewGalleryImg] = useState("");
   const [heroImgInput, setHeroImgInput] = useState(settings?.heroImage || "");
+  const [upiInput, setUpiInput] = useState(settings?.upiId || RESTAURANT.upiId);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [newCategoryInput, setNewCategoryInput] = useState('');
   const [manageCat, setManageCat] = useState(null);
   const [manageSearch, setManageSearch] = useState("");
   const hiddenCats = settings?.hiddenCategories || [];
+  useEffect(() => {
+    setUpiInput(settings?.upiId || RESTAURANT.upiId);
+  }, [settings?.upiId]);
   // 🩹 ONE-SHOT MENU FIX — duplicates + naam + desc + photos (Wikipedia→Cloudinary)
   const [fixState, setFixState] = useState(null);
   const [fixReport, setFixReport] = useState(null);
@@ -6392,6 +6779,11 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
     setSettings((prev) => ({ ...prev, ...patch }));
     try { await setDoc(doc(db, "settings", "appSettings"), patch, { merge: true }); }
     catch (e) { console.error(e); alert("⚠️ Save nahi hua. Internet check karo."); }
+  };
+  const saveUpiId = () => {
+    const upiId = upiInput.trim();
+    if (!upiId) { alert("⚠️ Enter a UPI ID before saving."); return; }
+    saveAppSetting({ upiId });
   };
   const toggleVegMode = () => saveAppSetting({ vegMode: !settings?.vegMode });
   const toggleCategory = (c) => saveAppSetting({
@@ -6534,6 +6926,7 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
     <div style={{ padding: "26px 20px 60px", maxWidth: 1100, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 28, alignItems: 'center' }}>
         <div style={{ fontFamily: "'Outfit', sans-serif", fontSize: 32, fontWeight: 800 }}>📊 Admin Dashboard <ViewModeToggle /></div>
+        <OwnerFinanceTools menu={menu} orders={orders} />
         <button onClick={() => requestPinPrompt("customer")} style={{ background: COLORS.paper2, border: "none", padding: "10px 20px", borderRadius: 12, cursor: "pointer", fontWeight: 700 }}>← Exit</button>
       </div>
 
@@ -6581,6 +6974,11 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
 
       {tab === "settings" && (
         <div style={{ background: COLORS.paper, padding: 24, borderRadius: 16 }}>
+          <h3 style={{ marginTop: 0, marginBottom: 8 }}>💳 UPI Billing</h3>
+          <div style={{ display: "flex", gap: 10, marginBottom: 24, alignItems: "center", flexWrap: "wrap" }}>
+            <input type="text" inputMode="email" autoComplete="off" placeholder="merchant@bank" value={upiInput} onChange={(event) => setUpiInput(event.target.value)} style={{ ...inputStyle, flex: 1, minWidth: 200 }} />
+            <button type="button" onClick={saveUpiId} style={primaryBtn}>Save UPI ID</button>
+          </div>
           <h3 style={{ marginTop: 0, marginBottom: 16 }}>🖼️ Hero Image / Wallpaper</h3>
 
           {/* 📸 Upload from device */}
@@ -8260,7 +8658,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   
   {role === "customer" && <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} /></ErrorBoundary>}
   
-  {role === "staff" && <ErrorBoundary key="staff"><StaffView menu={currentMenu} orders={orders} placeOrder={placeOrder} categories={currentCategories} setMenuState={setMenuState} advanceStatus={advanceStatus} requestPinPrompt={requestPinPrompt} calls={calls} resolveCall={resolveCall} cancelOrderByStaff={cancelOrderByStaff} /></ErrorBoundary>}
+  {role === "staff" && <ErrorBoundary key="staff"><StaffView menu={currentMenu} orders={orders} placeOrder={placeOrder} categories={currentCategories} setMenuState={setMenuState} advanceStatus={advanceStatus} requestPinPrompt={requestPinPrompt} calls={calls} resolveCall={resolveCall} cancelOrderByStaff={cancelOrderByStaff} settings={settings} /></ErrorBoundary>}
   
   {role === "admin" && <ErrorBoundary key="admin"><AdminView staffRole={staffRole} dussehraMenu={dussehraMenu} saveDussehraMenu={saveDussehraMenu} menu={menu} unavail={unavail} toggleAvail={toggleAvail} setMenuState={setMenuState} bookings={bookings} orders={orders} markPaid={markPaid} requestPinPrompt={requestPinPrompt} inventory={inventory} addInventory={addInventory} updateStock={updateStock} deleteBooking={deleteBooking} offersList={offersList} addOffer={addOffer} removeOffer={removeOffer} loyaltyRules={loyaltyRules} setLoyaltyRules={saveLoyaltyRules} loyaltyUsers={loyaltyUsers} settings={settings} setSettings={setSettings} gallery={gallery} setGallery={setGallery} categories={categories} updateCategories={updateCategories} flashSaleItems={flashSaleItems} setFlashSaleItems={setFlashSaleItems} comboOffers={comboOffers} setComboOffers={setComboOffers} savePromotions={savePromotions} coupons={coupons} saveCoupons={saveCoupons} /></ErrorBoundary>}
   

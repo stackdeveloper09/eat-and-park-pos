@@ -37,6 +37,8 @@ import {
   saveQuoteAndVendorRates,
   saveVendorRate,
 } from "./lib/vendorRateStore";
+import VendorReceiptButton, { RateSpikeBadge } from "./features/VendorQuickReceipts";
+import RecipeInventoryTools from "./features/RecipeInventoryTools";
 import "./VendorManagement.css";
 
 const todayKey = () => {
@@ -1560,6 +1562,12 @@ export default function VendorManagement({
             <h1>Vendor Management</h1>
           </div>
           <div className="vendor-header-actions">
+            {canManageVendorAccess && <RecipeInventoryTools
+              canManage={canManageVendorAccess}
+              className={`${button} vendor-header-icon`}
+              buttonLabel="📦"
+              ariaLabel="Recipes and inventory"
+            />}
             {canManageVendorAccess && <button type="button" className={`${button} vendor-header-icon`} aria-label={`Vendor messages and notifications, ${unreadAdminMessageCount} unread`}
               onClick={() => navigateVendorSection("messages")} style={{ position: "relative" }}>
               🔔{unreadAdminMessageCount > 0 && <span className="vendor-message-unread-badge">{unreadAdminMessageCount}</span>}
@@ -2201,12 +2209,26 @@ export default function VendorManagement({
                   <Status value={displayStatus} />
                   <span className="vendor-requirement-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
                 </button>
-                <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
                   <button type="button" className={button} aria-label={`WhatsApp ${selectedVendor(entry.vendorId)}`}
                     onClick={() => openStockWhatsApp(entry.vendorId, entry.date || stampDate(entry.createdAt), entry.items || [])}
                     style={{ background: "#16a34a", borderColor: "#16a34a", color: "#fff", padding: "4px 8px", fontSize: 10, lineHeight: 1.2, minHeight: 26 }}>
                     WhatsApp
                   </button>
+                  {canManageVendorAccess && ["Approved", "Received", "Partial"].includes(displayStatus) && (
+                    <VendorReceiptButton
+                      vendorName={selectedVendor(entry.vendorId)}
+                      phone={vendors.find((vendor) => vendor.id === entry.vendorId)?.phone}
+                      className={button}
+                      receipt={{
+                        kind: "Stock",
+                        date: entry.receivedDate || entry.date || stampDate(entry.createdAt),
+                        items: entry.receivedItems || entry.items || [],
+                        amount: entry.receivedAmount ?? entry.amount,
+                        note: entry.receivedNote || entry.note,
+                      }}
+                    />
+                  )}
                   {canManageVendorAccess && entry.status === "Approved" && entry.receiptRequired === true && (
                     <button type="button" className={`${button} primary`} disabled={receiptSaving}
                       onClick={() => openReceiptEditor(entry)}>Saman mil gaya</button>
@@ -2386,7 +2408,13 @@ export default function VendorManagement({
                 <span>{payment.date || stampDate(payment.createdAt)} · {String(payment.mode || "cash").toUpperCase()}{payment.reference ? ` · Ref ${payment.reference}` : ""}{payment.note ? ` · ${payment.note}` : ""}</span>
                 <strong>{money(payment.amount)}</strong>
               </div>
-              <div className="vendor-payment-history-actions">
+              <div className="vendor-payment-history-actions" style={{ flexWrap: "wrap" }}>
+                {canManageVendorAccess && <VendorReceiptButton
+                  vendorName={selectedVendor(payment.vendorId)}
+                  phone={vendors.find((vendor) => vendor.id === payment.vendorId)?.phone}
+                  className={button}
+                  receipt={{ kind: "Payment", date: payment.date || stampDate(payment.createdAt), amount: payment.amount, mode: payment.mode, reference: payment.reference, note: payment.note }}
+                />}
                 <button type="button" className={button} onClick={() => setPaymentEditor({ ...payment, date: payment.date || todayKey(), mode: payment.mode || "cash", note: payment.note || "", reference: payment.reference || "" })}>Edit</button>
                 <button type="button" className={`${button} danger`} onClick={() => removePayment(payment)}>Delete</button>
               </div>
@@ -2404,7 +2432,15 @@ export default function VendorManagement({
               <td style={{ padding: "10px 8px", fontWeight: 750 }}>{selectedVendor(payment.vendorId)}</td>
               <td style={{ padding: "10px 8px", color: "#9ba8ba" }}>{String(payment.mode || "cash").toUpperCase()} · {payment.note || "Payment"}{payment.reference ? ` · ${payment.reference}` : ""}<div><Status value={paymentStatusLabel(payment)} /></div></td>
               <td style={{ padding: "10px 8px", color: confirmedPaymentIds.has(payment.id) ? "#80d6ad" : "#ffd09b", fontFamily: "monospace", whiteSpace: "nowrap" }}>{money(payment.amount)}</td>
-              <td style={{ padding: "10px 8px", whiteSpace: "nowrap" }}><button type="button" className={button} onClick={() => setPaymentEditor({ ...payment, date: payment.date || todayKey(), mode: payment.mode || "cash", note: payment.note || "", reference: payment.reference || "" })}>Edit</button>{" "}<button type="button" className={`${button} danger`} onClick={() => removePayment(payment)}>Delete</button></td>
+              <td style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>
+                {canManageVendorAccess && <VendorReceiptButton
+                  vendorName={selectedVendor(payment.vendorId)}
+                  phone={vendors.find((vendor) => vendor.id === payment.vendorId)?.phone}
+                  className={button}
+                  receipt={{ kind: "Payment", date: payment.date || stampDate(payment.createdAt), amount: payment.amount, mode: payment.mode, reference: payment.reference, note: payment.note }}
+                />}
+                <button type="button" className={button} onClick={() => setPaymentEditor({ ...payment, date: payment.date || todayKey(), mode: payment.mode || "cash", note: payment.note || "", reference: payment.reference || "" })}>Edit</button>{" "}<button type="button" className={`${button} danger`} onClick={() => removePayment(payment)}>Delete</button>
+              </td>
             </tr>
           ))}
           </tbody>
@@ -2614,6 +2650,12 @@ export default function VendorManagement({
                         placeholder={!savedRate && otherRate ? `Other: Rs ${otherRate.rate}/${otherRate.rateUnit}` : ""}
                         onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, unitPrice: event.target.value } : row) })} />
                       {savedRate && <small style={{ display: "block", color: "#9ba8ba" }}>{lastRateLabel(savedRate)}</small>}
+                      {savedRate && <RateSpikeBadge
+                        currentRate={item.unitPrice}
+                        lastRate={savedRate.rate}
+                        currentUnit={item.rateUnit || item.unit}
+                        lastUnit={savedRate.rateUnit}
+                      />}
                       {!savedRate && otherRate && <button type="button" className={button} style={{ padding: "3px 6px", color: "#9ba8ba", fontSize: 9 }}
                         onClick={() => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index
                           ? { ...row, unitPrice: String(otherRate.rate), rateUnit: otherRate.rateUnit }

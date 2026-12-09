@@ -2,7 +2,12 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, setPersistence, browserLocalPersistence, onAuthStateChanged } from "firebase/auth";
 import { getFunctions } from "firebase/functions";
-import { initializeFirestore, memoryLocalCache } from "firebase/firestore";
+import {
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -22,10 +27,20 @@ setPersistence(auth, browserLocalPersistence).catch((error) => {
   console.error("Auth persistence error:", error);
 });
 
-// FIX: persistentLocalCache (IndexedDB) crash ka source tha
-export const db = initializeFirestore(app, {
-  localCache: memoryLocalCache(),
-});
+let firestore;
+try {
+  firestore = initializeFirestore(app, {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager(),
+    }),
+  });
+} catch (error) {
+  console.warn("Firestore IndexedDB persistence unavailable; using memory cache:", error);
+  firestore = initializeFirestore(app, {
+    localCache: memoryLocalCache(),
+  });
+}
+export const db = firestore;
 
 // authReady promise — App.js isko await karta hai
 export const authReady = new Promise((resolve) => {

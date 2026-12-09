@@ -40,6 +40,7 @@ import "./AttendanceApp.css";
 import { STAFF_ROLES } from "./lib/roles";
 import { ATTENDANCE_STRINGS } from "./lib/attendanceStrings";
 import StaffPasswordChange from "./StaffPasswordChange";
+import SalarySlipTools from "./features/SalarySlipTools";
 
 const STAFF_ROLE_SET = new Set(STAFF_ROLES);
 
@@ -2437,6 +2438,29 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
             <button type="button" onClick={downloadPayslip} style={{ ...dashboardButtonStyle, marginTop: 14, width: "100%" }}>
               Payslip download (PDF)
             </button>
+          )}
+          {restaurantSettings.showStaffSalary !== false && (
+            <div style={{ marginTop: 8 }}>
+              <SalarySlipTools
+                staffName={displayName}
+                staffRole={staff?.role || "Staff"}
+                month={selectedMonth}
+                monthlySalary={salaryMonthlyAmount}
+                perDayRate={salaryCalculation.perDaySalary}
+                attendanceDays={selectedPresentDays}
+                paidLeaveDays={selectedPaidLeaveDays}
+                grossSalary={salaryCalculation.grossSalary}
+                advanceDeduction={salaryCalculation.totalApprovedAdvance}
+                advanceDetails={`Current month: ${formatCurrency(salaryAdvanceBreakdown.currentMonth)}; next month 1st–12th: ${formatCurrency(salaryAdvanceBreakdown.nextMonthFirstTwelveDays)}`}
+                netPayout={salaryPayable}
+                payoutDate={salaryPayoutDateLabel}
+                paidAmount={salaryPaid}
+                balanceDue={salaryBalance}
+                phone={staff?.phone}
+                language={language}
+                buttonLabel={language === "hi" ? "वेतन पर्ची" : "Salary Slip"}
+              />
+            </div>
           )}
           <h3 style={{ fontSize: 14, margin: "20px 0 8px" }}>{t("paymentHistory")} · {selectedMonth}</h3>
           {selectedMonthPayments.length === 0

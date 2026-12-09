@@ -984,6 +984,35 @@ service cloud.firestore {
       allow write: if isAdmin() || (isStaff() && id != 'items');
     }
 
+    match /recipes/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    match /inventoryDeductions/{orderId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasAll([
+          'orderId', 'action', 'consumed', 'amount', 'timestamp', 'locked'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'orderId', 'action', 'consumed', 'amount', 'timestamp', 'locked'
+        ])
+        && request.resource.data.orderId == orderId
+        && request.resource.data.action == 'recipe_inventory_deduction'
+        && request.resource.data.consumed is list
+        && request.resource.data.consumed.size() <= 100
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 0
+        && request.resource.data.timestamp is int
+        && request.resource.data.locked == true
+        && exists(/databases/$(db)/documents/orders/$(orderId))
+        && (get(/databases/$(db)/documents/orders/$(orderId)).data.get('paid', false) == true
+          || get(/databases/$(db)/documents/orders/$(orderId)).data.get('paymentStatus', '') in ['paid', 'settled']
+          || get(/databases/$(db)/documents/orders/$(orderId)).data.get('settlementStatus', '') in ['paid', 'settled']
+          || get(/databases/$(db)/documents/orders/$(orderId)).data.get('status', '') == 'paid');
+      allow update, delete: if false;
+    }
+
     match /expenses/{id} {
       allow read: if isStaff()
         || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));

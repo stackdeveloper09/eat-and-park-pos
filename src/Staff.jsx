@@ -42,6 +42,9 @@ import {
 } from "./lib/staffShifts";
 import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServerTime";
 import { ROLES } from "./lib/roles";
+import StaffBillingUpgrades from "./features/StaffBillingUpgrades";
+import OwnerFinanceTools from "./features/OwnerFinanceTools";
+import SalarySlipTools from "./features/SalarySlipTools";
 
 const ATTENDANCE_STATUSES = ["Present", "Half Day", "Late", "Absent", "Paid Leave"];
 const NOTIFICATION_RECIPIENT_ROLES = ["chef", "cashier", "waiter", "delivery", "staff"];
@@ -76,6 +79,7 @@ const TABS = [
   { id: "leaves", label: "Leave Requests" },
   { id: "notifications", label: "Notifications" },
   { id: "payroll", label: "Payroll & Attendance" },
+  { id: "ownerFinance", label: "Owner Finance" },
 ];
 
 const currentMonthKey = () => indiaMonthKey();
@@ -2129,6 +2133,7 @@ export default function Staff({ C, isMobile }) {
     <section style={{ marginTop: 24 }}>
       <header style={{ marginBottom: 16 }}>
         <h2 style={{ margin: 0, color: C.ink, fontSize: isMobile ? 19 : 23 }}>Staff Admin Dashboard</h2>
+        <div style={{ marginTop: 9 }}><StaffBillingUpgrades canConfigure={canManageDutyTasks} /></div>
         <div style={{ marginTop: 5, color: C.gray, fontSize: 12 }}>
           Staff profiles, restaurant geofence, advance approvals, and monthly payroll.
         </div>
@@ -2141,7 +2146,8 @@ export default function Staff({ C, isMobile }) {
         borderBottom: `1px solid ${C.line}`,
         marginBottom: 16,
       }}>
-        {TABS.filter((tab) => tab.id !== "notifications" || canSendStaffNotifications).map((tab) => (
+        {TABS.filter((tab) => (tab.id !== "notifications" || canSendStaffNotifications)
+          && (tab.id !== "ownerFinance" || canManageDutyTasks)).map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -3237,6 +3243,22 @@ export default function Staff({ C, isMobile }) {
                       </td>
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, color: statusColor, fontWeight: 800 }}>{payrollRow.status}</td>
                       <td style={{ padding: 8, borderBottom: `1px solid ${C.line}` }}>
+                        <SalarySlipTools
+                          staffName={displayStaffName(member)}
+                          staffRole={member.role || dutyRoleLabels[member.dutyRole] || "Staff"}
+                          month={month}
+                          monthlySalary={monthlySalary}
+                          perDayRate={salary.perDaySalary}
+                          attendanceDays={presentDays}
+                          paidLeaveDays={paidLeaveDays}
+                          grossSalary={salary.grossSalary}
+                          advanceDeduction={approvedAdvance}
+                          netPayout={payrollRow.payable}
+                          payoutDate={`${nextMonthKey(month)}-12`}
+                          paidAmount={payrollRow.paid}
+                          balanceDue={payrollRow.balanceDue}
+                          phone={member.phone}
+                        />
                         <button
                           type="button"
                           disabled={payrollRow.balanceDue <= 0}
@@ -3480,6 +3502,12 @@ export default function Staff({ C, isMobile }) {
               </div>
             );
           })()}
+        </section>
+      )}
+      {activeTab === "ownerFinance" && canManageDutyTasks && (
+        <section>
+          <h3 style={{ margin: "0 0 12px", color: C.ink, fontSize: 16 }}>Owner Finance & Audit Tools</h3>
+          <OwnerFinanceTools auditMonitoring={false} />
         </section>
       )}
     </section>
