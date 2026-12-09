@@ -148,6 +148,21 @@ function isFreshOpenDineIn(order, now = Date.now()) {
     && isOpenDineIn({ ...order, createdAt });
 }
 
+function orderItems(order) {
+  return (Array.isArray(order.items) ? order.items : []).map((item, index) => ({
+    id: `${order.id}-${item.id || item.itemId || index}`,
+    name: item.name || item.itemName || item.item || item.title || "Item",
+    quantity: Number(item.qty ?? item.quantity ?? item.count ?? 1) || 0,
+    price: Number(item.price ?? item.unitPrice) || 0,
+  }));
+}
+
+function orderTotal(order) {
+  const savedTotal = Number(order.finalTotal ?? order.total ?? order.amount);
+  if (Number.isFinite(savedTotal)) return savedTotal;
+  return orderItems(order).reduce((sum, item) => sum + item.price * item.quantity, 0);
+}
+
 function FeatureCard({ children, label }) {
   return <FeatureErrorBoundary label={label}><div style={panelStyle}>{children}</div></FeatureErrorBoundary>;
 }
@@ -192,7 +207,7 @@ function UpiSetting({ upiId, canConfigure, onSave }) {
 function BillingPanel({
   menu, cart, setCart, total, billNo, upiId, upiUrl, canConfigure, saveUpiId,
   onAdd, upsellItems, dismissUpsell, speech, onVoice, language, setLanguage,
-  setTab, voiceMessage,
+  setTab, voiceMessage, orderType, selectedTable,
 }) {
   const [search, setSearch] = useState("");
   const filteredMenu = useMemo(() => (menu || []).filter((item) =>
@@ -206,7 +221,9 @@ function BillingPanel({
       </FeatureErrorBoundary>
       <div style={{ ...panelStyle, display: "grid", gap: 9 }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <strong style={{ color: palette.orangeLight, fontSize: 17 }}>Add items · Billing preview</strong>
+          <strong style={{ color: palette.orangeLight, fontSize: 17 }}>
+            Add items · Billing preview{orderType === "dine_in" && selectedTable ? ` · Dine-In Table ${selectedTable}` : ""}
+          </strong>
           <span style={{ fontSize: 11, color: palette.muted }}>Bill-{billNo} · Preview only; existing KOT and billing flows remain unchanged.</span>
         </div>
         <input aria-label="Search menu" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search menu…" style={inputStyle} />
@@ -263,13 +280,21 @@ function BillingPanel({
   );
 }
 
-function BillPreviewPanel({ total, billNo, upiId, upiUrl, cart, onSplit }) {
+function BillPreviewPanel({ total, billNo, upiId, upiUrl, cart, activeOrders = [], selectedTable, onSplit, onAddMore }) {
+  const activeItems = activeOrders.flatMap((order) => orderItems(order).map((item) => ({ ...item, orderId: order.id })));
   return (
     <FeatureCard label="Bill preview">
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <strong style={{ color: palette.orangeLight, fontSize: 17 }}>Bill preview · #{billNo}</strong>
+        <strong style={{ color: palette.orangeLight, fontSize: 17 }}>
+          {selectedTable ? `Table ${selectedTable} · ` : ""}Bill preview · #{billNo}
+        </strong>
         <strong style={{ fontSize: 18 }}>₹{total.toFixed(2)}</strong>
       </div>
+      {activeOrders.length > 0 && (
+        <div style={{ color: palette.muted, fontSize: 11, marginTop: 5 }}>
+          Existing active order preview{activeOrders.length > 1 ? ` · ${activeOrders.length} orders` : ""}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 14, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
         {upiUrl ? <QRCodeSVG value={upiUrl} size={132} level="M" bgColor="#fff" fgColor={palette.dark} /> : <div style={{ width: 132, height: 132, display: "grid", placeItems: "center", textAlign: "center", background: "#fff", color: "#666", borderRadius: 8, fontSize: 11 }}>Admin must set the UPI ID first.</div>}
         <div style={{ display: "grid", gap: 5, fontSize: 12 }}>
@@ -279,9 +304,15 @@ function BillPreviewPanel({ total, billNo, upiId, upiUrl, cart, onSplit }) {
         </div>
       </div>
       <div style={{ display: "grid", gap: 4, marginTop: 12 }}>
-        {cart.map((item) => <div key={item.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12 }}><span>{item.quantity} × {item.name}</span><span>₹{(item.price * item.quantity).toFixed(2)}</span></div>)}
+        {activeItems.map((item) => <div key={item.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12 }}><span>{item.quantity} × {item.name}{activeOrders.length > 1 ? ` · ${item.orderId}` : ""}</span><span>₹{(item.price * item.quantity).toFixed(2)}</span></div>)}
+        {cart.map((item) => <div key={item.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12 }}><span>{item.quantity} × {item.name}{activeOrders.length ? " · added preview" : ""}</span><span>₹{(item.price * item.quantity).toFixed(2)}</span></div>)}
+        {!activeItems.length && !cart.length && <div style={{ color: palette.muted, fontSize: 12 }}>No items in this bill preview.</div>}
       </div>
-      <button type="button" disabled={!cart.length} onClick={onSplit} style={{ ...buttonStyle, marginTop: 14, opacity: cart.length ? 1 : 0.5 }}>⇄ Split bill</button>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+        {selectedTable && <button type="button" onClick={onAddMore} style={{ ...buttonStyle, background: palette.orange, color: palette.dark }}>＋ Add more items · Table {selectedTable}</button>}
+        {!activeOrders.length && <button type="button" disabled={!cart.length} onClick={onSplit} style={{ ...buttonStyle, opacity: cart.length ? 1 : 0.5 }}>⇄ Split bill</button>}
+      </div>
+      {activeOrders.length > 0 && <div style={{ color: palette.muted, fontSize: 10, marginTop: 8 }}>Saved orders are read-only here; additional items are a local preview.</div>}
     </FeatureCard>
   );
 }
@@ -367,7 +398,7 @@ function SplitBillModal({ cart, total, billNo, onClose }) {
   );
 }
 
-function TableOperations({ orders, onMove }) {
+function TableOperations({ orders, onMove, onSelectTable, selectedTable }) {
   const [now, setNow] = useState(Date.now());
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveMode, setMoveMode] = useState("shift");
@@ -375,6 +406,7 @@ function TableOperations({ orders, onMove }) {
   const [toTable, setToTable] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [pressedTable, setPressedTable] = useState(null);
   useEffect(() => {
     let timer;
     try { timer = window.setInterval(() => setNow(Date.now()), 1000); }
@@ -433,11 +465,36 @@ function TableOperations({ orders, onMove }) {
             }, now);
             const overdue = tableOrders.length > 0 && now - oldest > 15 * 60 * 1000;
             return (
-              <div key={table} style={{ border: `1px solid ${overdue ? palette.red : palette.border}`, background: overdue ? "#361714" : palette.dark, color: palette.text, padding: 9, borderRadius: 9 }}>
+              <button
+                key={table}
+                type="button"
+                aria-pressed={selectedTable === table}
+                aria-label={`Table ${table}, ${tableOrders.length ? `${tableOrders.length} active order${tableOrders.length === 1 ? "" : "s"}${overdue ? ", pending" : ""}` : "available"}`}
+                onClick={() => {
+                  if (moveOpen) return;
+                  onSelectTable(table, tableOrders);
+                }}
+                onPointerDown={() => setPressedTable(table)}
+                onPointerUp={() => setPressedTable(null)}
+                onPointerLeave={() => setPressedTable(null)}
+                style={{
+                  border: `1px solid ${selectedTable === table ? palette.orange : overdue ? palette.red : palette.border}`,
+                  background: overdue ? "#361714" : selectedTable === table ? palette.espresso : palette.dark,
+                  color: palette.text,
+                  padding: 9,
+                  borderRadius: 9,
+                  textAlign: "left",
+                  font: "inherit",
+                  cursor: "pointer",
+                  boxShadow: selectedTable === table ? `0 0 0 2px ${palette.orange}55` : "none",
+                  transform: pressedTable === table ? "scale(0.97)" : "scale(1)",
+                  transition: "transform 100ms ease, border-color 100ms ease, box-shadow 100ms ease",
+                }}
+              >
                 <div style={{ fontWeight: 900 }}>Table {table}</div>
                 {tableOrders.length ? <div style={{ color: overdue ? "#FCA5A5" : palette.orangeLight, fontSize: 11, marginTop: 5 }}>⏱ {elapsedLabel(oldest, now)}{overdue ? " · PENDING" : ""}</div> : <div style={{ color: palette.muted, fontSize: 10, marginTop: 5 }}>Available</div>}
                 {tableOrders.length > 1 && <div style={{ color: palette.muted, fontSize: 10 }}>{tableOrders.length} active orders</div>}
-              </div>
+              </button>
             );
           })}
         </div>
@@ -467,6 +524,9 @@ function StaffBillingUpgradesInner({ canConfigure = false }) {
   const [orders, setOrders] = useState([]);
   const [upiId, setUpiId] = useState("");
   const [cart, setCart] = useState([]);
+  const [selectedTable, setSelectedTable] = useState(null);
+  const [selectedTableOrders, setSelectedTableOrders] = useState([]);
+  const [orderType, setOrderType] = useState("");
   const [upsellSource, setUpsellSource] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [language, setLanguage] = useState("en-IN");
@@ -474,7 +534,9 @@ function StaffBillingUpgradesInner({ canConfigure = false }) {
   const [splitOpen, setSplitOpen] = useState(false);
   const recognitionRef = useRef(null);
   const billNo = useMemo(() => `S${Date.now().toString(36).slice(-7).toUpperCase()}`, []);
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const cartTotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const activeOrdersTotal = selectedTableOrders.reduce((sum, order) => sum + orderTotal(order), 0);
+  const total = cartTotal + activeOrdersTotal;
   const upiUrl = upiId
     ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent("Eat & Park")}&am=${String(Number(total.toFixed(2)))}&cu=INR&tn=${encodeURIComponent(`Bill-${billNo}`)}`
     : "";
@@ -627,6 +689,14 @@ function StaffBillingUpgradesInner({ canConfigure = false }) {
     });
   };
 
+  const selectTable = (table, tableOrders) => {
+    setOrderType("dine_in");
+    setSelectedTable(table);
+    setSelectedTableOrders(tableOrders);
+    if (tableOrders.length) setTab("bill");
+    else setTab("menu");
+  };
+
   const onSaveUpi = async (value) => saveUpiId(value);
   const formatBillNo = billNo;
 
@@ -648,11 +718,21 @@ function StaffBillingUpgradesInner({ canConfigure = false }) {
             {loadError && <div role="alert" style={{ ...panelStyle, color: "#FCA5A5", marginBottom: 8 }}>{loadError}</div>}
             {tab === "tables" ? (
               <FeatureErrorBoundary label="Live tables">
-                <TableOperations orders={orders} onMove={moveTables} />
+                <TableOperations orders={orders} onMove={moveTables} onSelectTable={selectTable} selectedTable={selectedTable} />
               </FeatureErrorBoundary>
             ) : tab === "bill" ? (
               <FeatureErrorBoundary label="Bill preview">
-                <BillPreviewPanel total={total} billNo={formatBillNo} upiId={upiId} upiUrl={upiUrl} cart={cart} onSplit={() => setSplitOpen(true)} />
+                <BillPreviewPanel
+                  total={total}
+                  billNo={formatBillNo}
+                  upiId={upiId}
+                  upiUrl={upiUrl}
+                  cart={cart}
+                  activeOrders={selectedTableOrders}
+                  selectedTable={selectedTable}
+                  onSplit={() => setSplitOpen(true)}
+                  onAddMore={() => setTab("menu")}
+                />
               </FeatureErrorBoundary>
             ) : (
               <FeatureErrorBoundary label="Menu, upsell, and voice billing">
@@ -663,6 +743,7 @@ function StaffBillingUpgradesInner({ canConfigure = false }) {
                   dismissUpsell={() => setUpsellSource(null)}
                   speech={speech} onVoice={startVoice} language={language} setLanguage={setLanguage}
                   setTab={setTab} voiceMessage={speech.message}
+                  orderType={orderType} selectedTable={selectedTable}
                 />
               </FeatureErrorBoundary>
             )}
