@@ -7728,6 +7728,7 @@ function ExpensesView({ C, isMobile, isOwner, waiterName }) {
   const [date, setDate] = useState(invDateKey());
   const [saving, setSaving] = useState(false);
   const [cats, setCats] = useState(EXP_CATS);
+  const [manageCats, setManageCats] = useState(false);
   const [vendors, setVendors] = useState([]);
   const [vendorId, setVendorId] = useState("");
   const [newCat, setNewCat] = useState("");
@@ -8007,39 +8008,52 @@ function ExpensesView({ C, isMobile, isOwner, waiterName }) {
       <div style={{ background: C.card, border: "1px solid " + C.line, borderRadius: 14, padding: isMobile ? 12 : 18, marginBottom: 16 }}>
         <div style={lbl}>Amount (Rs)</div>
         <input type="number" inputMode="decimal" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" style={{ ...field, fontSize: 22, fontWeight: 900, fontFamily: "monospace", marginBottom: 12 }} />
-        <div style={lbl}>Category</div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+          <div style={lbl}>Category</div>
+          <button type="button" aria-pressed={manageCats} onClick={() => setManageCats(value => !value)} style={{ padding: "4px 9px", border: `1px solid ${manageCats ? G : C.line}`, borderRadius: 12, background: manageCats ? G : "transparent", color: manageCats ? "#fff" : C.gray, fontSize: 10, fontWeight: 800, cursor: "pointer", lineHeight: 1.2 }}>
+            {manageCats ? "Done" : "Manage"}
+          </button>
+        </div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignContent: "flex-start", marginBottom: 12, maxHeight: 230, overflowY: "auto", padding: "2px 2px 4px" }}>
           {cats.map((c) => {
             const isDefault = EXP_CATS.includes(c);
             return (
-              <div key={c} style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+              <div key={c} style={{ display: "inline-flex", alignItems: "center", gap: manageCats ? 4 : 0, flex: "0 0 auto" }}>
                 {chip(cat === c, c, () => { haptic(); setCat(c); })}
-                <button
-                  onClick={(e) => { e.stopPropagation(); setDetailCat(c); }}
-                  title={"Details: " + c}
-                  style={{
-                    width: 20, height: 20, borderRadius: "50%",
-                    border: "none", background: C.blue, color: "#fff",
-                    fontSize: 9, fontWeight: 900, cursor: "pointer",
-                    padding: 0, lineHeight: 1
-                  }}
-                >📋</button>
-                {!isDefault && (
+                {manageCats && <>
                   <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); setDetailCat(c); }}
+                    title={"Details: " + c}
+                    aria-label={`View ${c} expense summary`}
+                    style={{
+                      width: 24, height: 24, minWidth: 24, minHeight: 24, padding: 0,
+                      borderRadius: "9999px", display: "inline-flex", alignItems: "center",
+                      justifyContent: "center", flexShrink: 0, alignSelf: "center", lineHeight: 1,
+                      border: "none", background: C.blue, color: "#fff",
+                      fontSize: 10, fontWeight: 900, cursor: "pointer"
+                    }}
+                  >📋</button>
+                  {!isDefault && (
+                  <button
+                    type="button"
                     onClick={(e) => { e.stopPropagation(); removeCat(c); }}
                     title={"Delete: " + c}
+                    aria-label={`Delete ${c} category`}
                     style={{
-                      width: 18, height: 18, borderRadius: "50%",
+                      width: 24, height: 24, minWidth: 24, minHeight: 24, padding: 0,
+                      borderRadius: "9999px", display: "inline-flex", alignItems: "center",
+                      justifyContent: "center", flexShrink: 0, alignSelf: "center", lineHeight: 1,
                       border: "none", background: C.red, color: "#fff",
-                      fontSize: 11, fontWeight: 900, cursor: "pointer",
-                      padding: 0, lineHeight: 1, marginLeft: -4
+                      fontSize: 13, fontWeight: 900, cursor: "pointer"
                     }}
                   >×</button>
-                )}
+                  )}
+                </>}
               </div>
             );
           })}
-          <button onClick={() => setShowNewCat((v) => !v)} style={{ padding: "7px 13px", borderRadius: 20, border: "1px dashed " + C.gray, background: "transparent", color: C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>+ Naya</button>
+          <button type="button" onClick={() => setShowNewCat((v) => !v)} style={{ padding: "7px 13px", borderRadius: 20, border: "1px dashed " + C.gray, background: "transparent", color: C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", flex: "0 0 auto" }}>+ Naya</button>
         </div>
         {showNewCat && (
           <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
