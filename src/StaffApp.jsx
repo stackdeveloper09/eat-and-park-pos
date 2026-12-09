@@ -351,11 +351,12 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  min-height: 34px;
-  height: 34px;
+  min-height: 0;
+  height: auto;
   padding: 2px 6px;
   position: relative;
   z-index: 5;
+  align-items: center;
 }
 .ep-pos-root .ep-pos-party-picker { position: relative; min-width: 0; width: 100%; }
 .ep-pos-root .ep-pos-party-picker__input { padding-right: 42px !important; }
@@ -374,23 +375,23 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-customer input,
 .ep-pos-root .ep-pos-customer select,
 .ep-pos-root .ep-pos-customer .ep-pos-address input { width: 100%; min-width: 0; min-height: 28px; height: 28px; padding: 0 5px; color: #332f2a; font-size: 11px; }
-.ep-pos-root .ep-pos-customer label { display: flex; align-items: center; gap: 3px; min-width: 0; font-size: 9px; white-space: nowrap; }
+.ep-pos-root .ep-pos-customer label { position: static; display: flex; flex-shrink: 0; align-items: center; gap: 3px; min-width: 0; height: auto; font-size: 9px; white-space: nowrap; }
 .ep-pos-root .ep-pos-customer label select { flex: 1 1 auto; height: 28px; min-height: 28px; padding: 0 3px; }
 .ep-pos-root .ep-pos-customer .ep-pos-address { min-width: 0; }
-.ep-pos-root .ep-pos-guest-control { display: flex; align-items: center; gap: 3px; min-width: 0; color: #5b5146; font-size: 9px; font-weight: 800; white-space: nowrap; }
+.ep-pos-root .ep-pos-guest-control { position: static; display: flex; flex-shrink: 0; align-items: center; gap: 3px; min-width: 0; height: auto; color: #5b5146; font-size: 9px; font-weight: 800; white-space: nowrap; }
 .ep-pos-root .ep-pos-guest-control > div { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: 2px; min-width: 0; min-height: 28px; }
 .ep-pos-root .ep-pos-guest-control button { width: 22px; height: 24px; border: 1px solid #e8dfd3; border-radius: 5px; background: #fff8ec; color: #252525; cursor: pointer; font-size: 13px; font-weight: 900; }
 .ep-pos-root .ep-pos-guest-control button:disabled { cursor: not-allowed; opacity: .5; }
 .ep-pos-root .ep-pos-guest-control input { width: 26px; min-width: 0; height: 24px; min-height: 24px; border: 1px solid #e8dfd3; border-radius: 5px; padding: 0 1px; background: #fff; color: #1f1f1f; font-size: 11px; font-weight: 900; text-align: center; }
 .ep-pos-root .ep-pos-guest-control input:disabled { opacity: .7; }
 .ep-pos-root .ep-pos-cart-row,
-.ep-pos-root .ep-pos-cart-row:not(.no-image) { min-height: 32px; height: 32px; grid-template-columns: minmax(0, 1fr) 68px 76px 22px 24px; grid-template-areas: "info controls price edit remove"; align-items: center; gap: 3px; padding: 2px 4px; overflow: hidden; }
+.ep-pos-root .ep-pos-cart-row:not(.no-image) { display: grid; flex: 0 0 auto; min-height: 32px; height: auto; grid-template-columns: minmax(0, 1fr) 68px 76px 22px 24px; grid-template-areas: "info controls price edit remove"; align-items: start; gap: 3px; padding: 4px; overflow: visible; }
 .ep-pos-root .ep-pos-cart-row { position: relative; }
 .ep-pos-root .ep-pos-cart-image { display: none !important; }
 .ep-pos-root .ep-pos-cart-row.no-image .ep-pos-note-input { grid-column: 1 / -1; }
-.ep-pos-root .ep-pos-cart-info { grid-area: info; display: flex; align-items: center; min-width: 0; overflow: hidden; }
-.ep-pos-root .ep-pos-cart-name { display: flex; flex-wrap: nowrap; align-items: center; gap: 3px; min-width: 0; overflow: hidden; font-size: 11px; white-space: nowrap; }
-.ep-pos-root .ep-pos-cart-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-pos-root .ep-pos-cart-info { grid-area: info; display: flex; align-items: flex-start; min-width: 0; overflow: visible; }
+.ep-pos-root .ep-pos-cart-name { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-width: 0; overflow: visible; font-size: 11px; white-space: normal; }
+.ep-pos-root .ep-pos-cart-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ep-pos-root .ep-pos-new-item { flex: 0 0 auto; padding: 1px 3px; border-radius: 3px; font-size: 8px; line-height: 1; }
 .ep-pos-root .ep-pos-note-toggle { flex: 0 0 18px; min-height: 20px; width: 18px; padding: 0; border: 0; background: transparent; color: #a64b0b; font-size: 12px; }
 .ep-pos-root .ep-pos-cart-controls { grid-area: controls; min-width: 0; }
@@ -413,7 +414,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-cart-edit { grid-area: edit; width: 22px; min-width: 22px; height: 26px; min-height: 26px !important; padding: 0; border: 0; background: transparent; color: #a64b0b; font-size: 12px; }
 .ep-pos-root .ep-pos-rate { flex: 0 0 20px; width: 20px; min-height: 24px; padding: 0; border: 0; background: transparent; color: #a64b0b; font-size: 12px; }
 .ep-pos-root .ep-pos-remove-item { grid-area: remove; width: 24px; height: 26px; min-height: 26px !important; padding: 0; font-size: 15px; }
-.ep-pos-root .ep-pos-note-input { position: absolute; top: 100%; left: 4px; z-index: 4; width: calc(100% - 32px); height: 26px; min-height: 26px; padding: 2px 5px; border: 1px solid #e8dfd3; border-radius: 4px; background: #fff; font-size: 11px; }
+.ep-pos-root .ep-pos-note-input { position: static; grid-column: 1 / -1; width: 100%; min-width: 0; height: 26px; min-height: 26px; padding: 2px 5px; border: 1px solid #e8dfd3; border-radius: 4px; background: #fff; font-size: 11px; }
 .ep-pos-root .ep-order-extras {
   flex: 0 0 auto;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -548,9 +549,23 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root .ep-pos-menu-card__price { font-size: 15px; }
   .ep-pos-root .ep-pos-stepper { width: 78px; flex-basis: 78px; }
   .ep-pos-root .ep-pos-stepper button { width: 24px; }
-  .ep-pos-root .ep-pos-customer { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ep-pos-root .ep-pos-customer label { grid-column: 1 / -1; grid-template-columns: 52px minmax(0, 1fr); align-items: center; }
+  .ep-pos-root .ep-pos-customer { grid-template-columns: repeat(2, minmax(0, 1fr)); height: auto; min-height: 0; max-height: none; align-items: center; }
+  .ep-pos-root .ep-pos-customer label { grid-column: auto; display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; }
   .ep-pos-root .ep-pos-customer label select { min-height: 44px; height: 44px; }
+  .ep-pos-root .ep-pos-customer .ep-pos-address { grid-column: 1 / -1; }
+  .ep-pos-root .ep-pos-cart-row,
+  .ep-pos-root .ep-pos-cart-row:not(.no-image) {
+    min-height: 0;
+    max-height: none;
+    grid-template-columns: minmax(0, 1fr) 78px 84px 22px 24px;
+    grid-template-areas: "info info info info info" ". controls price edit remove";
+    grid-template-rows: auto auto;
+    align-items: center;
+    row-gap: 5px;
+  }
+  .ep-pos-root .ep-pos-cart-name { align-items: flex-start; }
+  .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper { width: 78px; flex-basis: 78px; }
+  .ep-pos-root .ep-pos-note-input { position: static; grid-column: 1 / -1; width: 100%; }
   .ep-pos-root .ep-pos-detail-overlay { align-items: flex-end; padding: 0; }
   .ep-pos-root .ep-pos-detail-dialog { width: 100%; max-height: 92dvh; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; }
   .ep-pos-root .ep-pos-order-footer { max-height: none; overflow: visible; }
@@ -561,7 +576,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root .ep-pos-order-panel { flex-basis: 500px; }
 }
 .ep-pos-root .ep-pos-order-footer { display: flex !important; flex: 0 0 auto !important; flex-shrink: 0 !important; flex-direction: column !important; align-items: stretch; gap: 4px; max-height: 55dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
-.ep-pos-root .ep-pos-order-items { flex: 1 1 0; min-height: 0; max-height: none; overflow-x: hidden; overflow-y: auto; }
+.ep-pos-root .ep-pos-order-items { display: flex; flex: 1 1 0; flex-direction: column; gap: 6px; min-height: 0; max-height: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 4px 4px 8px; }
+.ep-pos-root .ep-pos-order-items > .ep-pos-items-heading { flex: 0 0 auto; }
 .ep-pos-root .ep-pos-billing-rates { display: grid; flex: 0 0 34px; min-height: 34px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 34px; gap: 3px; padding: 0; border: 0; }
 .ep-pos-root .ep-pos-detail-trigger,
 .ep-pos-root .ep-pos-advance-control { min-width: 0; min-height: 34px; height: 34px; overflow: hidden; padding: 2px 5px; }
@@ -609,9 +625,9 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-order-header,
 .ep-pos-root .ep-pos-customer { flex: 0 0 auto; }
 .ep-pos-root .ep-pos-order-header { min-height: 30px; max-height: 30px; }
-.ep-pos-root .ep-pos-customer { min-height: 34px; max-height: 34px; }
+.ep-pos-root .ep-pos-customer { min-height: 0; max-height: none; height: auto; }
 .ep-pos-root .ep-pos-cart-row,
-.ep-pos-root .ep-pos-cart-row:not(.no-image) { min-height: 32px; max-height: 32px; }
+.ep-pos-root .ep-pos-cart-row:not(.no-image) { min-height: 32px; max-height: none; height: auto; }
 .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper,
 .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper button,
 .ep-pos-root .ep-pos-cart-controls .ep-pos-stepper input { min-height: 26px !important; height: 26px !important; }
