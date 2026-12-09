@@ -108,6 +108,7 @@ function parseMenuCsv(text) {
   const headers = rows[0].map((header) => header.trim().toLowerCase());
   const required = ["name", "category", "price", "veg"];
   const indexes = Object.fromEntries(required.map((name) => [name, headers.indexOf(name)]));
+  const optionalIndexes = Object.fromEntries(["id", "available", "portion"].map((name) => [name, headers.indexOf(name)]));
   const missing = required.filter((name) => indexes[name] < 0);
   if (missing.length) throw new Error(`Missing CSV columns: ${missing.join(", ")}.`);
   const parsed = rows.slice(1).map((cells, index) => {
@@ -124,7 +125,15 @@ function parseMenuCsv(text) {
     if (!name || !category || !Number.isFinite(price) || price <= 0 || veg == null) {
       throw new Error(`Invalid row ${index + 2}: enter name, category, positive price, and veg/non-veg.`);
     }
-    return { name, category, price, veg };
+    const item = { name, category, price, veg };
+    if (optionalIndexes.id >= 0 && cells[optionalIndexes.id]) item.id = String(cells[optionalIndexes.id]).trim();
+    if (optionalIndexes.available >= 0 && cells[optionalIndexes.available] !== undefined && cells[optionalIndexes.available] !== "") {
+      const availableText = String(cells[optionalIndexes.available]).trim().toLowerCase();
+      if (!["true", "false", "yes", "no", "1", "0"].includes(availableText)) throw new Error(`Invalid availability on CSV row ${index + 2}.`);
+      item.available = ["true", "yes", "1"].includes(availableText);
+    }
+    if (optionalIndexes.portion >= 0) item.portion = String(cells[optionalIndexes.portion] || "").trim();
+    return item;
   });
   const byKey = new Map();
   let duplicates = 0;
@@ -146,6 +155,9 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
   const [draft, setDraft] = useState({ name: "", category: "", price: "", veg: true });
   const [editing, setEditing] = useState(null);
   const [pendingImport, setPendingImport] = useState(null);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [showDeleteAll, setShowDeleteAll] = useState(false);
+  const [deleteAllConfirmation, setDeleteAllConfirmation] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -157,6 +169,8 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
     return menu.filter((item) => (category === "All" || item.category === category)
       && (!term || String(item.name || "").toLowerCase().includes(term)));
   }, [category, menu, search]);
+  const selectedCount = menu.filter((item) => selectedIds.has(item.id)).length;
+  const allFilteredSelected = filteredMenu.length > 0 && filteredMenu.every((item) => selectedIds.has(item.id));
 
   const persistItems = async (items, mode) => {
     const menuRef = doc(db, "settings", "menu");
@@ -168,6 +182,92 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
   const updateItem = async (itemId, changes) => {
     const next = menu.map((item) => item.id === itemId ? { ...item, ...changes } : item);
     await persistItems(next, "update");
+  };
+
+  const downloadMenuBackup = () => {
+    try {
+      const headers = ["id", "name", "category", "price", "veg", "available", "portion"];
+      const csvCell = (value) => `"${String(value ?? "").replace(/"/g, "\"\"")}"`;
+      const rows = menu.map((item) => [
+        item.id,
+        item.name,
+        item.category,
+        item.price,
+        item.veg !== false && item.isVeg !== false,
+        item.available !== false,
+        item.portion,
+      ]);
+      const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+      const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `menu-backup-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      console.error("Menu backup CSV download failed:", caught);
+      setError(`Could not download menu backup: ${caught.message || "browser error"}`);
+    }
+  };
+
+  const deleteSelected = async () => {
+    const itemsToDelete = menu.filter((item) => selectedIds.has(item.id));
+    if (!itemsToDelete.length || busy) return;
+    let confirmed = false;
+    try {
+      confirmed = window.confirm(`Delete ${itemsToDelete.length} selected menu item${itemsToDelete.length === 1 ? "" : "s"}?`);
+    } catch (caught) {
+      console.error("Selected menu delete confirmation failed:", caught);
+      setError(`Could not confirm deletion: ${caught.message || "browser error"}`);
+      return;
+    }
+    if (!confirmed) return;
+    setBusy("delete-selected");
+    setError("");
+    setNotice("");
+    try {
+      const idsToDelete = new Set(itemsToDelete.map((item) => item.id));
+      const next = menu.filter((item) => !idsToDelete.has(item.id));
+      // Menu entries share one settings/menu document; this batch safely updates that array.
+      const batch = writeBatch(db);
+      batch.update(doc(db, "settings", "menu"), { items: next });
+      await batch.commit();
+      onMenuUpdate(next);
+      setSelectedIds(new Set());
+      setNotice(`Deleted ${itemsToDelete.length} menu item${itemsToDelete.length === 1 ? "" : "s"}.`);
+    } catch (caught) {
+      console.error("Could not delete selected menu items:", caught);
+      setError(`Could not delete selected menu items: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const deleteAllMenu = async () => {
+    if (deleteAllConfirmation !== "DELETE" || busy || menu.length === 0) return;
+    setBusy("delete-all");
+    setError("");
+    setNotice("");
+    try {
+      // The current POS stores the menu as settings/menu.items, not separate menu documents.
+      const batch = writeBatch(db);
+      batch.update(doc(db, "settings", "menu"), { items: [] });
+      await batch.commit();
+      onMenuUpdate([]);
+      setSelectedIds(new Set());
+      setEditing(null);
+      setShowDeleteAll(false);
+      setDeleteAllConfirmation("");
+      setNotice("All menu items were removed. The shared settings document was preserved.");
+    } catch (caught) {
+      console.error("Could not clear menu:", caught);
+      setError(`Could not delete all menu items: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
   };
 
   const saveNewItem = async (event) => {
@@ -255,6 +355,11 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
     try {
       const next = menu.filter((entry) => entry.id !== item.id);
       await persistItems(next, "update");
+      setSelectedIds((previous) => {
+        const updated = new Set(previous);
+        updated.delete(item.id);
+        return updated;
+      });
       setNotice(`${item.name} removed from the menu.`);
     } catch (caught) {
       console.error("Could not remove menu item:", caught);
@@ -291,15 +396,20 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
     try {
       const next = menu.map((item) => ({ ...item }));
       const indexes = new Map(next.map((item, index) => [itemKey(item), index]));
+      const existingIds = new Set(next.map((item) => item.id).filter(Boolean));
       for (let start = 0; start < pendingImport.items.length; start += 400) {
         pendingImport.items.slice(start, start + 400).forEach((incoming) => {
           const key = itemKey(incoming);
           const index = indexes.get(key);
           if (index == null) {
             indexes.set(key, next.length);
-            next.push({ id: createMenuId(), ...incoming, available: true, portion: "" });
+            const id = incoming.id && !existingIds.has(incoming.id) ? incoming.id : createMenuId();
+            existingIds.add(id);
+            next.push({ ...incoming, id, available: incoming.available ?? true, portion: incoming.portion ?? "" });
           } else {
-            next[index] = { ...next[index], ...incoming };
+            const updates = { ...incoming };
+            delete updates.id;
+            next[index] = { ...next[index], ...updates };
           }
         });
       }
@@ -348,6 +458,12 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
             <button type="button" onClick={downloadTemplate} style={buttonStyle}>Download CSV template</button>
             <button type="button" onClick={() => fileInput.current?.click()} style={{ ...buttonStyle, background: C.gold, color: "#fff" }}>Bulk Upload CSV</button>
+            <button type="button" disabled={busy !== "" || selectedCount === 0} onClick={() => void deleteSelected()} style={{ ...buttonStyle, borderColor: C.red, color: "#FCA5A5", opacity: selectedCount ? 1 : 0.55 }}>
+              {busy === "delete-selected" ? "Deleting…" : `Delete Selected (${selectedCount})`}
+            </button>
+            <button type="button" disabled={busy !== "" || menu.length === 0} onClick={() => { setDeleteAllConfirmation(""); setShowDeleteAll(true); }} style={{ ...buttonStyle, background: C.red, borderColor: C.red, color: "#fff" }}>
+              Delete All Menu
+            </button>
             <input ref={fileInput} type="file" accept=".csv,text/csv" onChange={readCsvFile} style={{ display: "none" }} />
           </div>
         </header>
@@ -372,12 +488,46 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
               {categories.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", color: C.gray, fontSize: 12 }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontWeight: 800, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={allFilteredSelected}
+                disabled={!filteredMenu.length || busy !== ""}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  setSelectedIds((previous) => {
+                    const updated = new Set(previous);
+                    filteredMenu.forEach((item) => checked ? updated.add(item.id) : updated.delete(item.id));
+                    return updated;
+                  });
+                }}
+              />
+              Select All (filtered)
+            </label>
+            <span>{filteredMenu.length} shown · {selectedCount} selected</span>
+          </div>
           <div style={{ display: "grid", gap: 7 }}>
             {filteredMenu.map((item) => {
               const diet = item.veg === false || item.isVeg === false ? "Non-veg" : "Veg";
-              const locked = busy === `availability-${item.id}` || busy === `delete-${item.id}`;
+              const locked = busy !== "";
               return (
-                <article key={item.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 9, alignItems: "center", padding: 10, border: `1px solid ${C.line}`, borderRadius: 9, background: C.bg }}>
+                <article key={item.id} style={{ display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr)" : "auto minmax(0, 1fr) auto", gap: 9, alignItems: "center", padding: 10, border: `1px solid ${C.line}`, borderRadius: 9, background: C.bg }}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${item.name}`}
+                    checked={selectedIds.has(item.id)}
+                    disabled={locked}
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked;
+                      setSelectedIds((previous) => {
+                        const updated = new Set(previous);
+                        if (checked) updated.add(item.id);
+                        else updated.delete(item.id);
+                        return updated;
+                      });
+                    }}
+                  />
                   <div style={{ minWidth: 0 }}>
                     <strong style={{ display: "block", overflowWrap: "anywhere", color: C.ink }}>{item.name || "Unnamed dish"}</strong>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4, color: C.gray, fontSize: 11 }}>
@@ -386,7 +536,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
                       <strong style={{ color: C.gold }}>₹{Number(item.price || 0).toFixed(2)}</strong>
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <div style={{ display: "flex", gridColumn: isMobile ? "2" : "auto", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     <button type="button" disabled={locked || busy !== ""} aria-pressed={item.available !== false} onClick={() => void toggleAvailability(item)} style={{ ...buttonStyle, borderColor: item.available === false ? C.red : C.green, color: item.available === false ? "#FCA5A5" : "#86EFAC" }}>
                       {busy === `availability-${item.id}` ? "Saving…" : item.available === false ? "Unavailable" : "Available"}
                     </button>
@@ -399,6 +549,29 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
             {!filteredMenu.length && <div style={{ color: C.gray, fontSize: 12, padding: 12, textAlign: "center" }}>No menu items match this filter.</div>}
           </div>
         </section>
+
+        {showDeleteAll && (
+          <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && busy !== "delete-all") setShowDeleteAll(false); }} style={{ position: "fixed", inset: 0, zIndex: 3000, display: "grid", placeItems: "center", padding: 12, background: "rgba(0,0,0,.82)" }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="menu-delete-all-title" style={{ ...cardStyle, width: "min(480px, 100%)", display: "grid", gap: 12, boxSizing: "border-box" }}>
+              <h3 id="menu-delete-all-title" style={{ margin: 0, color: "#FCA5A5" }}>Delete All Menu?</h3>
+              <p style={{ margin: 0, color: C.gray, fontSize: 13 }}>
+                This will remove all {menu.length} menu item{menu.length === 1 ? "" : "s"} from the POS menu. Download a backup first if you may need these entries later.
+              </p>
+              <button type="button" disabled={busy !== "" || menu.length === 0} onClick={downloadMenuBackup} style={{ ...buttonStyle, justifySelf: "start" }}>Download Backup CSV</button>
+              <label style={labelStyle}>
+                Type DELETE to enable the destructive action
+                <input autoComplete="off" value={deleteAllConfirmation} onChange={(event) => setDeleteAllConfirmation(event.target.value)} style={inputStyle} />
+              </label>
+              {busy === "delete-all" && <div role="status" style={{ color: "#FCA5A5", fontSize: 12 }}>Deleting menu items…</div>}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" disabled={deleteAllConfirmation !== "DELETE" || busy !== "" || menu.length === 0} onClick={() => void deleteAllMenu()} style={{ ...buttonStyle, background: C.red, borderColor: C.red, color: "#fff", opacity: deleteAllConfirmation === "DELETE" && !busy ? 1 : 0.55 }}>
+                  {busy === "delete-all" ? "Deleting…" : `Delete All ${menu.length} Items`}
+                </button>
+                <button type="button" disabled={busy === "delete-all"} onClick={() => setShowDeleteAll(false)} style={buttonStyle}>Cancel</button>
+              </div>
+            </section>
+          </div>
+        )}
 
         {editing && (
           <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setEditing(null); }} style={{ position: "fixed", inset: 0, zIndex: 3000, display: "grid", placeItems: "center", padding: 12, background: "rgba(0,0,0,.78)" }}>
