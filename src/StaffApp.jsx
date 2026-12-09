@@ -2476,7 +2476,7 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
   );
 }
 
-function OrderDetailDrawer({ C, isMobile, order, isOwner, openStatusOnOpen, onClose, onAdvance, onCancel, onPay, onAddMore, onEditBill, onSaveDetails }) {
+function OrderDetailDrawer({ C, isMobile, order, isOwner, openStatusOnOpen, onClose, onAdvance, onCancel, onPay, onAddMore, onEditBill, onEditPayment, onSaveDetails }) {
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState({ name: "", phone: "", payment: "cash" });
@@ -2615,6 +2615,7 @@ function OrderDetailDrawer({ C, isMobile, order, isOwner, openStatusOnOpen, onCl
           {!cancelled && (
             <PrimaryButton onClick={() => { onClose(); if (paid) printBill(order); else onEditBill(order); }}>Bill / Paid</PrimaryButton>
           )}
+          {!cancelled && paid && isOwner && <SecondaryButton onClick={() => onEditPayment(order)}>Edit Payment</SecondaryButton>}
           {!cancelled && !paid && <SecondaryButton onClick={() => onPay(order)}>Paid</SecondaryButton>}
           {!cancelled && isActiveOrder(order) && <SecondaryButton onClick={() => { onClose(); onAddMore(order); }}>+ Add Items</SecondaryButton>}
           {!cancelled && <SecondaryButton onClick={() => printKOT(order)}>KOT</SecondaryButton>}
@@ -2641,6 +2642,10 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, canManageP
   const [payFor, setPayFor] = useState(null);
   const [splitCash, setSplitCash] = useState("");
   const [cancellingId, setCancellingId] = useState(null);
+  const [paymentEditFor, setPaymentEditFor] = useState(null);
+  const [paymentEditDraft, setPaymentEditDraft] = useState({ mode: "cash", cash: 0, upi: 0, card: 0, partyId: "" });
+  const [paymentEditParties, setPaymentEditParties] = useState([]);
+  const [paymentEditSaving, setPaymentEditSaving] = useState(false);
   const start = rangeStart ?? defaultStart;
   const end = rangeEnd ?? Date.now();
   const rangeAll = orders.filter(o => {
@@ -2891,6 +2896,203 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, canManageP
     }
   };
 
+  const openPaymentEditor = async order => {
+    if (!isOwner || !(order.paid || PAID_STATUSES.includes(order.paymentStatus)) || order.status === "cancelled") return;
+    const breakdown = paymentBreakdown(order);
+    const tenderCount = [breakdown.cash, breakdown.upi, breakdown.card].filter(amount => Number(amount) > 0).length;
+    const currentMode = String(order.paymentMethod || order.payment || "cash").toLowerCase();
+    const mode = currentMode === "due" ? "due" : currentMode === "split" || tenderCount > 1 ? "split" : currentMode;
+    setPaymentEditDraft({
+      mode: ["cash", "upi", "card", "split", "due"].includes(mode) ? mode : "cash",
+      cash: Number(breakdown.cash) || 0,
+      upi: Number(breakdown.upi) || 0,
+      card: Number(breakdown.card) || 0,
+      partyId: String(order.partyId || ""),
+    });
+    setPaymentEditParties([]);
+    setPaymentEditFor(order);
+    if (mode === "due") {
+      try {
+        const snapshot = await getDocs(collection(db, "parties"));
+        setPaymentEditParties(snapshot.docs.map(partyDoc => ({ id: partyDoc.id, ...partyDoc.data() })));
+      } catch (error) {
+        toast(`Could not load parties: ${getErrorMessage(error)}`, "error");
+      }
+    }
+  };
+
+  const changePaymentEditMode = async mode => {
+    if (mode !== "due") {
+      setPaymentEditDraft(draft => ({ ...draft, mode }));
+      return;
+    }
+    try {
+      const snapshot = await getDocs(collection(db, "parties"));
+      setPaymentEditParties(snapshot.docs.map(partyDoc => ({ id: partyDoc.id, ...partyDoc.data() })));
+      setPaymentEditDraft(draft => ({ ...draft, mode: "due", partyId: draft.partyId || String(paymentEditFor?.partyId || "") }));
+    } catch (error) {
+      toast(`Could not load parties: ${getErrorMessage(error)}`, "error");
+    }
+  };
+
+  const savePaidOrderPayment = async () => {
+    const order = paymentEditFor;
+    if (!isOwner || !order || paymentEditSaving) return;
+    const total = Math.max(0, Number(order.finalTotal) || 0);
+    const mode = paymentEditDraft.mode;
+    const tenders = mode === "split" ? {
+      cash: Number(paymentEditDraft.cash) || 0,
+      online: Number(paymentEditDraft.upi) || 0,
+      card: Number(paymentEditDraft.card) || 0,
+    } : {
+      cash: mode === "cash" ? total : 0,
+      online: mode === "upi" ? total : 0,
+      card: mode === "card" ? total : 0,
+    };
+    const tenderTotal = tenders.cash + tenders.online + tenders.card;
+    if (mode === "split" && (
+      [tenders.cash, tenders.online, tenders.card].some(amount => !Number.isFinite(amount) || amount < 0)
+      || Math.round(tenderTotal * 100) !== Math.round(total * 100)
+    )) {
+      toast("Split amounts must equal the bill total", "warning");
+      return;
+    }
+    if (mode === "due" && !paymentEditDraft.partyId) {
+      toast("Select a party for Party Due", "warning");
+      return;
+    }
+    setPaymentEditSaving(true);
+    try {
+      const now = Date.now();
+      const reversalEntryId = newPartyLedgerEntryId(db);
+      const dueEntryId = newPartyLedgerEntryId(db);
+      const auditRef = doc(collection(db, "auditLogs"));
+      let updatedPartyFields = {};
+      await runTransaction(db, async tx => {
+        const orderRef = doc(db, "orders", order.id);
+        const orderSnap = await tx.get(orderRef);
+        if (!orderSnap.exists()) throw new Error("Order no longer exists");
+        const liveOrder = orderSnap.data();
+        if (!(liveOrder.paid || PAID_STATUSES.includes(liveOrder.paymentStatus)) || liveOrder.status === "cancelled") {
+          throw new Error("Only an active paid order can have its payment edited");
+        }
+        const liveTotal = Math.max(0, Number(liveOrder.finalTotal) || 0);
+        if (Math.round(liveTotal * 100) !== Math.round(total * 100)) {
+          throw new Error("The bill total changed. Reopen payment editing and try again.");
+        }
+        let partyFields = {};
+        let paymentStatus = "paid";
+        let paid = true;
+        if (mode === "due") {
+          const party = paymentEditParties.find(item => item.id === paymentEditDraft.partyId);
+          const dueResult = await applyPartyDueInTransaction(tx, {
+            db,
+            liveOrder,
+            orderId: order.id,
+            partyId: paymentEditDraft.partyId,
+            dueAmount: total,
+            billNo: liveOrder.billNo || order.id.slice(1, 9).toUpperCase(),
+            createdBy: auth.currentUser?.uid || "",
+            createdAt: now,
+            reversalEntryId,
+            dueEntryId,
+          });
+          paymentStatus = "due";
+          paid = false;
+          partyFields = {
+            partyId: paymentEditDraft.partyId,
+            partyName: party?.name || liveOrder.partyName || "",
+            partyDueLedgerId: dueResult.partyDueLedgerId,
+            partyPreviousDue: dueResult.previousDue,
+            partyTotalDue: dueResult.totalDue,
+            dueAmount: total,
+            amountDue: total,
+            amountPaid: 0,
+            advanceReceived: 0,
+            paidAt: null,
+            paidBy: null,
+            settledFromDue: true,
+            duePaymentMode: null,
+            duePaymentSplit: null,
+          };
+        } else if (liveOrder.partyId && Number(liveOrder.dueAmount) > 0) {
+          await reversePartyOrderDueInTransaction(tx, {
+            db,
+            order: liveOrder,
+            orderId: order.id,
+            billNo: liveOrder.billNo || order.id.slice(1, 9).toUpperCase(),
+            createdBy: auth.currentUser?.uid || "",
+            createdAt: now,
+            reversalEntryId,
+          });
+          partyFields = {
+            dueAmount: null,
+            amountDue: 0,
+            settledFromDue: false,
+            duePaymentMode: null,
+            duePaymentSplit: null,
+          };
+        } else if (liveOrder.settledFromDue) {
+          partyFields = {
+            dueAmount: null,
+            amountDue: 0,
+            settledFromDue: false,
+            duePaymentMode: null,
+            duePaymentSplit: null,
+          };
+        }
+        updatedPartyFields = partyFields;
+        const paymentBreakdownValue = mode === "due"
+          ? { cash: 0, upi: 0, card: 0, split: 0 }
+          : { cash: tenders.cash, upi: tenders.online, card: tenders.card, split: 0 };
+        tx.update(orderRef, {
+          payment: mode,
+          paymentMethod: mode,
+          paymentBreakdown: paymentBreakdownValue,
+          paymentSplit: mode === "split" ? tenders : null,
+          paid,
+          paymentStatus,
+          amountPaid: mode === "due" ? 0 : total,
+          amountDue: mode === "due" ? total : 0,
+          cashReceived: mode === "cash" ? total : null,
+          updatedAt: now,
+          ...partyFields,
+        });
+        tx.set(auditRef, {
+          action: "payment_edit",
+          orderId: order.id,
+          amount: total,
+          fromPayment: String(liveOrder.paymentMethod || liveOrder.payment || ""),
+          toPayment: mode,
+          staffName: waiterName || "Staff",
+          reason: "Payment updated by authorized staff",
+          by: auth.currentUser?.uid || "",
+          at: now,
+        });
+      });
+      setOrders(prev => prev.map(item => item.id === order.id ? {
+        ...item,
+        payment: mode,
+        paymentMethod: mode,
+        paymentBreakdown: mode === "due" ? { cash: 0, upi: 0, card: 0, split: 0 } : { cash: tenders.cash, upi: tenders.online, card: tenders.card, split: 0 },
+        paymentSplit: mode === "split" ? tenders : null,
+        paid: mode !== "due",
+        paymentStatus: mode === "due" ? "due" : "paid",
+        amountPaid: mode === "due" ? 0 : total,
+        amountDue: mode === "due" ? total : 0,
+        cashReceived: mode === "cash" ? total : null,
+        updatedAt: now,
+        ...updatedPartyFields,
+      } : item));
+      setPaymentEditFor(null);
+      toast("Payment updated", "success");
+    } catch (error) {
+      toast(getErrorMessage(error), "error");
+    } finally {
+      setPaymentEditSaving(false);
+    }
+  };
+
   const filterLabel = filter === "cancelled" ? "Cancelled" : filter.charAt(0).toUpperCase() + filter.slice(1);
   const exportCsv = () => exportOrdersCsv(filtered, rangeLabel);
 
@@ -3075,6 +3277,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, canManageP
                   )
                 )}
                 {!isCancelled && !o.paid && <button onClick={() => setPayFor(o)} style={{ padding: "9px", border: "1.5px solid " + C.green, borderRadius: 8, background: "transparent", color: C.green, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Paid</button>}
+                {!isCancelled && (o.paid || PAID_STATUSES.includes(o.paymentStatus)) && isOwner && <button onClick={() => openPaymentEditor(o)} style={{ padding: "9px", border: "1.5px solid " + C.blue, borderRadius: 8, background: "transparent", color: C.blue, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Edit Payment</button>}
                 {!isCancelled && o.paid && isOwner && <button onClick={() => undoPaid(o)} style={{ padding: "9px", border: "1.5px solid " + C.amber, borderRadius: 8, background: "transparent", color: C.amber, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Undo Paid</button>}
                 {!isCancelled && !o.paid && <button onClick={() => onAddMore && onAddMore(o)} style={{ padding: "9px", border: "none", borderRadius: 8, background: C.green, color: "#fff", fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>+ Add Items</button>}
                 {!isCancelled && !o.paid && <button onClick={() => onEditBill && onEditBill(o)} style={{ padding: "9px", border: "none", borderRadius: 8, background: C.red, color: "#fff", fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Edit Bill</button>}
@@ -3121,12 +3324,55 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, canManageP
         </div>
       </ModalShell>
     )}
+    {paymentEditFor && (
+      <ModalShell C={C} open onClose={() => { if (!paymentEditSaving) setPaymentEditFor(null); }} isMobile={isMobile} title="Edit paid order payment" icon="💳" maxWidth={420}>
+        <div style={{ fontSize: 13, color: C.gray, marginBottom: 12 }}>
+          Order #{paymentEditFor.id?.slice(1, 9).toUpperCase()} · Total {inr(paymentEditFor.finalTotal || 0)}
+        </div>
+        <label style={{ display: "grid", gap: 5, marginBottom: 12, color: C.gray, fontSize: 12, fontWeight: 700 }}>
+          Payment method
+          <select value={paymentEditDraft.mode} onChange={event => changePaymentEditMode(event.target.value)} style={{ width: "100%", padding: 10, borderRadius: 8, border: `1px solid ${C.line}`, background: C.cardAlt, color: C.ink, font: "inherit" }}>
+            <option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="split">Split</option><option value="due">Party Due</option>
+          </select>
+        </label>
+        {paymentEditDraft.mode === "split" && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 12 }}>
+            {[["cash", "Cash"], ["upi", "UPI"], ["card", "Card"]].map(([key, label]) => (
+              <label key={key} style={{ display: "grid", gap: 4, color: C.gray, fontSize: 11, fontWeight: 700 }}>
+                {label}
+                <input type="number" min="0" step="0.01" value={paymentEditDraft[key]} onChange={event => setPaymentEditDraft(draft => ({ ...draft, [key]: event.target.value }))} style={{ width: "100%", boxSizing: "border-box", padding: 8, borderRadius: 7, border: `1px solid ${C.line}`, background: C.cardAlt, color: C.ink, font: "inherit" }} />
+              </label>
+            ))}
+            <div style={{ gridColumn: "1 / -1", color: C.gray, fontSize: 11 }}>
+              Split total: {inr((Number(paymentEditDraft.cash) || 0) + (Number(paymentEditDraft.upi) || 0) + (Number(paymentEditDraft.card) || 0))}
+            </div>
+          </div>
+        )}
+        {paymentEditDraft.mode === "due" && (
+          <>
+            <label style={{ display: "grid", gap: 5, marginBottom: 8, color: C.gray, fontSize: 12, fontWeight: 700 }}>
+              Party
+              <select value={paymentEditDraft.partyId} onChange={event => setPaymentEditDraft(draft => ({ ...draft, partyId: event.target.value }))} style={{ width: "100%", padding: 10, borderRadius: 8, border: `1px solid ${C.line}`, background: C.cardAlt, color: C.ink, font: "inherit" }}>
+                <option value="">Select party</option>
+                {paymentEditParties.map(party => <option key={party.id} value={party.id}>{party.name || party.id}</option>)}
+              </select>
+            </label>
+            <p style={{ margin: "0 0 12px", color: C.amber, fontSize: 11 }}>This will reopen the full bill total as Party Due.</p>
+          </>
+        )}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <SecondaryButton disabled={paymentEditSaving} onClick={() => setPaymentEditFor(null)}>Cancel</SecondaryButton>
+          <PrimaryButton disabled={paymentEditSaving} onClick={savePaidOrderPayment}>{paymentEditSaving ? "Saving…" : "Save payment"}</PrimaryButton>
+        </div>
+      </ModalShell>
+    )}
     {detailOrder && <OrderDetailDrawer
       C={C} isMobile={isMobile} order={detailOrder} isOwner={isOwner} openStatusOnOpen={statusMenuOrderId === detailOrder.id}
       onClose={onCloseOrder} onAdvance={advanceOrder} onCancel={voidOrder}
       onPay={order => setPayFor(order)}
       onAddMore={order => onAddMore && onAddMore(order)}
       onEditBill={order => onEditBill && onEditBill(order)}
+      onEditPayment={openPaymentEditor}
       onSaveDetails={saveOrderDetails}
     />}
     </>
