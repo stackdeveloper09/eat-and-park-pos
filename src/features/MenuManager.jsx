@@ -149,10 +149,41 @@ function itemKey(item) {
   return `${String(item.name || "").trim().toLowerCase()}|${String(item.category || "").trim().toLowerCase()}`;
 }
 
+function parseNamedPrices(value, label) {
+  const text = String(value || "").trim();
+  if (!text) return undefined;
+  const result = {};
+  text.split(",").forEach((part) => {
+    const separator = part.lastIndexOf(":");
+    const name = part.slice(0, separator).trim();
+    const price = Number(part.slice(separator + 1).trim().replace(/^₹\s*/, ""));
+    if (separator <= 0 || !name || !Number.isFinite(price) || price < 0) {
+      throw new Error(`${label}: use “Name:price” entries separated by commas.`);
+    }
+    result[name] = price;
+  });
+  return result;
+}
+
+function formatNamedPrices(value) {
+  return value && typeof value === "object"
+    ? Object.entries(value).map(([name, price]) => `${name}:${price}`).join(", ")
+    : "";
+}
+
+const COMMON_ADDON_PRESETS = [
+  { name: "Extra Butter", price: 15 },
+  { name: "Extra Egg", price: 20 },
+  { name: "Raita", price: 30 },
+  { name: "Extra Gravy", price: 25 },
+];
+
 function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const [draft, setDraft] = useState({ name: "", category: "", price: "", veg: true });
+  const [variantsText, setVariantsText] = useState("");
+  const [addonsText, setAddonsText] = useState("");
   const [editing, setEditing] = useState(null);
   const [pendingImport, setPendingImport] = useState(null);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -171,6 +202,13 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
   }, [category, menu, search]);
   const selectedCount = menu.filter((item) => selectedIds.has(item.id)).length;
   const allFilteredSelected = filteredMenu.length > 0 && filteredMenu.every((item) => selectedIds.has(item.id));
+  const toggleAddonPreset = (value, setValue, preset) => {
+    const entries = String(value || "").split(",").map((entry) => entry.trim()).filter(Boolean);
+    const index = entries.findIndex((entry) => entry.slice(0, entry.lastIndexOf(":")).trim().toLowerCase() === preset.name.toLowerCase());
+    if (index >= 0) entries.splice(index, 1);
+    else entries.push(`${preset.name}:${preset.price}`);
+    setValue(entries.join(", "));
+  };
 
   const persistItems = async (items, mode) => {
     const menuRef = doc(db, "settings", "menu");
@@ -180,7 +218,13 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
   };
 
   const updateItem = async (itemId, changes) => {
-    const next = menu.map((item) => item.id === itemId ? { ...item, ...changes } : item);
+    const next = menu.map((item) => {
+      if (item.id !== itemId) return item;
+      const updated = { ...item, ...changes };
+      if (Object.prototype.hasOwnProperty.call(changes, "variants") && !changes.variants) delete updated.variants;
+      if (Object.prototype.hasOwnProperty.call(changes, "addons") && !changes.addons) delete updated.addons;
+      return updated;
+    });
     await persistItems(next, "update");
   };
 
@@ -285,11 +329,27 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
       setError("That dish already exists in this category. Edit it or use CSV upsert.");
       return;
     }
-    const item = { id: createMenuId(), name, category: itemCategory, price, available: true, portion: "", veg: draft.veg };
+    let variants;
+    let addons;
+    try {
+      variants = parseNamedPrices(variantsText, "Portion variants");
+      addons = parseNamedPrices(addonsText, "Add-ons");
+    } catch (caught) {
+      setError(caught.message);
+      return;
+    }
+    const item = {
+      id: createMenuId(), name, category: itemCategory, price, available: true, portion: "", veg: draft.veg,
+      favorite: !!draft.favorite,
+      ...(variants ? { variants } : {}),
+      ...(addons ? { addons: Object.entries(addons).map(([addonName, addonPrice]) => ({ name: addonName, price: addonPrice })) } : {}),
+    };
     setBusy("add");
     try {
       await persistItems([...menu, item], "set");
-      setDraft({ name: "", category: "", price: "", veg: true });
+      setDraft({ name: "", category: "", price: "", veg: true, favorite: false });
+      setVariantsText("");
+      setAddonsText("");
       setNotice(`${name} added to the menu.`);
     } catch (caught) {
       console.error("Could not add menu item:", caught);
@@ -313,7 +373,14 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
     setError("");
     setNotice("");
     try {
-      await updateItem(editing.id, { name, category: itemCategory, price, veg: editing.veg === true, available: editing.available !== false });
+      const variants = parseNamedPrices(editing.variantsText, "Portion variants");
+      const addonPrices = parseNamedPrices(editing.addonsText, "Add-ons");
+      await updateItem(editing.id, {
+        name, category: itemCategory, price, veg: editing.veg === true, available: editing.available !== false,
+        favorite: editing.favorite === true,
+        variants,
+        addons: addonPrices ? Object.entries(addonPrices).map(([addonName, addonPrice]) => ({ name: addonName, price: addonPrice })) : undefined,
+      });
       setEditing(null);
       setNotice(`${name} updated.`);
     } catch (caught) {
@@ -479,6 +546,22 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
           <label style={labelStyle}>Price (₹)<input required type="number" min="0.01" step="0.01" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} style={inputStyle} /></label>
           <label style={labelStyle}>Food type<select value={draft.veg ? "veg" : "non-veg"} onChange={(event) => setDraft({ ...draft, veg: event.target.value === "veg" })} style={inputStyle}><option value="veg">Veg</option><option value="non-veg">Non-veg</option></select></label>
           <button type="submit" disabled={busy !== ""} style={{ ...buttonStyle, background: C.gold }}>{busy === "add" ? "Adding…" : "Add Item"}</button>
+          <label style={{ display: "flex", alignItems: "center", gap: 7, color: C.gray, fontSize: 12, fontWeight: 800, gridColumn: "1 / -1" }}>
+            <input type="checkbox" checked={!!draft.favorite} onChange={(event) => setDraft({ ...draft, favorite: event.target.checked })} />
+            ⭐ Fast Moving favorite
+          </label>
+          <details style={{ gridColumn: "1 / -1", color: C.gray, fontSize: 12 }}>
+            <summary style={{ cursor: "pointer", fontWeight: 800, padding: "5px 0" }}>Optional portion variants & add-ons</summary>
+            <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+              <label style={labelStyle}>Portion variants · Name:price, comma-separated<input value={variantsText} onChange={(event) => setVariantsText(event.target.value)} placeholder="Quarter:80, Half:140, Full:260" style={inputStyle} /></label>
+              <label style={labelStyle}>Dish add-ons · Name:price, comma-separated<input value={addonsText} onChange={(event) => setAddonsText(event.target.value)} placeholder="Extra Butter:15, Raita:30" style={inputStyle} /></label>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {COMMON_ADDON_PRESETS.map((preset) => (
+                  <button key={preset.name} type="button" onClick={() => toggleAddonPreset(addonsText, setAddonsText, preset)} style={buttonStyle}>+ {preset.name} ₹{preset.price}</button>
+                ))}
+              </div>
+            </div>
+          </details>
         </form>
 
         <section style={{ ...cardStyle, display: "grid", gap: 10 }}>
@@ -529,7 +612,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
                     }}
                   />
                   <div style={{ minWidth: 0 }}>
-                    <strong style={{ display: "block", overflowWrap: "anywhere", color: C.ink }}>{item.name || "Unnamed dish"}</strong>
+                    <strong style={{ display: "block", overflowWrap: "anywhere", color: C.ink }}>{item.favorite ? "⭐ " : ""}{item.name || "Unnamed dish"}</strong>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4, color: C.gray, fontSize: 11 }}>
                       <span>{item.category || "Uncategorized"}</span>
                       <span>{diet === "Veg" ? "🟢 Veg" : "🔴 Non-veg"}</span>
@@ -540,7 +623,17 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
                     <button type="button" disabled={locked || busy !== ""} aria-pressed={item.available !== false} onClick={() => void toggleAvailability(item)} style={{ ...buttonStyle, borderColor: item.available === false ? C.red : C.green, color: item.available === false ? "#FCA5A5" : "#86EFAC" }}>
                       {busy === `availability-${item.id}` ? "Saving…" : item.available === false ? "Unavailable" : "Available"}
                     </button>
-                    <button type="button" disabled={busy !== ""} onClick={() => { setError(""); setEditing({ ...item, price: String(item.price ?? ""), veg: item.veg !== false && item.isVeg !== false }); }} style={buttonStyle}>Edit</button>
+                    <button type="button" disabled={busy !== ""} onClick={() => {
+                      setError("");
+                      setEditing({
+                        ...item,
+                        price: String(item.price ?? ""),
+                        veg: item.veg !== false && item.isVeg !== false,
+                        favorite: item.favorite === true,
+                        variantsText: formatNamedPrices(item.variants),
+                        addonsText: formatNamedPrices(Object.fromEntries((Array.isArray(item.addons) ? item.addons : []).map((addon) => [addon.name, addon.price]))),
+                      });
+                    }} style={buttonStyle}>Edit</button>
                     <button type="button" disabled={busy !== ""} onClick={() => void removeItem(item)} style={{ ...buttonStyle, borderColor: C.red, color: "#FCA5A5" }}>{busy === `delete-${item.id}` ? "Removing…" : "Delete"}</button>
                   </div>
                 </article>
@@ -575,7 +668,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
 
         {editing && (
           <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setEditing(null); }} style={{ position: "fixed", inset: 0, zIndex: 3000, display: "grid", placeItems: "center", padding: 12, background: "rgba(0,0,0,.78)" }}>
-            <form role="dialog" aria-modal="true" aria-labelledby="menu-edit-title" onSubmit={saveEdit} style={{ ...cardStyle, width: "min(480px, 100%)", display: "grid", gap: 10, boxSizing: "border-box" }}>
+            <form role="dialog" aria-modal="true" aria-labelledby="menu-edit-title" onSubmit={saveEdit} style={{ ...cardStyle, width: "min(480px, 100%)", maxHeight: "90vh", overflowY: "auto", display: "grid", gap: 10, boxSizing: "border-box" }}>
               <h3 id="menu-edit-title" style={{ margin: 0, color: C.ink }}>Edit menu item</h3>
               <label style={labelStyle}>Dish name<input required value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} style={inputStyle} /></label>
               <label style={labelStyle}>Category<input required value={editing.category || ""} onChange={(event) => setEditing({ ...editing, category: event.target.value })} style={inputStyle} /></label>
@@ -585,6 +678,23 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate }) {
                 <input type="checkbox" checked={editing.available !== false} onChange={(event) => setEditing({ ...editing, available: event.target.checked })} />
                 Available
               </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, color: C.gray, fontSize: 12, fontWeight: 800 }}>
+                <input type="checkbox" checked={editing.favorite === true} onChange={(event) => setEditing({ ...editing, favorite: event.target.checked })} />
+                ⭐ Fast Moving favorite
+              </label>
+              <label style={labelStyle}>Portion variants · Name:price, comma-separated<input value={editing.variantsText || ""} onChange={(event) => setEditing({ ...editing, variantsText: event.target.value })} placeholder="Quarter:80, Half:140, Full:260" style={inputStyle} /></label>
+              <label style={labelStyle}>Dish add-ons · Name:price, comma-separated<input value={editing.addonsText || ""} onChange={(event) => setEditing({ ...editing, addonsText: event.target.value })} placeholder="Extra Butter:15, Raita:30" style={inputStyle} /></label>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {COMMON_ADDON_PRESETS.map((preset) => (
+                  <button key={preset.name} type="button" onClick={() => setEditing((current) => ({ ...current, addonsText: (() => {
+                    const entries = String(current.addonsText || "").split(",").map((entry) => entry.trim()).filter(Boolean);
+                    const index = entries.findIndex((entry) => entry.slice(0, entry.lastIndexOf(":")).trim().toLowerCase() === preset.name.toLowerCase());
+                    if (index >= 0) entries.splice(index, 1);
+                    else entries.push(`${preset.name}:${preset.price}`);
+                    return entries.join(", ");
+                  })() }))} style={buttonStyle}>+ {preset.name} ₹{preset.price}</button>
+                ))}
+              </div>
               <div style={{ display: "flex", gap: 8 }}>
                 <button type="submit" disabled={busy !== ""} style={{ ...buttonStyle, background: C.gold }}>{busy === `edit-${editing.id}` ? "Saving…" : "Save changes"}</button>
                 <button type="button" disabled={busy !== ""} onClick={() => setEditing(null)} style={buttonStyle}>Cancel</button>

@@ -115,12 +115,15 @@ export function buildBillHTML(order = {}, opts = {}) {
   const paymentLabel = ({ cash: "Cash", upi: "UPI", card: "Card", split: "Split", due: "Due / Part" })[paymentMode.toLowerCase()] || paymentMode;
   const status = totals.balance === 0 && (totals.total > 0 || order.paid)
     ? "PAID" : totals.advance > 0 ? "PARTIAL" : "DUE";
-  const rows = items.map((item) => `<tr>
-    <td>${escapeHtml(item.name)}${item.portion ? ` <small>(${escapeHtml(item.portion)})</small>` : ""}</td>
+  const rows = items.map((item) => {
+    const addons = (item.selectedAddons || []).map((addon) => `<small style="display:block;margin-left:10px">+ ${escapeHtml(addon?.name || "Add-on")}</small>`).join("");
+    return `<tr>
+    <td>${escapeHtml(item.name)}${item.portion ? ` <small>(${escapeHtml(item.portion)})</small>` : ""}${addons}</td>
     <td class="num">₹${formatAmount(item.price)}</td>
     <td class="num">${formatAmount(item.qty)}</td>
     <td class="num">₹${formatAmount(amount(item.price) * amount(item.qty))}</td>
-  </tr>`).join("");
+  </tr>`;
+  }).join("");
   const cfg = { ...BILL_CFG, ...(opts.billConfig || {}) };
   const customerRows = customerName || customerPhone
     ? `<tr><td colspan="2">${customerName ? `Customer: ${escapeHtml(customerName)}` : ""}${customerPhone ? `<br>Phone: ${escapeHtml(customerPhone)}` : ""}</td></tr>`

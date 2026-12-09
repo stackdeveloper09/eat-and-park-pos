@@ -3175,7 +3175,13 @@ function KOTView({ C, isMobile, orders, setOrders, readOnly = false }) {
                 <div style={{ fontWeight: 800, fontSize: isMobile ? 15 : 17, color: C.ink }}>{o.orderType === "parcel" ? "Parcel" : `Table ${o.table}`}</div>
                 <span style={{ fontSize: 12, color: late ? C.red : C.gray, fontWeight: 800 }}>{mins}m</span>
               </div>
-              {kotDisplayItems(o).map((it, i) => <div key={i} style={{ opacity: it._old ? 0.45 : 1, textDecoration: it._cancel ? "line-through" : "none", fontSize: isMobile ? 13 : 15, fontWeight: 700, padding: "6px 0", borderBottom: `1px dashed ${C.line}`, color: C.ink }}>{it.qty}x {it.name}{it.portion ? <span style={{ color: C.gray, fontWeight: 500 }}> ({it.portion})</span> : ""}</div>)}
+              {kotDisplayItems(o).map((it, i) => (
+                <div key={i} style={{ opacity: it._old ? 0.45 : 1, textDecoration: it._cancel ? "line-through" : "none", fontSize: isMobile ? 13 : 15, fontWeight: 700, padding: "6px 0", borderBottom: `1px dashed ${C.line}`, color: C.ink }}>
+                  <div>{it.qty}x {it.name}{it.portion ? <span style={{ color: C.gray, fontWeight: 500 }}> ({it.portion})</span> : ""}</div>
+                  {(it.selectedAddons || []).map((addon, addonIndex) => <div key={`${addon?.name || "addon"}-${addonIndex}`} style={{ marginLeft: 14, color: C.gray, fontSize: 11, fontWeight: 600 }}>+ {addon?.name || "Add-on"}</div>)}
+                  {(it.kitchenNote || it.note) && <div style={{ marginLeft: 14, color: C.red, fontSize: 11, fontWeight: 900 }}>Kitchen: {it.kitchenNote || it.note}</div>}
+                </div>
+              ))}
               {!readOnly && (
                 <div style={{ display: "flex", gap: 6, marginTop: 12 }}>
                   <button onClick={() => advanceOrder(o)} style={{ flex: 1, padding: "10px", border: "none", borderRadius: 8, background: isNew ? C.red : C.amber, color: "#fff", fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>{isNew ? "Start Cooking" : "Mark Ready"}</button>
@@ -3355,7 +3361,11 @@ function DashboardView({ C, isMobile, orders, dueOrders, menu, lowItems = [], on
 function printKOT(order) {
   // CSP-SAFE-PRINTKOT
   try {
-    const itemsHtml = (order.items || []).map(it => `<tr><td style="text-align:left;font-size:14px">${it.qty} x ${esc(it.name)}${it.portion ? ` (${esc(it.portion)})` : ""}${it.note ? `<div style="font-size:11px;font-weight:600">Note: ${esc(it.note)}</div>` : ""}</td></tr>`).join("");
+    const itemsHtml = (order.items || []).map(it => {
+      const addonsHtml = (it.selectedAddons || []).map(addon => `<div style="margin-left:14px;font-size:11px;font-weight:600">+ ${esc(addon?.name || "Add-on")}</div>`).join("");
+      const kitchenNote = it.kitchenNote || it.note;
+      return `<tr><td style="text-align:left;font-size:14px">${it.qty} x ${esc(it.name)}${it.portion ? ` (${esc(it.portion)})` : ""}${addonsHtml}${kitchenNote ? `<div style="margin-left:14px;font-size:12px;font-weight:900">KITCHEN: ${esc(kitchenNote)}</div>` : ""}</td></tr>`;
+    }).join("");
     const now = new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
     const iframe = document.createElement("iframe");
     iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
@@ -3365,7 +3375,8 @@ function printKOT(order) {
     try { w.addEventListener("afterprint", cleanup); } catch (e) {}
     setTimeout(cleanup, 90000);
     w.document.open();
-    w.document.write(`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><title>KOT</title><style>@page{margin:0}*{color:#000!important}body{font-family:Arial,sans-serif;width:280px;margin:0 auto;padding:10px}h2,h3{text-align:center;margin:4px 0;font-weight:900}h2{font-size:26px}h3{font-size:18px}.c{text-align:center;font-size:12px;font-weight:700}.big{font-size:16px;font-weight:800}</style></head><body><h2>KOT</h2><h3>${order.orderType === "parcel" ? "PARCEL" : "TABLE " + esc(order.table)}</h3><div class="c">${now}</div><div class="c">#${esc(order.id.slice(1,9).toUpperCase())}</div>${custLabel(order) ? `<div class="c" style="font-size:14px;font-weight:900">${esc(custLabel(order))}</div>` : ""}${order.waiter ? `<div class="c">Waiter: ${esc(order.waiter)}</div>` : ""}<div style="border-top:2px solid #000;margin:10px 0"></div><table style="width:100%"><tbody>${itemsHtml}</tbody></table><div style="border-top:2px solid #000;margin:10px 0"></div><div class="c big">Total Items: ${(order.items || []).reduce((s, it) => s + it.qty, 0)}</div><div class="c" style="margin-top:14px;font-size:11px">- Kitchen Copy -</div></body></html>`);
+    const kotTitle = order.isAddonKot ? "ADD-ON KOT" : "KOT";
+    w.document.write(`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><title>${kotTitle}</title><style>@page{margin:0}*{color:#000!important}body{font-family:Arial,sans-serif;width:280px;margin:0 auto;padding:10px}h2,h3{text-align:center;margin:4px 0;font-weight:900}h2{font-size:26px}h3{font-size:18px}.c{text-align:center;font-size:12px;font-weight:700}.big{font-size:16px;font-weight:800}</style></head><body><h2>${kotTitle}</h2><h3>${order.orderType === "parcel" ? "PARCEL" : "TABLE " + esc(order.table)}</h3><div class="c">${now}</div><div class="c">#${esc(order.id.slice(1,9).toUpperCase())}</div>${custLabel(order) ? `<div class="c" style="font-size:14px;font-weight:900">${esc(custLabel(order))}</div>` : ""}${order.waiter ? `<div class="c">Waiter: ${esc(order.waiter)}</div>` : ""}<div style="border-top:2px solid #000;margin:10px 0"></div><table style="width:100%"><tbody>${itemsHtml}</tbody></table><div style="border-top:2px solid #000;margin:10px 0"></div><div class="c big">Total Items: ${(order.items || []).reduce((s, it) => s + it.qty, 0)}</div><div class="c" style="margin-top:14px;font-size:11px">- Kitchen Copy -</div></body></html>`);
     w.document.close();
     setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("Print error: " + e.message); } }, 300);
   } catch (e) { alert("Print error: " + e.message); }
@@ -3413,7 +3424,10 @@ function whatsappBill(order) {
   if (phone.length < 10) phone = (window.prompt("Customer WhatsApp number (10 digit)?", "") || "").replace(/\D/g, "");
   if (phone.length < 10) return;
   if (phone.length === 10) phone = "91" + phone;
-  const lines = (order.items || []).map(it => `${it.qty} x ${it.name} - Rs ${it.price * it.qty}`).join("\n");
+  const lines = (order.items || []).flatMap(it => [
+    `${it.qty} x ${it.name}${it.portion ? ` (${it.portion})` : ""} - Rs ${it.price * it.qty}`,
+    ...(it.selectedAddons || []).map(addon => `   + ${addon?.name || "Add-on"}`),
+  ]).join("\n");
   const sub = order.subtotal || (order.items || []).reduce((s, it) => s + it.price * it.qty, 0);
   const total = order.finalTotal || sub;
   const msg = `*${RESTAURANT.name}*\nBill #${order.id.slice(1,9).toUpperCase()}\n\n${lines}\n\n*Total: Rs ${total}*\n\nThank you! Visit again`;
@@ -3705,6 +3719,43 @@ function getMenuCategoryIcon(category) {
 
 const SETTLE_MAX_RS = 50;
 const SETTLE_MAX_PCT = 5;
+const BILLING_KITCHEN_NOTE_PRESETS = ["Less Spicy", "Extra Spicy", "No Onion/Garlic", "Less Oil", "Pack Separate"];
+const BILLING_CUSTOM_KEY_PREFIX = "__eatpark_line__:";
+
+function makeBillingLineKey(itemId, portion = "", selectedAddons = [], kitchenNote = "") {
+  const addons = (Array.isArray(selectedAddons) ? selectedAddons : [])
+    .map(addon => ({ name: String(addon?.name || ""), price: Number(addon?.price) || 0 }))
+    .filter(addon => addon.name)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (!portion && addons.length === 0 && !kitchenNote) return String(itemId || "");
+  return BILLING_CUSTOM_KEY_PREFIX + encodeURIComponent(JSON.stringify({
+    itemId: String(itemId || ""),
+    portion: String(portion || ""),
+    selectedAddons: addons,
+    kitchenNote: String(kitchenNote || ""),
+  }));
+}
+
+function readBillingLineKey(key) {
+  const value = String(key || "");
+  if (!value.startsWith(BILLING_CUSTOM_KEY_PREFIX)) return { itemId: value, portion: "", selectedAddons: [], kitchenNote: "" };
+  try {
+    const parsed = JSON.parse(decodeURIComponent(value.slice(BILLING_CUSTOM_KEY_PREFIX.length)));
+    return {
+      itemId: String(parsed.itemId || ""),
+      portion: String(parsed.portion || ""),
+      selectedAddons: Array.isArray(parsed.selectedAddons) ? parsed.selectedAddons.filter(addon => addon && typeof addon === "object") : [],
+      kitchenNote: String(parsed.kitchenNote || ""),
+    };
+  } catch (error) {
+    console.error("Could not decode billing cart item:", error);
+    return { itemId: value, portion: "", selectedAddons: [], kitchenNote: "" };
+  }
+}
+
+function getOrderLineKey(item) {
+  return makeBillingLineKey(item?.itemId || item?.id, item?.portion || "", item?.selectedAddons || [], item?.kitchenNote || "");
+}
 
 function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange }) {
   const toast = useToast();
@@ -3721,6 +3772,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [guestInput, setGuestInput] = useState(String(getOrderGuests(existingOrder) || 1));
   const [itemNotes, setItemNotes] = useState({});
   const [noteOpenId, setNoteOpenId] = useState(null);
+  const [customizing, setCustomizing] = useState(null);
   const activeTable = orderMode === "dine_in" ? tableNumber : "parcel";
   const orderModeDisabled = Boolean(existingOrder || addMoreMode);
   const guestEditDisabled = Boolean(existingOrder && (
@@ -3749,7 +3801,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   useEffect(() => {
     const nextNotes = {};
     (existingOrder?.items || []).forEach(item => {
-      if (item.note) nextNotes[item.itemId] = item.note;
+      if (item.note) nextNotes[getOrderLineKey(item)] = item.note;
     });
     setItemNotes(nextNotes);
     setNoteOpenId(null);
@@ -3772,6 +3824,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [placing, setPlacing] = useState(false);
   const [runningOrders, setRunningOrders] = useState([]);
   const [discount, setDiscount] = useState(0);
+  const [discountReason, setDiscountReason] = useState("");
+  const [discountReasonDraft, setDiscountReasonDraft] = useState("");
   const [billingDetail, setBillingDetail] = useState(null);
   const [discountDraft, setDiscountDraft] = useState("0");
   const [gstDraft, setGstDraft] = useState("0");
@@ -3995,6 +4049,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   useEffect(() => {
     if (!existingOrder) { lastSeededSigRef.current = null; return; }
     setDiscount(existingOrder.billDiscountPct || 0);
+    setDiscountReason(existingOrder.discountReason || "");
     setGstRate(existingOrder.gstRate || 0);
     setCashDiscount(existingOrder.cashDiscount || 0);
     setCashReceived("");
@@ -4010,7 +4065,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     if (lastSeededSigRef.current === orderSig) return;
     lastSeededSigRef.current = orderSig;
     const initialCart = {};
-    (existingOrder.items || []).forEach(it => { initialCart[it.itemId] = (initialCart[it.itemId] || 0) + it.qty; });
+    (existingOrder.items || []).forEach(it => {
+      const lineKey = getOrderLineKey(it);
+      initialCart[lineKey] = (initialCart[lineKey] || 0) + it.qty;
+    });
     setCart(initialCart);
   }, [existingOrder?.id, orderSig, addMoreMode]);
 
@@ -4071,6 +4129,18 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     const seenFav = new Set();
     return menu.filter((m) => m.available !== false && (cnt[m.id] || pinnedIds.includes(m.id))).sort((a, b) => { const pa = pinnedIds.indexOf(a.id), pb = pinnedIds.indexOf(b.id); if (pa >= 0 || pb >= 0) return pa < 0 ? 1 : pb < 0 ? -1 : pa - pb; return cnt[b.id] - cnt[a.id]; }).filter((m) => { const k = String(m.name || "").trim().toLowerCase(); if (seenFav.has(k)) return false; seenFav.add(k); return true; }).slice(0, 12 + pinnedIds.length);
   }, [orders, menu, pinnedIds]);
+  const fastMovingItems = useMemo(() => {
+    const counts = {};
+    orders.forEach(order => {
+      if (order.status === "cancelled") return;
+      (order.items || []).forEach(item => { counts[item.itemId] = (counts[item.itemId] || 0) + (Number(item.qty) || 0); });
+    });
+    const favorites = menu.filter(item => item.available !== false && item.favorite === true);
+    const source = favorites.length
+      ? favorites.sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0))
+      : menu.filter(item => item.available !== false).sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0));
+    return source.slice(0, 8);
+  }, [menu, orders]);
   const categories = useMemo(() => ["All", ...Array.from(new Set(menu.map(m => m.category).filter(Boolean)))], [menu]);
   const categoryCounts = useMemo(() => menu.reduce((counts, item) => {
     if (item.available === false) return counts;
@@ -4085,8 +4155,51 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     (!debouncedSearch.trim() || (String(m.name || "").toLowerCase().includes(debouncedSearch.toLowerCase()) || String(m.category || "").toLowerCase().includes(debouncedSearch.toLowerCase())))
   ), [menu, category, dietFilter, debouncedSearch]);
 
-  /*P2*/ const cartItems = Object.entries(cart).filter(([id, q]) => q > 0 && (menu.some((x) => x.id === id) || existingItems.some((e) => e.itemId === id)));
-  const resolveItem = (id) => { const m = menu.find(x => x.id === id); const ex = existingItems.find(e => e.itemId === id); if (ex && !addMoreMode) return ex; return m || ex || null; };
+  const resolveItem = (lineId) => {
+    const line = readBillingLineKey(lineId);
+    const menuItem = menu.find(item => item.id === line.itemId);
+    const existing = existingItems.find(item => getOrderLineKey(item) === lineId)
+      || existingItems.find(item => item.itemId === line.itemId && lineId === line.itemId);
+    if (existing && !addMoreMode) return existing;
+    const source = menuItem || existing;
+    if (!source) return null;
+    const portion = line.portion || existing?.portion || source.portion || "";
+    const selectedAddons = line.selectedAddons.length ? line.selectedAddons : (existing?.selectedAddons || []);
+    const variantPrice = Number(source.variants?.[portion]);
+    const basePrice = portion && Number.isFinite(variantPrice) ? variantPrice : Number(source.price) || 0;
+    const addonPrice = selectedAddons.reduce((sum, addon) => sum + (Number(addon.price) || 0), 0);
+    return {
+      ...source,
+      itemId: line.itemId,
+      portion,
+      selectedAddons,
+      kitchenNote: line.kitchenNote || existing?.kitchenNote || "",
+      price: basePrice + addonPrice,
+    };
+  };
+  /*P2*/ const cartItems = Object.entries(cart).filter(([lineId, qty]) => {
+    const line = readBillingLineKey(lineId);
+    return qty > 0 && (menu.some(item => item.id === line.itemId) || existingItems.some(item => item.itemId === line.itemId));
+  });
+  const buildOrderItem = (lineId, qty, kotNumber) => {
+    const line = readBillingLineKey(lineId);
+    const item = resolveItem(lineId);
+    if (!item) return null;
+    const note = itemNotes[lineId] ?? itemNotes[line.itemId] ?? item.note ?? "";
+    const kitchenNote = line.kitchenNote || item.kitchenNote || "";
+    return {
+      itemId: line.itemId,
+      name: item.name,
+      category: item.category || "Anya",
+      portion: item.portion || "",
+      price: rates[lineId] ?? item.price,
+      qty: Number(qty) || 0,
+      kotNumber,
+      ...(Array.isArray(item.selectedAddons) && item.selectedAddons.length ? { selectedAddons: item.selectedAddons } : {}),
+      ...(kitchenNote ? { kitchenNote } : {}),
+      ...(note ? { note } : {}),
+    };
+  };
   // NOTE: cart me sirf CURRENT edit ki qty hoti hai (addMoreMode me sirf naye items).
   // Isliye subtotal = sum(cart qty x price). Purani qty yahan add NAHI karni.
   const billItems = cartItems.map(([id, qty]) => {
@@ -4186,13 +4299,99 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     });
   };
 
+  const addMenuItem = (item) => {
+    const variants = item.variants && typeof item.variants === "object" ? Object.keys(item.variants) : [];
+    if (variants.length || (Array.isArray(item.addons) && item.addons.length)) {
+      setCustomizing({
+        itemId: item.id,
+        cartId: null,
+        portion: item.portion || variants[0] || "",
+        selectedAddons: [],
+        selectedKitchenNotes: [],
+        kitchenFreeText: "",
+      });
+      return;
+    }
+    const lineId = makeBillingLineKey(item.id, item.portion || "", [], "");
+    setQty(lineId, (cart[lineId] || 0) + 1);
+  };
+
+  const changeMenuQuantity = (item, delta) => {
+    const matches = Object.entries(cart)
+      .filter(([lineId]) => readBillingLineKey(lineId).itemId === item.id)
+      .sort(([a], [b]) => a.localeCompare(b));
+    if (delta > 0) {
+      addMenuItem(item);
+      return;
+    }
+    if (matches.length) {
+      const [lineId, quantity] = matches[matches.length - 1];
+      setQty(lineId, quantity - 1);
+    }
+  };
+
+  const customizeCartItem = (lineId) => {
+    const line = readBillingLineKey(lineId);
+    const item = resolveItem(lineId);
+    if (!item) return;
+    const kitchenNote = line.kitchenNote || item.kitchenNote || "";
+    const noteParts = kitchenNote.split(" · ").map(value => value.trim()).filter(Boolean);
+    const selectedKitchenNotes = BILLING_KITCHEN_NOTE_PRESETS.filter(value => noteParts.includes(value));
+    setCustomizing({
+      itemId: line.itemId,
+      cartId: lineId,
+      portion: line.portion || item.portion || "",
+      selectedAddons: line.selectedAddons.length ? line.selectedAddons : (item.selectedAddons || []),
+      selectedKitchenNotes,
+      kitchenFreeText: noteParts.filter(value => !selectedKitchenNotes.includes(value)).join(" · "),
+    });
+  };
+
+  const applyCustomization = () => {
+    if (!customizing) return;
+    const item = menu.find(entry => entry.id === customizing.itemId) || resolveItem(customizing.cartId);
+    if (!item) return;
+    const portion = customizing.portion || "";
+    const configuredAddons = Array.isArray(item.addons) ? item.addons : [];
+    const priorAddons = Array.isArray(customizing.selectedAddons) ? customizing.selectedAddons : [];
+    const addonChoices = [...configuredAddons];
+    priorAddons.forEach(addon => {
+      if (!addonChoices.some(choice => choice.name === addon.name)) addonChoices.push(addon);
+    });
+    const selectedAddons = addonChoices
+      .filter(addon => priorAddons.some(selected => selected.name === addon.name))
+      .map(addon => ({ name: String(addon.name || ""), price: Number(addon.price) || 0 }));
+    const kitchenNote = [
+      ...(customizing.selectedKitchenNotes || []),
+      String(customizing.kitchenFreeText || "").trim(),
+    ].filter(Boolean).join(" · ");
+    const nextKey = makeBillingLineKey(customizing.itemId, portion, selectedAddons, kitchenNote);
+    setCart(previous => {
+      const next = { ...previous };
+      const priorQuantity = customizing.cartId ? Number(next[customizing.cartId]) || 0 : 0;
+      if (customizing.cartId) delete next[customizing.cartId];
+      next[nextKey] = (Number(next[nextKey]) || 0) + (customizing.cartId ? priorQuantity : 1);
+      return next;
+    });
+    if (customizing.cartId && customizing.cartId !== nextKey && itemNotes[customizing.cartId]) {
+      setItemNotes(previous => {
+        const next = { ...previous };
+        next[nextKey] = next[customizing.cartId];
+        delete next[customizing.cartId];
+        return next;
+      });
+    }
+    setCustomizing(null);
+  };
+
   const applyCartChanges = async ({ partySettlement = null } = {}) => {
     if (!existingOrder) throw new Error("No existing order to update");
     const existing = existingOrder.items || [];
     const oldQty = {}, oldFirst = {};
     existing.forEach(it => {
-      oldQty[it.itemId] = (oldQty[it.itemId] || 0) + it.qty;
-      if (!oldFirst[it.itemId]) oldFirst[it.itemId] = it;
+      const lineId = getOrderLineKey(it);
+      oldQty[lineId] = (oldQty[lineId] || 0) + it.qty;
+      if (!oldFirst[lineId]) oldFirst[lineId] = it;
     });
     const nextKotNo = Math.max(1, ...(existingOrder.kots || []).map(k => k.kotNumber || 1)) + 1;
 
@@ -4201,16 +4400,12 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     Object.entries(cart).forEach(([id, qty]) => {
       const q = Number(qty) || 0;
       if (q <= 0) return;
-      const m = menu.find(x => x.id === id);
       const ex = oldFirst[id];
-      const price = rates[id] ?? ex?.price ?? m?.price ?? 0;
-      const name = ex?.name ?? m?.name ?? "Item";
-      const portion = ex?.portion ?? m?.portion ?? "";
-      const category = ex?.category ?? m?.category ?? "Anya";
       const prev = oldQty[id] || 0;
-      const note = itemNotes[id] ?? ex?.note ?? "";
-      finalItems.push({ itemId: id, name, category, portion, price, qty: q, kotNumber: ex?.kotNumber || nextKotNo, ...(note ? { note } : {}) });
-      if (q > prev) newKotItems.push({ itemId: id, name, category, portion, price, qty: q - prev, kotNumber: nextKotNo, ...(note ? { note } : {}) });
+      const nextItem = buildOrderItem(id, q, ex?.kotNumber || nextKotNo);
+      if (!nextItem) return;
+      finalItems.push(nextItem);
+      if (q > prev) newKotItems.push({ ...nextItem, qty: q - prev, kotNumber: nextKotNo });
     });
     if (finalItems.length === 0) throw new Error("Bill me kam se kam 1 item hona chahiye");
 
@@ -4352,6 +4547,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         subtotal: sub,
         billDiscountPct: discount,
         billDiscount: d,
+        discountReason: discount > 0 ? discountReason : "",
         gstRate,
         gstAmount: g,
         finalTotal: partyPaymentTotals.total,
@@ -4430,7 +4626,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         const base = existingOrder;
         const baseKots = base.kots?.length ? base.kots : [{ id: uid("kot"), kotNumber: 1, items: base.items || [], createdAt: base.createdAt, status: base.status }];
         const nextNo = Math.max(1, ...baseKots.map(k => k.kotNumber || 1)) + 1;
-        const newItems = cartItems.map(([id, qty]) => { const m = resolveItem(id); if (!m) return null; const note = itemNotes[id] || ""; return { itemId: id, name: m.name, category: m.category || "Anya", portion: m.portion || "", price: rates[id] ?? m.price, qty, kotNumber: nextNo, ...(note ? { note } : {}) }; }).filter(Boolean);
+        const newItems = cartItems.map(([id, qty]) => buildOrderItem(id, qty, nextNo)).filter(Boolean);
         const addedTotal = Math.round(newItems.reduce((s, it) => s + it.price * it.qty, 0));
         const runKot = { id: uid("kot"), kotNumber: nextNo, items: newItems, createdAt: Date.now(), status: "new", isRunning: true };
         await runTransaction(db, async (tx) => {
@@ -4445,7 +4641,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           const liveKots = live.kots && live.kots.length ? live.kots : baseKots;
           const mergedItems = [...(live.items || [])].map(it => ({ ...it }));
           newItems.forEach(newItem => {
-            const existing = mergedItems.find(i => i.itemId === newItem.itemId);
+            const existing = mergedItems.find(i => getOrderLineKey(i) === getOrderLineKey(newItem));
             if (existing) existing.qty += newItem.qty;
             else mergedItems.push(newItem);
           });
@@ -4464,7 +4660,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             lastKotAt: Date.now(),
           });
         });
-        printKOT({ ...base, items: newItems, kots: [runKot] });
+        printKOT({ ...base, items: newItems, kots: [runKot], isAddonKot: true });
         haptic(30);
         toast(`KOT #${nextNo} added & printing`, "success");
         setCart({});
@@ -4481,7 +4677,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     }
     setPlacing(true);
     try {
-      const items = cartItems.map(([id, qty]) => { const m = menu.find(x => x.id === id); const note = itemNotes[id] || ""; return { itemId: id, name: m.name, category: m.category || "Anya", portion: m.portion || "", price: rates[id] ?? m.price, qty: parseFloat(qty) || 0, kotNumber: 1, ...(note ? { note } : {}) }; });
+      const items = cartItems.map(([id, qty]) => buildOrderItem(id, qty, 1)).filter(Boolean);
       const orderId = uid("o");
       const sub = billTotals.subTotal;
       const d = Math.round((sub * discount) / 100);
@@ -4524,6 +4720,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         subtotal: sub,
         billDiscountPct: discount,
         billDiscount: d,
+        discountReason: discount > 0 ? discountReason : "",
         gstRate,
         gstAmount: g,
         finalTotal,
@@ -4918,7 +5115,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       if (!baseOrder) return;
       const baseKots = baseOrder.kots?.length ? baseOrder.kots : [{ id: uid("kot"), kotNumber: 1, items: baseOrder.items || [], createdAt: baseOrder.createdAt, status: baseOrder.status }];
       const nextNo = Math.max(1, ...baseKots.map(k => k.kotNumber || 1)) + 1;
-      const newItems = cartItems.map(([id, qty]) => { const m = resolveItem(id); if (!m) return null; const note = itemNotes[id] || ""; return { itemId: id, name: m.name, category: m.category || "Anya", portion: m.portion || "", price: rates[id] ?? m.price, qty, kotNumber: nextNo, ...(note ? { note } : {}) }; }).filter(Boolean);
+      const newItems = cartItems.map(([id, qty]) => buildOrderItem(id, qty, nextNo)).filter(Boolean);
       const addedTotal = Math.round(newItems.reduce((s, it) => s + it.price * it.qty, 0));
       const runKot = { id: uid("kot"), kotNumber: nextNo, items: newItems, createdAt: Date.now(), status: "new", isRunning: true };
       await runTransaction(db, async (tx) => { // live-total txn (running)
@@ -4934,7 +5131,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         tx.update(oref, { kots: [...liveKots, runKot], items: (() => {
               const merged = [...(live.items || [])];
               newItems.forEach(newItem => {
-                const existing = merged.find(i => i.itemId === newItem.itemId);
+                const existing = merged.find(i => getOrderLineKey(i) === getOrderLineKey(newItem));
                 if (existing) existing.qty += newItem.qty;
                 else merged.push(newItem);
               });
@@ -4944,7 +5141,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               dueAmount: (Number(live.dueAmount ?? live.amountDue) || 0) + addedNetTotal,
             } : {}), subtotal: (Number(live.subtotal) || 0) + addedTotal, paid: false, paymentStatus: hasOutstandingDue ? live.paymentStatus : "pending", lastKotAt: Date.now() });
       });
-      printKOT({ ...baseOrder, items: newItems, kots: [runKot] });
+      printKOT({ ...baseOrder, items: newItems, kots: [runKot], isAddonKot: true });
       toast(`KOT #${nextNo} added`, "success");
       onBack();
     } catch (e) {
@@ -4957,6 +5154,23 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       } finally { lockRef.current = false; setPlacing(false); }
   };
 
+  const customizingItem = customizing
+    ? menu.find(item => item.id === customizing.itemId) || resolveItem(customizing.cartId)
+    : null;
+  const customizationVariants = customizingItem?.variants && typeof customizingItem.variants === "object"
+    ? Object.entries(customizingItem.variants)
+    : [];
+  const customizationAddons = (() => {
+    if (!customizingItem) return [];
+    const configured = Array.isArray(customizingItem.addons) ? customizingItem.addons : [];
+    const previous = Array.isArray(customizing?.selectedAddons) ? customizing.selectedAddons : [];
+    return [...configured, ...previous.filter(addon => !configured.some(option => option.name === addon.name))];
+  })();
+  const customizationBasePrice = customizationVariants.length
+    ? Number(customizingItem?.variants?.[customizing?.portion]) || 0
+    : Number(customizingItem?.price) || 0;
+  const customizationAddonTotal = (customizing?.selectedAddons || []).reduce((sum, addon) => sum + (Number(addon.price) || 0), 0);
+
   return (
     <div className="ep-billing-root ep-pos-root" style={{ position: "fixed", inset: 0, background: C.bg, zIndex: 100, display: "flex", flexDirection: "column", animation: "fadeIn 0.2s" }}>
       <div className="ep-pos-topbar">
@@ -4967,6 +5181,79 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         </div>
         <div className="ep-pos-topbar__total">{cartItems.length > 0 ? inr(addMoreMode ? grossSub : totalAmount) : "—"}</div>
       </div>
+
+      {customizing && customizingItem && (
+        <div role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setCustomizing(null); }} style={{ position: "fixed", inset: 0, zIndex: 1200, display: "grid", placeItems: "center", padding: 12, background: "rgba(0,0,0,.72)" }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="billing-customize-title" style={{ width: "min(480px, 100%)", maxHeight: "90vh", overflowY: "auto", boxSizing: "border-box", padding: 16, borderRadius: 14, border: `1px solid ${C.line}`, background: C.card, color: C.ink, boxShadow: "0 18px 50px rgba(0,0,0,.4)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <h2 id="billing-customize-title" style={{ margin: 0, fontSize: 18 }}>{customizingItem.name} · Customize</h2>
+              <button type="button" aria-label="Close customization" onClick={() => setCustomizing(null)} style={{ ...buttonStyle, padding: "4px 9px" }}>×</button>
+            </div>
+            {customizationVariants.length > 0 && (
+              <div style={{ marginTop: 14 }}>
+                <strong style={{ display: "block", marginBottom: 7, fontSize: 12 }}>Choose portion</strong>
+                <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+                  {customizationVariants.map(([portion, price]) => (
+                    <button key={portion} type="button" aria-pressed={customizing.portion === portion} onClick={() => {
+                      if (!customizing.cartId && customizationAddons.length === 0) {
+                        const kitchenNote = [...(customizing.selectedKitchenNotes || []), String(customizing.kitchenFreeText || "").trim()].filter(Boolean).join(" · ");
+                        const lineId = makeBillingLineKey(customizing.itemId, portion, customizing.selectedAddons || [], kitchenNote);
+                        setQty(lineId, (cart[lineId] || 0) + 1);
+                        setCustomizing(null);
+                      } else {
+                        setCustomizing(previous => ({ ...previous, portion }));
+                      }
+                    }} style={{ border: `1px solid ${customizing.portion === portion ? C.gold : C.line}`, borderRadius: 20, padding: "8px 11px", background: customizing.portion === portion ? C.gold : C.cardAlt, color: C.ink, fontSize: 12, fontWeight: 800, cursor: "pointer" }}>{portion} · {inr(price)}{!customizing.cartId && customizationAddons.length === 0 ? " · Add" : ""}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {customizationAddons.length > 0 && (
+              <div style={{ marginTop: 14 }}>
+                <strong style={{ display: "block", marginBottom: 7, fontSize: 12 }}>Optional add-ons</strong>
+                <div style={{ display: "grid", gap: 5 }}>
+                  {customizationAddons.map((addon, index) => {
+                    const checked = (customizing.selectedAddons || []).some(selected => selected.name === addon.name);
+                    return (
+                      <label key={`${addon.name}-${index}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px", borderRadius: 8, background: C.cardAlt, fontSize: 12, cursor: "pointer" }}>
+                        <input type="checkbox" checked={checked} onChange={event => {
+                          const isChecked = event.currentTarget.checked;
+                          setCustomizing(previous => ({
+                            ...previous,
+                            selectedAddons: isChecked
+                              ? [...previous.selectedAddons, { name: addon.name, price: Number(addon.price) || 0 }]
+                              : previous.selectedAddons.filter(selected => selected.name !== addon.name),
+                          }));
+                        }} />
+                        <span style={{ flex: 1 }}>{addon.name}</span><strong>+{inr(addon.price)}</strong>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <div style={{ marginTop: 14 }}>
+              <strong style={{ display: "block", marginBottom: 7, fontSize: 12 }}>Kitchen notes (KOT only)</strong>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {BILLING_KITCHEN_NOTE_PRESETS.map(note => {
+                  const selected = (customizing.selectedKitchenNotes || []).includes(note);
+                  return <button key={note} type="button" aria-pressed={selected} onClick={() => setCustomizing(previous => ({
+                    ...previous,
+                    selectedKitchenNotes: selected
+                      ? previous.selectedKitchenNotes.filter(value => value !== note)
+                      : [...previous.selectedKitchenNotes, note],
+                  }))} style={{ border: `1px solid ${selected ? C.gold : C.line}`, borderRadius: 16, padding: "6px 9px", background: selected ? C.gold : C.cardAlt, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer" }}>{note}</button>;
+                })}
+              </div>
+              <textarea value={customizing.kitchenFreeText} maxLength={100} onChange={event => setCustomizing(previous => ({ ...previous, kitchenFreeText: event.target.value }))} placeholder="Optional short kitchen note" rows={2} style={{ width: "100%", boxSizing: "border-box", marginTop: 8, padding: 9, borderRadius: 8, border: `1px solid ${C.line}`, background: C.bg, color: C.ink, font: "inherit", fontSize: 12 }} />
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 14 }}>
+              <strong style={{ color: C.gold }}>Unit price · {inr(customizationBasePrice + customizationAddonTotal)}</strong>
+              <button type="button" disabled={customizationVariants.length > 0 && !customizing.portion} onClick={applyCustomization} style={{ ...buttonStyle, background: C.gold, color: "#fff" }}>{customizing.cartId ? "Update item" : "Add to order"}</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {orderMode === "dine_in" && runningOrders.length > 0 && !existingOrder && (
         <div className="ep-pos-running">
@@ -5009,10 +5296,20 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </div>
             </div>
           )}
+          {!(isMobile && mobileBillingTab === "payment") && fastMovingItems.length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 7, overflowX: "auto", padding: "5px 0", width: "100%", flex: "0 0 auto" }} aria-label="Fast Moving dishes">
+              <strong style={{ color: C.gold, fontSize: 11, whiteSpace: "nowrap" }}>⚡ Fast Moving</strong>
+              {fastMovingItems.map(item => (
+                <button key={`fast-${item.id}`} type="button" onClick={() => addMenuItem(item)} style={{ flex: "0 0 auto", border: `1px solid ${C.line}`, borderRadius: 18, padding: "6px 10px", background: C.card, color: C.ink, fontSize: 11, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
+                  {item.favorite ? "⭐ " : ""}{item.name} · {inr(item.price)}
+                </button>
+              ))}
+            </div>
+          )}
           {!(isMobile && mobileBillingTab === "payment") && showFav && favItems.length > 0 && !search.trim() && (
             <div className="ep-pos-favourites">
               {favItems.map(m => (
-                <button key={"fav" + m.id} onClick={() => setQty(m.id, (cart[m.id] || 0) + 1)}>{pinnedIds.includes(m.id) ? "📌" : "⭐"} {m.name}{cart[m.id] ? " ×" + cart[m.id] : ""}</button>
+                <button key={"fav" + m.id} onClick={() => addMenuItem(m)}>{pinnedIds.includes(m.id) ? "📌" : "⭐"} {m.name}{Object.entries(cart).some(([lineId, qty]) => readBillingLineKey(lineId).itemId === m.id && Number(qty) > 0) ? ` ×${Object.entries(cart).reduce((sum, [lineId, qty]) => sum + (readBillingLineKey(lineId).itemId === m.id ? Number(qty) || 0 : 0), 0)}` : ""}</button>
               ))}
             </div>
           )}
@@ -5041,10 +5338,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </div>
               <div className="ep-menu-grid ep-pos-menu-grid">
                 {filtered.map(m => {
-                  const q = cart[m.id] || 0;
+                  const q = Object.entries(cart).reduce((sum, [lineId, quantity]) => sum + (readBillingLineKey(lineId).itemId === m.id ? Number(quantity) || 0 : 0), 0);
                   const dietType = getMenuDietType(m);
                   return (
-                    <article key={m.id} role="button" tabIndex={0} aria-label={`Add ${m.name} to order`} className={`ep-pos-menu-card${q > 0 ? " is-selected" : ""}`} onClick={() => setQty(m.id, q + 1)} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setQty(m.id, q + 1); } }}>
+                    <article key={m.id} role="button" tabIndex={0} aria-label={`Add ${m.name} to order`} className={`ep-pos-menu-card${q > 0 ? " is-selected" : ""}`} onClick={() => addMenuItem(m)} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); addMenuItem(m); } }}>
                       {SHOW_MENU_IMAGES && (
                         <div className="ep-pos-menu-card__image">
                           <span aria-hidden="true">🍽️</span>
@@ -5060,9 +5357,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                           <strong className="ep-pos-menu-card__price">{inr(m.price)}</strong>
                           {q > 0 && (
                             <div className="ep-pos-stepper ep-pos-menu-card__stepper" aria-label={`Quantity for ${m.name}`}>
-                              <button type="button" onClick={event => { event.stopPropagation(); setQty(m.id, q - 1); }} aria-label={`Decrease ${m.name}`}>−</button>
+                              <button type="button" onClick={event => { event.stopPropagation(); changeMenuQuantity(m, -1); }} aria-label={`Decrease ${m.name}`}>−</button>
                               <span>{q}</span>
-                              <button type="button" onClick={event => { event.stopPropagation(); setQty(m.id, q + 1); }} aria-label={`Increase ${m.name}`}>+</button>
+                              <button type="button" onClick={event => { event.stopPropagation(); changeMenuQuantity(m, 1); }} aria-label={`Increase ${m.name}`}>+</button>
                             </div>
                           )}
                         </div>
@@ -5170,8 +5467,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             {cartItems.map(([id, q]) => {
               const m = resolveItem(id);
               if (!m) return null;
-              const existingQty = existingItems.filter(e => e.itemId === id).reduce((s, e) => s + e.qty, 0);
+              const existingQty = existingItems.filter(e => getOrderLineKey(e) === id).reduce((s, e) => s + e.qty, 0);
               const isNew = !!existingOrder && !addMoreMode && existingQty === 0;
+              const legacyNote = itemNotes[id] ?? itemNotes[readBillingLineKey(id).itemId] ?? "";
               return (
                 <div key={id} className={`ep-pos-cart-row${isNew ? " is-new" : ""}${SHOW_MENU_IMAGES ? "" : " no-image"}`}>
                   {SHOW_MENU_IMAGES && (
@@ -5180,12 +5478,15 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                       {m.image && <img src={m.image} alt="" loading="lazy" onError={event => { event.currentTarget.style.display = "none"; }} />}
                     </div>
                   )}
-                  <div className="ep-pos-cart-info">
+                  <div className="ep-pos-cart-info" style={{ flexDirection: "column", alignItems: "stretch" }}>
                     <div className="ep-pos-cart-name">
                       <span className="ep-pos-cart-title">{m.name}{m.portion ? " (" + m.portion + ")" : ""}</span>
                       {isNew && <span className="ep-pos-new-item">NEW</span>}
-                      <button type="button" className="ep-pos-note-toggle" aria-label={`${itemNotes[id] ? "Edit" : "Add"} note for ${m.name}`} title={itemNotes[id] || "Add note"} onClick={() => setNoteOpenId(noteOpenId === id ? null : id)}>{itemNotes[id] ? "✎" : "＋"}</button>
+                      <button type="button" className="ep-pos-note-toggle" aria-label={`Customize ${m.name}`} title="Customize portion, add-ons & kitchen note" onClick={() => customizeCartItem(id)}>⚙</button>
+                      <button type="button" className="ep-pos-note-toggle" aria-label={`${legacyNote ? "Edit" : "Add"} preparation note for ${m.name}`} title={legacyNote || "Add preparation note"} onClick={() => setNoteOpenId(noteOpenId === id ? null : id)}>{legacyNote ? "✎" : "＋"}</button>
                     </div>
+                    {(m.selectedAddons || []).map((addon, addonIndex) => <div key={`${addon.name}-${addonIndex}`} style={{ marginLeft: 8, color: C.gray, fontSize: 10, lineHeight: 1.25 }}>+ {addon.name}</div>)}
+                    {m.kitchenNote && <div style={{ marginLeft: 8, color: C.red, fontSize: 10, fontWeight: 800, lineHeight: 1.25 }}>Kitchen: {m.kitchenNote}</div>}
                   </div>
                   <div className="ep-pos-cart-controls">
                     <div className="ep-pos-stepper">
@@ -5199,7 +5500,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   </div>
                   <button type="button" className="ep-pos-rate ep-pos-cart-edit" aria-label={`Edit price for ${m.name}`} title={`Unit price ${inr(rates[id] ?? m.price)}`} onClick={() => editRate(id, rates[id] ?? m.price, m.name)}>✎</button>
                   <button type="button" className="ep-pos-remove-item" aria-label={`Remove ${m.name}`} onClick={() => setQty(id, 0)}>×</button>
-                  {noteOpenId === id && <input className="ep-pos-note-input" aria-label={`Note for ${m.name}`} placeholder="Add preparation note..." value={itemNotes[id] || ""} onChange={event => setItemNotes(previous => ({ ...previous, [id]: event.target.value }))} />}
+                  {noteOpenId === id && <input className="ep-pos-note-input" aria-label={`Note for ${m.name}`} placeholder="Add preparation note..." value={legacyNote} onChange={event => setItemNotes(previous => ({ ...previous, [id]: event.target.value }))} />}
                 </div>
               );
             })}
@@ -5208,7 +5509,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           <div className="ep-order-footer ep-pos-order-footer" style={{ flex: "0 0 auto", flexDirection: "column", alignItems: "stretch", padding: "2px 8px", background: C.light, borderTop: `1px solid ${C.line}`, boxShadow: "0 -6px 14px rgba(0,0,0,0.16)" }}>
             {!addMoreMode && (
               <div className="ep-order-extras ep-pos-billing-rates">
-                <button type="button" className="ep-order-extras-row ep-pos-detail-trigger" onClick={() => { setDiscountDraft(String(discount || 0)); setBillingDetail("discount"); }}>
+                <button type="button" className="ep-order-extras-row ep-pos-detail-trigger" onClick={() => { setDiscountDraft(String(discount || 0)); setDiscountReasonDraft(discountReason || ""); setBillingDetail("discount"); }}>
                   <span>Discount</span>
                   <strong>{discount ? `${discount}% · -${inr(discAmt)}` : "None"} <span aria-hidden="true">›</span></strong>
                 </button>
@@ -5367,6 +5668,16 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   <span>Cash discount</span>
                   <input aria-label="Cash discount" type="number" min={0} max={grossSub - discAmt + gstAmt} value={cashDiscount || ""} onChange={e => setCashDiscount(Math.min(grossSub - discAmt + gstAmt, Math.max(0, Number(e.target.value) || 0)))} placeholder="₹" />
                 </label>
+                {discountPreviewRate > 0 && (
+                  <div style={{ margin: "10px 0" }}>
+                    <strong style={{ display: "block", marginBottom: 7, color: C.ink, fontSize: 12 }}>Discount reason</strong>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {["Regular", "Owner Comp", "Complaint", "Staff Meal", "Other"].map(reason => (
+                        <button key={reason} type="button" aria-pressed={discountReasonDraft === reason} onClick={() => setDiscountReasonDraft(reason)} style={{ border: `1px solid ${discountReasonDraft === reason ? C.gold : C.line}`, borderRadius: 16, padding: "6px 9px", background: discountReasonDraft === reason ? C.gold : C.card, color: discountReasonDraft === reason ? "#fff" : C.ink, fontSize: 11, fontWeight: 800, cursor: "pointer" }}>{reason}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="ep-pos-detail-preview">
                   <div><span>Subtotal</span><strong>{inr(grossSub)}</strong></div>
                   <div><span>Discount amount</span><strong>-{inr(discountPreviewAmount)}</strong></div>
@@ -5374,8 +5685,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 </div>
                 {!isOwner && <p className="ep-pos-detail-notice">Discount sirf owner de sakta hai.</p>}
                 <div className="ep-pos-detail-actions">
-                  <button type="button" disabled={!isOwner} onClick={() => { setDiscount(0); setBillingDetail(null); }}>Remove</button>
-                  <button type="button" disabled={!isOwner} onClick={() => { setDiscount(discountPreviewRate); setBillingDetail(null); }}>Apply</button>
+                  <button type="button" disabled={!isOwner} onClick={() => { setDiscount(0); setDiscountReason(""); setDiscountReasonDraft(""); setBillingDetail(null); }}>Remove</button>
+                  <button type="button" disabled={!isOwner || (discountPreviewRate > 0 && !discountReasonDraft)} onClick={() => { setDiscount(discountPreviewRate); setDiscountReason(discountPreviewRate > 0 ? discountReasonDraft : ""); setBillingDetail(null); }}>Apply</button>
                 </div>
               </>
             ) : (
