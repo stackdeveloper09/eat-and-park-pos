@@ -4007,6 +4007,27 @@ function applyParcelRate(price, orderType, enabled, percent) {
   return Math.round(basePrice * (1 + markupPercent / 100));
 }
 
+function upsellComplementGroup(item) {
+  const text = `${item?.category || ""} ${item?.name || ""}`.toLowerCase();
+  if (/drink|beverage|coffee|tea|juice|shake|lassi|soda|पेय|चाय/.test(text)) return "drinks";
+  if (/bread|roti|naan|kulcha|paratha|chapati|भटूरा|रोटी/.test(text)) return "breads";
+  if (/side|raita|salad|papad|pickle|starter|fries|soup|accompaniment|रायता|सलाद/.test(text)) return "sides";
+  return "";
+}
+
+function upsellDefaultPortion(item) {
+  const variants = item?.variants && typeof item.variants === "object" ? Object.keys(item.variants) : [];
+  return item?.portion || variants[0] || "";
+}
+
+function upsellBasePrice(item) {
+  const portion = upsellDefaultPortion(item);
+  const variantPrice = Number(item?.variants?.[portion]);
+  return portion && Number.isFinite(variantPrice)
+    ? variantPrice
+    : Number(item?.basePrice ?? item?.price) || 0;
+}
+
 const SETTLE_MAX_RS = 50;
 const SETTLE_MAX_PCT = 5;
 const BILLING_KITCHEN_NOTE_PRESETS = ["Less Spicy", "Extra Spicy", "No Onion/Garlic", "Less Oil", "Pack Separate"];
@@ -4432,6 +4453,35 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       : menu.filter(item => item.available !== false).sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0));
     return source.slice(0, 8);
   }, [menu, orders]);
+  const upsellLearning = useMemo(() => {
+    const itemIdByName = new Map(menu.map(item => [String(item.name || "").trim().toLowerCase(), String(item.id || "")]));
+    const coOccurrence = new Map();
+    const popularity = new Map();
+    orders.forEach(order => {
+      const status = String(order.status || "").toLowerCase();
+      if (["cancelled", "deleted", "voided"].includes(status) || order.deleted === true || order.isDeleted === true || order.deletedAt) return;
+      const orderedIds = new Set();
+      (Array.isArray(order.items) ? order.items : []).forEach(item => {
+        const name = String(item.name || item.item || item.title || "").trim().toLowerCase();
+        const itemId = String(item.itemId || item.id || itemIdByName.get(name) || "").trim();
+        if (!itemId) return;
+        orderedIds.add(itemId);
+        const quantity = Number(item.qty ?? item.quantity ?? item.count);
+        popularity.set(itemId, (popularity.get(itemId) || 0) + (Number.isFinite(quantity) && quantity > 0 ? quantity : 1));
+      });
+      orderedIds.forEach(itemId => {
+        let related = coOccurrence.get(itemId);
+        if (!related) {
+          related = new Map();
+          coOccurrence.set(itemId, related);
+        }
+        orderedIds.forEach(otherId => {
+          if (otherId !== itemId) related.set(otherId, (related.get(otherId) || 0) + 1);
+        });
+      });
+    });
+    return { coOccurrence, popularity };
+  }, [menu, orders]);
   const categories = useMemo(() => ["All", ...Array.from(new Set(menu.map(m => m.category).filter(Boolean)))], [menu]);
   const categoryCounts = useMemo(() => menu.reduce((counts, item) => {
     if (item.available === false) return counts;
@@ -4488,6 +4538,32 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     const line = readBillingLineKey(lineId);
     return qty > 0 && (menu.some(item => item.id === line.itemId) || existingItems.some(item => item.itemId === line.itemId));
   });
+  const suggestedUpsellItems = useMemo(() => {
+    if (!cartItems.length) return [];
+    const cartItemIds = new Set(Object.entries(cart)
+      .filter(([, quantity]) => Number(quantity) > 0)
+      .map(([lineId]) => readBillingLineKey(lineId).itemId));
+    const candidates = menu.filter(item => item.available !== false && !cartItemIds.has(String(item.id)));
+    const scores = candidates.map(item => ({
+      item,
+      score: [...cartItemIds].reduce((sum, itemId) => sum + (upsellLearning.coOccurrence.get(itemId)?.get(String(item.id)) || 0), 0),
+    })).sort((a, b) => b.score - a.score || String(a.item.name || "").localeCompare(String(b.item.name || "")));
+    const strongMatches = scores.filter(entry => entry.score >= 2).slice(0, 4);
+    if (strongMatches.length) return strongMatches.map(entry => entry.item);
+
+    const cartGroups = new Set([...cartItemIds]
+      .map(itemId => menu.find(item => String(item.id) === itemId))
+      .filter(Boolean)
+      .map(upsellComplementGroup)
+      .filter(Boolean));
+    return candidates
+      .filter(item => {
+        const group = upsellComplementGroup(item);
+        return group && !cartGroups.has(group) && (upsellLearning.popularity.get(String(item.id)) || 0) > 0;
+      })
+      .sort((a, b) => (upsellLearning.popularity.get(String(b.id)) || 0) - (upsellLearning.popularity.get(String(a.id)) || 0))
+      .slice(0, 3);
+  }, [cart, cartItems.length, menu, upsellLearning]);
   const buildOrderItem = (lineId, qty, kotNumber) => {
     const line = readBillingLineKey(lineId);
     const item = resolveItem(lineId);
@@ -4625,6 +4701,11 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     }
     const lineId = makeBillingLineKey(item.id, item.portion || "", [], "");
     setQty(lineId, (cart[lineId] || 0) + 1);
+  };
+
+  const addUpsellSuggestion = item => {
+    const lineId = makeBillingLineKey(item.id, upsellDefaultPortion(item), [], "");
+    setQty(lineId, (Number(cart[lineId]) || 0) + 1);
   };
 
   const changeMenuQuantity = (item, delta) => {
@@ -5623,6 +5704,16 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               {fastMovingItems.map(item => (
                 <button key={`fast-${item.id}`} type="button" onClick={() => addMenuItem(item)} style={{ flex: "0 0 auto", border: `1px solid ${C.line}`, borderRadius: 18, padding: "6px 10px", background: C.card, color: C.ink, fontSize: 11, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
                   {item.favorite ? "⭐ " : ""}{item.name} · {inr(activeMenuPrice(item.price))}
+                </button>
+              ))}
+            </div>
+          )}
+          {!(isMobile && mobileBillingTab === "payment") && cartItems.length >= 1 && suggestedUpsellItems.length > 0 && (
+            <div aria-label="Often ordered together" style={{ height: 34, minHeight: 34, maxHeight: 34, width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", gap: 6, overflowX: "auto", overflowY: "hidden", flexWrap: "nowrap", whiteSpace: "nowrap", flex: "0 0 34px" }}>
+              <strong style={{ flex: "0 0 auto", color: C.gold, fontSize: 10, whiteSpace: "nowrap" }}>💡 Often together:</strong>
+              {suggestedUpsellItems.map(item => (
+                <button key={`upsell-${item.id}`} type="button" onClick={() => addUpsellSuggestion(item)} style={{ height: 27, flex: "0 0 auto", padding: "0 9px", border: `1px solid ${C.line}`, borderRadius: 16, background: C.card, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
+                  + {item.name} · {inr(activeMenuPrice(upsellBasePrice(item)))}
                 </button>
               ))}
             </div>
