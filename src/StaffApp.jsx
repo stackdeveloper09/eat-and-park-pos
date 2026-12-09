@@ -5186,6 +5186,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     ? Number(customizingItem?.variants?.[customizing?.portion]) || 0
     : Number(customizingItem?.price) || 0;
   const customizationAddonTotal = (customizing?.selectedAddons || []).reduce((sum, addon) => sum + (Number(addon.price) || 0), 0);
+  const buttonStyle = { border: `1px solid ${C.line}`, borderRadius: 8, padding: "8px 12px", background: C.cardAlt, color: C.ink, fontSize: 12, fontWeight: 800, cursor: "pointer" };
 
   return (
     <div className="ep-billing-root ep-pos-root" style={{ position: "fixed", inset: 0, background: C.bg, zIndex: 100, display: "flex", flexDirection: "column", animation: "fadeIn 0.2s" }}>
