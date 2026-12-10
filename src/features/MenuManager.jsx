@@ -520,6 +520,35 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     }
   };
 
+  const exportCurrentMenu = () => {
+    if (!menu.length) return;
+    try {
+      const headers = ["name", "category", "price", "veg"];
+      const csvCell = (value) => `"${String(value ?? "").replace(/"/g, "\"\"")}"`;
+      const rows = menu.map((item) => [
+        item.name,
+        item.category,
+        item.price,
+        item.veg !== false && item.isVeg !== false ? "veg" : "non-veg",
+      ]);
+      const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+      const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const date = new Date();
+      const localDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      link.href = url;
+      link.download = `eat-and-park-current-menu-${localDate}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      console.error("Current menu CSV export failed:", caught);
+      setError(`Could not export current menu: ${caught.message || "browser error"}`);
+    }
+  };
+
   const saveParcelPricing = async () => {
     const percent = Number(parcelMarkupDraftPercent);
     if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
@@ -554,6 +583,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
           </div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
             <button type="button" onClick={downloadTemplate} style={buttonStyle}>Download CSV template</button>
+            <button type="button" disabled={menu.length === 0} onClick={exportCurrentMenu} style={{ ...buttonStyle, opacity: menu.length ? 1 : 0.55, cursor: menu.length ? "pointer" : "not-allowed" }}>⬇ Export Current Menu (CSV)</button>
             <button type="button" onClick={() => fileInput.current?.click()} style={{ ...buttonStyle, background: C.gold, color: "#fff" }}>Bulk Upload CSV</button>
             <button type="button" disabled={busy !== "" || selectedCount === 0} onClick={() => void deleteSelected()} style={{ ...buttonStyle, borderColor: C.red, color: "#FCA5A5", opacity: selectedCount ? 1 : 0.55 }}>
               {busy === "delete-selected" ? "Deleting…" : `Delete Selected (${selectedCount})`}
