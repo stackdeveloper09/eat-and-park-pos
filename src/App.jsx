@@ -8201,6 +8201,13 @@ function RestaurantApp() {
     () => (isDussehraMode ? dussehraMenu : menu).map((m) => ({ ...m, available: !unavail.includes(m.id) })),
     [isDussehraMode, dussehraMenu, menu, unavail]
   );
+  const tableQrIsCabin = Array.isArray(cabinPricing?.cabinTables)
+    && cabinPricing.cabinTables.some(cabinTable => Number(cabinTable) === Number(table));
+  const tableQrPriceFor = useCallback(
+    price => tableQrIsCabin && cabinPricing?.enabled === true ? applyCabinTablePrice(price, cabinPricing) : Number(price) || 0,
+    [tableQrIsCabin, cabinPricing],
+  );
+  const tableQrLandingActive = role === "customer" && tableQrEntry && customerScreen !== "order";
   const currentCategories = isDussehraMode ? DUSSEHRA_CATEGORIES : categories;
   const [flashSaleItems, setFlashSaleItems] = useState([
     { id: 'mf207', name: 'Fish Curry (4 pc)', price: 220, discountPrice: 179, stock: 10, active: true }
@@ -8756,6 +8763,21 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
     try { await updateDoc(doc(db, "orders", orderId), { status: "cancelled", cancelledAt: Date.now(), cancelledBy: "staff" }); addDoc(collection(db, "auditLogs"), { orderId, action: "cancel", by: (auth.currentUser && auth.currentUser.email) || "?", at: Date.now() }).catch(() => {});  } catch (e) { console.error(e); }
   };
 
+  if (loading && tableQrLandingActive) {
+    return (
+      <div style={{ position: "fixed", inset: 0, zIndex: 10000, overflow: "auto" }}>
+        <TableQrExperience
+          screen={customerScreen}
+          table={table}
+          isCabin={tableQrIsCabin}
+          menu={currentMenu}
+          priceFor={tableQrPriceFor}
+          onScreenChange={changeCustomerScreen}
+        />
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div role="status" aria-label="Loading Eat and Park POS" style={{ minHeight: "100vh", maxWidth: 480, margin: "0 auto", padding: 16, background: "var(--ep-bg)" }}>
@@ -8772,11 +8794,27 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
     <ErrorBoundary>
       <div className="" style={{ minHeight: "100vh", background: "var(--bg-color, #FAFAF8)", color: COLORS.ink, fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
         <style>{FONTS}</style>
-        {!online && (<div style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 9999, background: COLORS.error, color: "#fff", textAlign: "center", padding: "6px 8px", fontWeight: 800, fontSize: 13 }}>📵 Internet nahi hai — order / KOT abhi nahi jayega</div>)}
+        {!online && !tableQrLandingActive && (<div style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 9999, background: COLORS.error, color: "#fff", textAlign: "center", padding: "6px 8px", fontWeight: 800, fontSize: 13 }}>📵 Internet nahi hai — order / KOT abhi nahi jayega</div>)}
         <div className="app-content">
   
   
-  {role === "customer" && <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} cabinPricing={cabinPricing} tableQrEntry={tableQrEntry} customerScreen={customerScreen} onCustomerScreenChange={changeCustomerScreen} /></ErrorBoundary>}
+  {role === "customer" && (
+    <div style={tableQrLandingActive ? { display: "none" } : undefined} aria-hidden={tableQrLandingActive}>
+      <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} cabinPricing={cabinPricing} tableQrEntry={tableQrEntry && !tableQrLandingActive} customerScreen={customerScreen} onCustomerScreenChange={changeCustomerScreen} /></ErrorBoundary>
+    </div>
+  )}
+  {tableQrLandingActive && (
+    <div style={{ position: "fixed", inset: 0, zIndex: 10000, overflow: "auto" }}>
+      <TableQrExperience
+        screen={customerScreen}
+        table={table}
+        isCabin={tableQrIsCabin}
+        menu={currentMenu}
+        priceFor={tableQrPriceFor}
+        onScreenChange={changeCustomerScreen}
+      />
+    </div>
+  )}
   
   {role === "staff" && <ErrorBoundary key="staff"><StaffView menu={currentMenu} orders={orders} placeOrder={placeOrder} categories={currentCategories} setMenuState={setMenuState} advanceStatus={advanceStatus} requestPinPrompt={requestPinPrompt} calls={calls} resolveCall={resolveCall} cancelOrderByStaff={cancelOrderByStaff} settings={settings} /></ErrorBoundary>}
   
@@ -8784,7 +8822,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   
   {/* (Removed unreachable fallback — role is always one of customer/staff/admin) */}
 </div>
-        {showPinModal && (
+        {showPinModal && !tableQrLandingActive && (
           <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={closeLoginModal}>
             <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", padding: "28px", borderRadius: 20, width: "90%", maxWidth: 340, textAlign: "center" }} className="slide-up">
               <div style={{ fontSize: 36, marginBottom: 16 }}>🔒</div>
