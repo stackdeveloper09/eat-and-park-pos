@@ -636,6 +636,122 @@
   white-space: nowrap;
 }
 
+.table-qr-featured-intro {
+  margin: 12px 0 0;
+  color: var(--table-qr-muted);
+  font-family: Georgia, serif;
+  font-size: 13px;
+  font-style: italic;
+  text-align: center;
+}
+
+.table-qr-items {
+  display: grid;
+  gap: 10px;
+}
+
+.table-qr-dish-card {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 11px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid rgba(212, 175, 55, .2);
+  border-radius: 12px;
+  background: linear-gradient(145deg, #1b1e26, #15171d);
+  box-shadow: inset 0 1px rgba(255, 255, 255, .025), 0 5px 16px rgba(0, 0, 0, .13);
+}
+
+.table-qr-dish-card.is-unavailable {
+  opacity: .58;
+}
+
+.table-qr-dish-photo {
+  display: grid;
+  width: 76px;
+  height: 76px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(212, 175, 55, .25);
+  border-radius: 9px;
+  background: radial-gradient(circle, rgba(212, 175, 55, .12), #111216 75%);
+}
+
+.table-qr-dish-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.table-qr-dish-photo-fallback {
+  color: var(--table-qr-gold);
+  font-size: 27px;
+  text-shadow: 0 0 18px rgba(212, 175, 55, .25);
+}
+
+.table-qr-dish-details {
+  display: grid;
+  align-content: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.table-qr-dish-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.table-qr-dish-title > strong {
+  flex: 1;
+  min-width: 0;
+  color: var(--table-qr-ink);
+  font-family: Inter, "Plus Jakarta Sans", sans-serif;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.table-qr-dish-title .table-qr-diet-dot {
+  flex: 0 0 11px;
+  margin-top: 3px;
+}
+
+.table-qr-bestseller-pill {
+  flex: 0 0 auto;
+  padding: 3px 5px;
+  border: 1px solid rgba(212, 175, 55, .35);
+  border-radius: 99px;
+  color: var(--table-qr-gold);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.table-qr-dish-description {
+  color: var(--table-qr-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.table-qr-dish-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.table-qr-dish-price-row .table-qr-leader {
+  margin-left: 0;
+}
+
+.table-qr-dish-price-row .table-qr-price {
+  min-width: 0;
+  padding-left: 5px;
+}
+
 .table-qr-page-controls {
   position: fixed;
   z-index: 20;

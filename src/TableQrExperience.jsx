@@ -1,35 +1,131 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { doc, onSnapshot } from "firebase/firestore";
+import { db } from "./firebase";
 import "./TableQrExperience.css";
 
-const CATEGORY_PRIORITY = [
-  "chef",
-  "starter",
-  "main course",
-  "thali",
-  "mutton",
-  "chicken",
-  "tandoor",
-  "biryani",
-  "rice",
-  "bread",
-  "paneer",
-  "dal",
-  "soya",
-  "chinese",
-  "momos",
-  "pizza",
-  "maggi",
-  "soup",
-  "drink",
-  "shake",
-  "dessert",
-  "combo",
+const CATEGORY_FLOW = [
+  /chef|bestseller|best seller|combo/,
+  /soup/,
+  /starter|snack|appetizer|appetiser/,
+  /tandoor|kebab/,
+  /chinese|noodle|chowmein|fried rice/,
+  /non[\s-]?veg|chicken|mutton|egg|fish|meat/,
+  /veg|paneer/,
+  /dal|curry|curries/,
+  /biryani|rice|pulao/,
+  /bread|roti|naan|paratha/,
+  /raita|salad|side/,
+  /beverage|drink|shake|mocktail|lassi|tea|coffee|juice/,
+  /dessert|sweet|ice.?cream/,
 ];
 
 function categoryRank(category) {
   const normalized = String(category || "").toLowerCase();
-  const index = CATEGORY_PRIORITY.findIndex((part) => normalized.includes(part));
-  return index < 0 ? CATEGORY_PRIORITY.length : index;
+  const index = CATEGORY_FLOW.findIndex((pattern) => pattern.test(normalized));
+  return index < 0 ? CATEGORY_FLOW.length : index;
+}
+
+function sortItems(items) {
+  return [...items].sort((a, b) => {
+    const aOrder = a.menuBookOrder;
+    const bOrder = b.menuBookOrder;
+    const aHasOrder = aOrder != null && Number.isFinite(Number(aOrder));
+    const bHasOrder = bOrder != null && Number.isFinite(Number(bOrder));
+    if (aHasOrder && bHasOrder) return Number(aOrder) - Number(bOrder) || String(a.name || "").localeCompare(String(b.name || ""));
+    if (aHasOrder) return -1;
+    if (bHasOrder) return 1;
+    return String(a.name || "").localeCompare(String(b.name || ""));
+  });
+}
+
+const DISH_PHOTOS = [
+  [/baby[\s-]?corn/i, "photo-1512621776951-a57141f2eefd"],
+  [/paneer|butter masala|chilli/i, "photo-1603894584373-5ac82b2ae398"],
+  [/manchurian|fried rice/i, "photo-1512058564366-18510be2db19"],
+  [/noodle|chowmein/i, "photo-1569718212165-3a8278d5f624"],
+  [/biryani|pulao/i, "photo-1589302168068-964664d93dc0"],
+  [/chicken|mutton|tandoori|tikka|kebab/i, "photo-1599487488170-d11ec9c172f0"],
+  [/momos/i, "photo-1563245372-f21724e3856d"],
+  [/dal|soup|raita/i, "photo-1547592180-85f173990554"],
+  [/naan|roti|paratha/i, "photo-1567188040759-fb8a883dc6d8"],
+  [/roll/i, "photo-1626700051175-6818013e1d4f"],
+  [/shake|lassi|mocktail|drink|tea|coffee/i, "photo-1551024709-8f23befc6f87"],
+  [/gulab jamun|dessert|ice cream/i, "photo-1563805042-7684c019e1cb"],
+  [/salad/i, "photo-1546069901-ba9599a7e63c"],
+];
+const CATEGORY_PHOTOS = [
+  [/soup|dal|raita/i, "photo-1547592180-85f173990554"],
+  [/starter|snack|appetizer|tandoor|kebab/i, "photo-1599487488170-d11ec9c172f0"],
+  [/chinese|noodle|rice/i, "photo-1512058564366-18510be2db19"],
+  [/biryani/i, "photo-1589302168068-964664d93dc0"],
+  [/bread|roti|naan|paratha/i, "photo-1567188040759-fb8a883dc6d8"],
+  [/drink|beverage|shake|tea|coffee|lassi/i, "photo-1551024709-8f23befc6f87"],
+  [/dessert|sweet|ice.?cream/i, "photo-1563805042-7684c019e1cb"],
+];
+const PIECE_COUNT = /\b\d+\s*(?:pc|pcs|piece|pieces)\b/i;
+const COUNTABLE_DISH = /\b(momos?|tikka|kebabs?|lollipop|wings?|spring[\s-]?rolls?|rolls?|samosas?|cutlets?|rotis?|naans?)\b/i;
+const PIECE_COUNT_DISH = /\b(baby[\s-]?corn|chilli[\s-]?paneer|manchurian|noodles?|chowmein|fried[\s-]?rice|biryani|curry|masala|kadhai|handi|dal|gravy|soup)\b/i;
+
+function photoForItem(item) {
+  const source = `${item.name || ""} ${item.category || ""}`;
+  const match = DISH_PHOTOS.find(([pattern]) => pattern.test(source));
+  const categoryMatch = CATEGORY_PHOTOS.find(([pattern]) => pattern.test(String(item.category || "")));
+  const photoId = match?.[1] || categoryMatch?.[1];
+  return photoId ? `https://images.unsplash.com/${photoId}?auto=format&fit=crop&w=600&q=80` : "";
+}
+
+function displayNameFor(item) {
+  if (item.menuBookDisplayName?.trim()) return item.menuBookDisplayName.trim();
+  if (!COUNTABLE_DISH.test(item.name || "") && PIECE_COUNT_DISH.test(item.name || "")) {
+    return String(item.name || "").replace(/\s*[-–—]?\s*\b\d+\s*(?:pc|pcs|piece|pieces)\b/gi, "").trim();
+  }
+  return item.name;
+}
+
+function portionFor(item) {
+  if (item.portionLabel === "None") return "";
+  if (item.portionLabel === "Custom") return item.portionLabelCustom || item.portion || "";
+  if (item.portionLabel) return item.portionLabel;
+  const source = `${item.name || ""} ${item.portion || ""}`;
+  if (!COUNTABLE_DISH.test(source) && PIECE_COUNT_DISH.test(source) && PIECE_COUNT.test(source)) {
+    const hasHalf = ["halfPrice", "priceHalf", "half"].some((key) => item[key] != null && item[key] !== "" && Number.isFinite(Number(item[key])));
+    const hasFull = ["fullPrice", "priceFull", "full"].some((key) => item[key] != null && item[key] !== "" && Number.isFinite(Number(item[key])));
+    return hasHalf && hasFull ? "Half / Full" : "1 Plate";
+  }
+  return item.portion || "";
+}
+
+function MenuBookDishCard({ item, priceFor }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const imageUrl = item.imageUrl || item.image || photoForItem(item);
+  useEffect(() => setImageFailed(false), [imageUrl]);
+  const veg = item.veg === true || item.isVeg === true;
+  const nonVeg = item.veg === false || item.isVeg === false;
+  return (
+    <article className={`table-qr-dish-card${item.available === false ? " is-unavailable" : ""}`}>
+      <div className="table-qr-dish-photo">
+        {imageUrl && !imageFailed ? (
+          <img src={imageUrl} alt={displayNameFor(item) || "Menu item"} loading="lazy" onError={() => setImageFailed(true)} />
+        ) : (
+          <span className="table-qr-dish-photo-fallback" aria-hidden="true">✦</span>
+        )}
+      </div>
+      <div className="table-qr-dish-details">
+        <div className="table-qr-dish-title">
+          <span className={`table-qr-diet-dot ${veg ? "is-veg" : nonVeg ? "is-nonveg" : "is-unspecified"}`} title={veg ? "Vegetarian" : nonVeg ? "Non-vegetarian" : "Dietary type not specified"} />
+          <strong>{displayNameFor(item)}</strong>
+          {item.isBestseller === true && <span className="table-qr-bestseller-pill">★ Bestseller</span>}
+        </div>
+        {portionFor(item) && <span className="table-qr-portion">{portionFor(item)}</span>}
+        {item.description && <span className="table-qr-dish-description">{item.description}</span>}
+        <div className="table-qr-dish-price-row">
+          <span className="table-qr-leader" aria-hidden="true" />
+          <strong className="table-qr-price">₹{Number(priceFor(item.price) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</strong>
+        </div>
+        {item.available === false && <span className="table-qr-unavailable-label">Currently unavailable</span>}
+      </div>
+    </article>
+  );
 }
 
 function TableBadge({ table, isCabin }) {
@@ -63,16 +159,48 @@ export default function TableQrExperience({
 }) {
   const [page, setPage] = useState(0);
   const [contentsOpen, setContentsOpen] = useState(false);
+  const [savedCategoryOrder, setSavedCategoryOrder] = useState([]);
   const touchStart = useRef(null);
+  useEffect(() => {
+    if (screen !== "menu") return undefined;
+    return onSnapshot(
+      doc(db, "settings", "menu"),
+      (snapshot) => {
+        const order = snapshot.data()?.menuBookCategoryOrder;
+        setSavedCategoryOrder(Array.isArray(order) ? order : []);
+      },
+      (error) => console.error("Unable to load Menu Book category order:", error),
+    );
+  }, [screen]);
   const categories = useMemo(() => {
-    const names = [...new Set((menu || []).map((item) => item.category).filter(Boolean))];
-    return names.sort((a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b));
-  }, [menu]);
+    const names = [...new Set((menu || [])
+      .filter((item) => item.hideInMenuBook !== true)
+      .map((item) => item.category)
+      .filter(Boolean))];
+    if (!savedCategoryOrder.length) {
+      return names.sort((a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b));
+    }
+    const ranks = new Map(savedCategoryOrder.map((category, index) => [category, index]));
+    return names.sort((a, b) => {
+      const aRank = ranks.has(a) ? ranks.get(a) : Number.MAX_SAFE_INTEGER;
+      const bRank = ranks.has(b) ? ranks.get(b) : Number.MAX_SAFE_INTEGER;
+      return aRank - bRank || categoryRank(a) - categoryRank(b) || a.localeCompare(b);
+    });
+  }, [menu, savedCategoryOrder]);
   const pages = useMemo(
-    () => categories.map((category) => ({
-      category,
-      items: (menu || []).filter((item) => item.category === category),
-    })),
+    () => {
+      const visibleItems = (menu || []).filter((item) => item.hideInMenuBook !== true);
+      const featured = sortItems(visibleItems.filter((item) => item.isBestseller === true));
+      const categoryPages = categories.map((category) => ({
+        category,
+        title: category,
+        items: sortItems(visibleItems.filter((item) => item.category === category)),
+      }));
+      return [
+        ...(featured.length ? [{ category: "chef-picks", title: "Chef’s Picks / Bestsellers", items: featured, isFeatured: true }] : []),
+        ...categoryPages,
+      ];
+    },
     [categories, menu],
   );
   const totalPages = pages.length + 1;
@@ -171,21 +299,13 @@ export default function TableQrExperience({
           <article className="table-qr-page table-qr-category-page" key={pages[page - 1]?.category || page}>
             <div className="table-qr-category-heading">
               <span className="table-qr-eyebrow">FROM OUR KITCHEN</span>
-              <h1>{pages[page - 1]?.category || "Our Menu"}</h1>
+              <h1>{pages[page - 1]?.title || "Our Menu"}</h1>
               <span className="table-qr-ornament" aria-hidden="true">✦</span>
             </div>
+            {pages[page - 1]?.isFeatured && <p className="table-qr-featured-intro">A few guest favourites, chosen by our kitchen.</p>}
             <div className="table-qr-items">
               {(pages[page - 1]?.items || []).map((item) => (
-                <div className={`table-qr-menu-item${item.available === false ? " is-unavailable" : ""}`} key={item.id}>
-                  <span className={`table-qr-diet-dot ${item.veg === true ? "is-veg" : item.veg === false ? "is-nonveg" : "is-unspecified"}`} title={item.veg === true ? "Vegetarian" : item.veg === false ? "Non-vegetarian" : "Dietary type not specified"} />
-                  <span className="table-qr-menu-item-copy">
-                    <strong>{item.name}</strong>
-                    {item.portion && <span className="table-qr-portion">{item.portion}</span>}
-                    {item.available === false && <span className="table-qr-unavailable-label">Currently unavailable</span>}
-                  </span>
-                  <span className="table-qr-leader" aria-hidden="true" />
-                  <strong className="table-qr-price">₹{Number(priceFor(item.price) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</strong>
-                </div>
+                <MenuBookDishCard item={item} priceFor={priceFor} key={item.id || `${item.name}-${item.category}`} />
               ))}
             </div>
           </article>
@@ -210,7 +330,7 @@ export default function TableQrExperience({
             <button type="button" className="table-qr-content-link" onClick={() => { goToPage(0); setContentsOpen(false); }}>Cover <span>Page 1</span></button>
             {pages.map(({ category }, index) => (
               <button type="button" className="table-qr-content-link" key={category} onClick={() => { goToPage(index + 1); setContentsOpen(false); }}>
-                {category}<span>Page {index + 2}</span>
+                {pages[index].title}<span>Page {index + 2}</span>
               </button>
             ))}
           </section>

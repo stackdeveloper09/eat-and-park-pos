@@ -8,6 +8,7 @@ import StaffPayroll from "./Staff";
 import StaffPasswordChange from "./StaffPasswordChange";
 import VendorManagement from "./VendorManagement";
 import MenuManager from "./features/MenuManager";
+import MenuBookManager from "./MenuBookManager";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
@@ -1284,6 +1285,7 @@ function StaffAppInner() {
   const [orders, setOrders] = useState([]);
   const [dueOrders, setDueOrders] = useState([]);
   const [menu, setMenu] = useState([]);
+  const [menuBookManagerOpen, setMenuBookManagerOpen] = useState(false);
   const [parcelMarkupEnabled, setParcelMarkupEnabled] = useState(true);
   const [parcelMarkupPercent, setParcelMarkupPercent] = useState(10);
   const [cabinPricing, setCabinPricing] = useState({ enabled: false, cabinTables: [1, 2, 3, 4], adjustmentDirection: "increase", adjustmentType: "percent", value: 10 });
@@ -1875,7 +1877,13 @@ function StaffAppInner() {
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} />}
         {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} canManageVendorRates={["admin", "owner"].includes(roleKey)} />}
-        {activeTab === "menu" && canManageMenu && <MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} cabinPricing={cabinPricing} onSaveCabinPricing={saveCabinPricing} />}
+        {activeTab === "menu" && canManageMenu && (
+          <>
+            <button type="button" onClick={() => setMenuBookManagerOpen(true)} style={{ minHeight: 44, marginBottom: 12, padding: "11px 16px", border: "1px solid rgba(249,115,22,.55)", borderRadius: 10, background: "#1C1613", color: "#F6C96B", fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>📖 Menu Book Manager</button>
+            <MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} cabinPricing={cabinPricing} onSaveCabinPricing={saveCabinPricing} />
+            {menuBookManagerOpen && <MenuBookManager onClose={() => setMenuBookManagerOpen(false)} />}
+          </>
+        )}
         {activeTab === "parties" && canManagePartyDue && <PartiesView C={C} isMobile={isMobile} waiterName={waiterName} roleKey={roleKey} dueOrders={dueOrders} />}
         {activeTab === "attendance" && <AttendanceView C={C} isMobile={isMobile} isOwner={isOwner} />}
         {activeTab === "import" && <ImportView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDone={() => {}} />}
