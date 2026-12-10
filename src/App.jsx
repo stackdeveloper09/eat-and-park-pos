@@ -2683,6 +2683,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const [resendIn, setResendIn] = useState(0);
   const [showGuestChoice, setShowGuestChoice] = useState(false);
   const [guestMode, setGuestMode] = useState(false);
+  const [showLoginMenuBook, setShowLoginMenuBook] = useState(false);
   useEffect(() => {
     if (resendIn <= 0) return;
     const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
@@ -3736,16 +3737,20 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
   const inputStyle = { padding: "12px 16px", border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 16, width: "100%", boxSizing: "border-box" };
   const cartFieldStyle = { ...inputStyle, minHeight: 48, padding: "12px 14px", border: "1px solid #EEEEEE", borderRadius: 14, background: "#F4F4F5", color: "#1F1F1F", colorScheme: "light" };
+  const changeMenuBookScreen = (screen) => {
+    if (!tableQrEntry) setShowLoginMenuBook(screen !== "order");
+    onCustomerScreenChange(screen);
+  };
 
-  if (tableQrEntry && customerScreen !== "order") {
+  if (showLoginMenuBook || (tableQrEntry && customerScreen !== "order")) {
     return (
       <TableQrExperience
         screen={customerScreen}
-        table={table}
-        isCabin={isCabinTable}
+        table={tableQrEntry ? table : null}
+        isCabin={tableQrEntry && isCabinTable}
         menu={menu}
-        priceFor={tableBookPrice}
-        onScreenChange={onCustomerScreenChange}
+        priceFor={tableQrEntry ? tableBookPrice : price => Number(price) || 0}
+        onScreenChange={changeMenuBookScreen}
       />
     );
   }
@@ -3834,6 +3839,17 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               style={{ width: "100%", height: 48, padding: "0 14px", background: "#fff", border: "1.5px solid #C2410C", borderRadius: 14, color: "#C2410C", fontSize: 15, fontWeight: 600, cursor: "pointer", marginBottom: 8 }}
             >
               👤 Continue as Guest
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!tableQrEntry) setShowLoginMenuBook(true);
+                onCustomerScreenChange("menu");
+              }}
+              style={{ width: "100%", minHeight: 48, padding: "0 14px", marginBottom: 8, boxSizing: "border-box", background: "#FFF3EA", border: "1.5px solid #C2410C", borderRadius: 14, color: "#C2410C", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
+            >
+              📖 Open Menu Book
             </button>
 
             <div style={{ display: "flex", gap: 8, marginTop: 20 }}>

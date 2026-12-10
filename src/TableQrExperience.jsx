@@ -33,6 +33,7 @@ function categoryRank(category) {
 }
 
 function TableBadge({ table, isCabin }) {
+  if (table == null) return null;
   return (
     <span className="table-qr-badge">
       {isCabin ? `CABIN • TABLE ${table}` : `TABLE ${table}`}
