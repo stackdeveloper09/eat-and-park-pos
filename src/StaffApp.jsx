@@ -1,6 +1,7 @@
 import { tryRecover } from "./recover";
 /* eslint-disable */
 import React, { useState, useEffect, useMemo, useRef, useContext, createContext, useCallback } from "react";
+import { QRCodeCanvas } from "qrcode.react";
 import { db, auth, functions } from "./firebase";
 import { httpsCallable } from "firebase/functions";
 import StaffPayroll from "./Staff";
@@ -1804,6 +1805,7 @@ function StaffAppInner() {
 {activeTab === "tables" && (
           <TablesView C={C} isMobile={isMobile} orders={orders}
             isOwner={isOwner} tableLayout={tableLayout}
+            cabinTables={cabinPricing?.cabinTables || []}
             onSaveLayout={async (layout) => {
               const nextLayout = { ...layout, updatedAt: Date.now(), updatedBy: auth.currentUser?.uid || "" };
               await setDoc(doc(db, "settings", "tableLayout"), nextLayout, { merge: true });
@@ -2078,7 +2080,188 @@ function ParcelView({ C, isMobile, orders, onNew, onBill, onAdd, onOpenOrder }) 
   );
 }
 
-function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, onMerge, onSplit, onMove, onFeedback, search, setSearch, todayRevenue, isOwner, tableLayout, tableOptions, onSaveLayout, onGuestChange }) {
+function TableQrPrintModal({ tables, cabinTables, onClose }) {
+  const [baseUrl, setBaseUrl] = useState(() => window.location.origin);
+  const [selectedTables, setSelectedTables] = useState(() => tables.map(table => table.table));
+  const [cardsPerPage, setCardsPerPage] = useState(4);
+  const [printTableIds, setPrintTableIds] = useState(null);
+  const [downloadError, setDownloadError] = useState("");
+  const cardRefs = useRef(new Map());
+  const printTimer = useRef(null);
+  const allSelected = selectedTables.length === tables.length;
+  const printTables = printTableIds
+    ? tables.filter(table => printTableIds.includes(table.table))
+    : tables;
+  const qrPages = [];
+  for (let index = 0; index < printTables.length; index += cardsPerPage) {
+    qrPages.push(printTables.slice(index, index + cardsPerPage));
+  }
+  const tableUrl = (tableNumber) => {
+    const origin = baseUrl.trim().replace(/\/+$/, "") || window.location.origin;
+    return `${origin}/?table=${encodeURIComponent(tableNumber)}`;
+  };
+  const printCards = (tableIds) => {
+    if (!tableIds.length) return;
+    if (printTimer.current) window.clearTimeout(printTimer.current);
+    setPrintTableIds(tableIds);
+    printTimer.current = window.setTimeout(() => window.print(), 100);
+  };
+  const downloadPng = (table) => {
+    try {
+      const canvas = cardRefs.current.get(table.table)?.querySelector("canvas");
+      if (!canvas) throw new Error("QR code is not ready yet.");
+      const link = document.createElement("a");
+      link.href = canvas.toDataURL("image/png");
+      link.download = `eat-and-park-table-${table.table}-qr.png`;
+      link.click();
+      setDownloadError("");
+    } catch (error) {
+      console.error("Table QR image download failed:", error);
+      setDownloadError(`Could not download Table ${table.table} QR: ${error.message || "browser error"}`);
+    }
+  };
+
+  useEffect(() => {
+    const afterPrint = () => setPrintTableIds(null);
+    window.addEventListener("afterprint", afterPrint);
+    return () => {
+      window.removeEventListener("afterprint", afterPrint);
+      if (printTimer.current) window.clearTimeout(printTimer.current);
+    };
+  }, []);
+
+  return (
+    <div className="ep-table-qr-modal">
+      <style>{`
+        .ep-table-qr-modal__backdrop { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; padding: 18px; background: rgba(15, 23, 42, .72); }
+        .ep-table-qr-modal__panel { width: min(1120px, 100%); max-height: 92vh; overflow: auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 16px; background: #f8fafc; color: #111827; box-shadow: 0 24px 70px rgba(0,0,0,.3); }
+        .ep-table-qr-modal__controls { display: grid; gap: 12px; margin-bottom: 16px; }
+        .ep-table-qr-modal__toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .ep-table-qr-modal__button { min-height: 38px; padding: 8px 13px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #1f2937; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+        .ep-table-qr-modal__button--primary { border-color: #c2410c; background: #c2410c; color: #fff; }
+        .ep-table-qr-modal__button:disabled { cursor: not-allowed; opacity: .5; }
+        .ep-table-qr-modal__input { min-width: 240px; min-height: 38px; flex: 1 1 240px; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; color: #111827; font: inherit; }
+        .ep-table-qr-print-root { display: grid; gap: 16px; }
+        .ep-table-qr-page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .ep-table-qr-card { position: relative; display: flex; min-width: 0; min-height: 360px; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; padding: 14px; border: 2px dashed #d1d5db; border-radius: 12px; background: #fff; color: #111827; text-align: center; }
+        .ep-table-qr-card__selection { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 5px; color: #374151; font-size: 11px; font-weight: 700; }
+        .ep-table-qr-card__brand { display: flex; align-items: center; justify-content: center; gap: 8px; color: #9a3412; font-size: 14px; font-weight: 900; letter-spacing: .06em; }
+        .ep-table-qr-card__brand img { width: 26px; height: 26px; border-radius: 6px; }
+        .ep-table-qr-card__tagline { margin: 2px 0 9px; color: #6b7280; font-size: 10px; }
+        .ep-table-qr-card__badge { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 7px; padding: 5px 14px; border: 1px solid #fed7aa; border-radius: 999px; background: #fff7ed; color: #7c2d12; font-size: 17px; font-weight: 900; letter-spacing: .04em; }
+        .ep-table-qr-card__cabin { border-radius: 999px; background: #7c2d12; color: #fff; padding: 2px 6px; font-size: 8px; letter-spacing: .05em; }
+        .ep-table-qr-card__canvas { display: block; width: 180px; height: 180px; max-width: 100%; }
+        .ep-table-qr-card__cta { margin-top: 7px; color: #9a3412; font-size: 13px; font-weight: 900; }
+        .ep-table-qr-card__hindi { margin-top: 3px; color: #4b5563; font-size: 10px; }
+        .ep-table-qr-card__actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; justify-content: center; }
+        .ep-table-qr-card__actions .ep-table-qr-modal__button { min-height: 30px; padding: 5px 8px; font-size: 10px; }
+        @media (max-width: 720px) { .ep-table-qr-page { grid-template-columns: 1fr; } .ep-table-qr-card { min-height: 330px; } .ep-table-qr-modal__panel { padding: 14px; } }
+        @media print {
+          @page { size: A4 portrait; margin: 7mm; }
+          html, body, #root { width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+          body * { visibility: hidden !important; }
+          .ep-table-qr-modal { position: static !important; display: block !important; width: auto !important; min-height: 0 !important; background: #fff !important; }
+          .ep-table-qr-modal__backdrop { position: static !important; display: block !important; padding: 0 !important; background: #fff !important; }
+          .ep-table-qr-modal__panel { width: auto !important; max-width: none !important; max-height: none !important; overflow: visible !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: #fff !important; box-shadow: none !important; }
+          .ep-table-qr-modal__controls, .ep-table-qr-card__selection, .ep-table-qr-card__actions { display: none !important; }
+          .ep-table-qr-print-root, .ep-table-qr-print-root * { visibility: visible !important; }
+          .ep-table-qr-print-root { display: block !important; position: relative !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
+          .ep-table-qr-page { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 4mm !important; width: 196mm !important; height: 283mm !important; margin: 0 auto !important; padding: 0 !important; box-sizing: border-box !important; break-after: page; page-break-after: always; }
+          .ep-table-qr-page:last-child { break-after: auto; page-break-after: auto; }
+          .ep-table-qr-page--four { grid-template-rows: repeat(2, minmax(0, 1fr)) !important; }
+          .ep-table-qr-page--six { grid-template-rows: repeat(3, minmax(0, 1fr)) !important; }
+          .ep-table-qr-card { min-height: 0 !important; height: auto !important; padding: 4mm !important; border: 1.5px dashed #9ca3af !important; border-radius: 2mm !important; box-shadow: none !important; break-inside: avoid !important; page-break-inside: avoid !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .ep-table-qr-card__brand { font-size: 11pt !important; }
+          .ep-table-qr-card__brand img { width: 8mm !important; height: 8mm !important; }
+          .ep-table-qr-card__tagline { margin-bottom: 2mm !important; }
+          .ep-table-qr-card__badge { margin-bottom: 1mm !important; padding: 1mm 4mm !important; font-size: 14pt !important; }
+          .ep-table-qr-card__canvas { width: 58mm !important; height: 58mm !important; }
+          .ep-table-qr-page--six .ep-table-qr-card__canvas { width: 36mm !important; height: 36mm !important; }
+          .ep-table-qr-card__cta { margin-top: 1mm !important; font-size: 9pt !important; }
+          .ep-table-qr-card__hindi { margin-top: 1mm !important; font-size: 7pt !important; }
+        }
+      `}</style>
+      <div className="ep-table-qr-modal__backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+        <section className="ep-table-qr-modal__panel" role="dialog" aria-modal="true" aria-labelledby="table-qr-title">
+          <div className="ep-table-qr-modal__controls">
+            <div className="ep-table-qr-modal__toolbar" style={{ justifyContent: "space-between" }}>
+              <div>
+                <h2 id="table-qr-title" style={{ margin: 0, color: "#7c2d12", fontSize: 20 }}>Print Table QRs</h2>
+                <div style={{ marginTop: 3, color: "#6b7280", fontSize: 12 }}>Preview, download, or print scannable ordering cards.</div>
+              </div>
+              <button type="button" className="ep-table-qr-modal__button" onClick={onClose}>Close</button>
+            </div>
+            <div className="ep-table-qr-modal__toolbar">
+              <label style={{ display: "flex", flex: "1 1 300px", alignItems: "center", gap: 8, color: "#374151", fontSize: 12, fontWeight: 700 }}>
+                Ordering site
+                <input className="ep-table-qr-modal__input" type="url" value={baseUrl} onChange={event => setBaseUrl(event.target.value)} aria-label="Ordering site base URL" />
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, color: "#374151", fontSize: 12, fontWeight: 700 }}>
+                A4 layout
+                <select className="ep-table-qr-modal__button" value={cardsPerPage} onChange={event => setCardsPerPage(Number(event.target.value))}>
+                  <option value={4}>4 per A4 (Standee size)</option>
+                  <option value={6}>6 per A4 (Sticker size)</option>
+                </select>
+              </label>
+            </div>
+            <div className="ep-table-qr-modal__toolbar">
+              <label style={{ display: "flex", alignItems: "center", gap: 7, color: "#1f2937", fontSize: 13, fontWeight: 800 }}>
+                <input type="checkbox" checked={allSelected} onChange={event => setSelectedTables(event.target.checked ? tables.map(table => table.table) : [])} />
+                All Tables ({tables.length})
+              </label>
+              <span style={{ color: "#6b7280", fontSize: 12 }}>Or select specific tables using the checkboxes on each card.</span>
+              <button type="button" className="ep-table-qr-modal__button ep-table-qr-modal__button--primary" disabled={!selectedTables.length} onClick={() => printCards(selectedTables)}>
+                Print Selected QRs ({selectedTables.length})
+              </button>
+            </div>
+            {downloadError && <div role="alert" style={{ color: "#b91c1c", fontSize: 12 }}>{downloadError}</div>}
+          </div>
+          <div className="ep-table-qr-print-root">
+            {qrPages.map((page, pageIndex) => (
+              <div className={`ep-table-qr-page ep-table-qr-page--${cardsPerPage === 4 ? "four" : "six"}`} key={pageIndex}>
+                {page.map(table => (
+                  <article
+                    className="ep-table-qr-card"
+                    key={table.table}
+                    ref={node => {
+                      if (node) cardRefs.current.set(table.table, node);
+                      else cardRefs.current.delete(table.table);
+                    }}
+                  >
+                    <label className="ep-table-qr-card__selection">
+                      <input type="checkbox" checked={selectedTables.includes(table.table)} onChange={event => setSelectedTables(previous => event.target.checked
+                        ? [...previous, table.table]
+                        : previous.filter(id => id !== table.table))} />
+                      Select
+                    </label>
+                    <div className="ep-table-qr-card__brand">
+                      <img src="/icons/customer-512.png" alt="" />
+                      <span>EAT &amp; PARK RESTAURANT</span>
+                    </div>
+                    <div className="ep-table-qr-card__tagline">Your Second Kitchen</div>
+                    <div className="ep-table-qr-card__badge">
+                      TABLE {table.table}
+                      {cabinTables.includes(Number(table.table)) && <span className="ep-table-qr-card__cabin">CABIN</span>}
+                    </div>
+                    <QRCodeCanvas className="ep-table-qr-card__canvas" value={tableUrl(table.table)} size={600} level="H" includeMargin />
+                    <div className="ep-table-qr-card__cta">Scan to View Menu &amp; Order</div>
+                    <div className="ep-table-qr-card__hindi">मेनू देखने और ऑर्डर करने के लिए स्कैन करें</div>
+                    <div className="ep-table-qr-card__actions">
+                      <button type="button" className="ep-table-qr-modal__button" onClick={() => printCards([table.table])}>Print Single Card</button>
+                      <button type="button" className="ep-table-qr-modal__button" onClick={() => downloadPng(table)}>Download PNG</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, onMerge, onSplit, onMove, onFeedback, search, setSearch, todayRevenue, isOwner, tableLayout, tableOptions, onSaveLayout, onGuestChange, cabinTables = [] }) {
   const toast = useToast();
   const [tick, setTick] = useState(0);
   const [selectedTable, setSelectedTable] = useState(null);
@@ -2090,6 +2273,7 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
   const [newFloor, setNewFloor] = useState("");
   const [layoutError, setLayoutError] = useState("");
   const [savingLayout, setSavingLayout] = useState(false);
+  const [showTableQrModal, setShowTableQrModal] = useState(false);
   useEffect(() => { const iv = setInterval(() => setTick((x) => x + 1), 30000); return () => clearInterval(iv); }, []);
 
   const metrics = useMemo(() => getOrderMetrics(orders), [orders, tick]);
@@ -2277,6 +2461,7 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
             <p className="ep-floor__eyebrow">Restaurant layout</p>
             <h2>Floor Management</h2>
           </div>
+          {isOwner && <button type="button" className="ep-floor__edit-layout" onClick={() => setShowTableQrModal(true)}>Print Table QRs</button>}
           <PrimaryButton onClick={() => onTableClick("parcel")}>🛍️ Parcel</PrimaryButton>
         </div>
         <label className="ep-floor__search">
@@ -2502,6 +2687,7 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
           )}
         </aside>
       </div>
+      {showTableQrModal && <TableQrPrintModal tables={tableData} cabinTables={cabinTables} onClose={() => setShowTableQrModal(false)} />}
     </section>
   );
 }
