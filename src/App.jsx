@@ -447,6 +447,45 @@ function getCartLineTotal(cartEntry, menuItem) {
   return price * _cap + (menuItem.price ?? 0) * (_q - _cap);
 }
 
+const DEFAULT_CABIN_PRICING = {
+  enabled: false,
+  cabinTables: [1, 2, 3, 4],
+  adjustmentDirection: "increase",
+  adjustmentType: "percent",
+  value: 10,
+};
+
+function normalizeCabinPricing(value = {}) {
+  const saved = value && typeof value === "object" ? value : {};
+  const cabinTables = Array.isArray(saved.cabinTables)
+    ? [...new Set(saved.cabinTables.map(Number).filter(table => Number.isInteger(table) && table >= 1 && table <= 20))].slice(0, 4)
+    : DEFAULT_CABIN_PRICING.cabinTables;
+  const parsedValue = Number(saved.value);
+  return {
+    enabled: saved.enabled === true,
+    cabinTables: cabinTables.length === 4 ? cabinTables : [...DEFAULT_CABIN_PRICING.cabinTables],
+    adjustmentDirection: saved.adjustmentDirection === "decrease" ? "decrease" : "increase",
+    adjustmentType: saved.adjustmentType === "flat" ? "flat" : "percent",
+    value: Number.isFinite(parsedValue) && parsedValue >= 0 ? parsedValue : DEFAULT_CABIN_PRICING.value,
+  };
+}
+
+function applyCabinTablePrice(price, cabinPricing = DEFAULT_CABIN_PRICING) {
+  const basePrice = Number(price) || 0;
+  const value = Number(cabinPricing.value) || 0;
+  if (!(value > 0)) return basePrice;
+  const adjustment = cabinPricing.adjustmentType === "flat" ? value : basePrice * value / 100;
+  const adjusted = cabinPricing.adjustmentDirection === "decrease" ? basePrice - adjustment : basePrice + adjustment;
+  return Math.max(0, Math.round(adjusted / 5) * 5);
+}
+
+function getCabinRateLabel(cabinPricing = DEFAULT_CABIN_PRICING) {
+  const direction = cabinPricing.adjustmentDirection === "decrease" ? "−" : "+";
+  return cabinPricing.adjustmentType === "flat"
+    ? `Cabin Rate (${direction}₹${Number(cabinPricing.value) || 0})`
+    : `Cabin Rate (${direction}${Number(cabinPricing.value) || 0}%)`;
+}
+
 function getSmartSuggestionPool(menu, cart) {
   const hour = new Date().getHours();
   let cats;
@@ -2569,7 +2608,7 @@ const openUpiApp = (amount, ref) => {
   window.location.href = url;
 };
 
-function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [] }) {
+function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [], cabinPricing = DEFAULT_CABIN_PRICING }) {
   const [category, setCategory] = useState(categories[0] || "Thali");
   /* ENP-CAT-FIRST */ const [catPickerOpen, setCatPickerOpen] = useState(true);
   const [viewMode, setViewMode] = useViewMode();
@@ -2745,11 +2784,24 @@ if (searchQuery.trim() && smartSearchScore(m, searchQuery) <= 0) return false;  
   if (vegOnly) emptyReason = 'veg_filtered';
   else if (searchQuery && searchQuery.trim() !== '') emptyReason = 'search_no_results';
 
+  const cabinPricingActive = fulfillmentMode === "dine_in"
+    && cabinPricing?.enabled === true
+    && Array.isArray(cabinPricing.cabinTables)
+    && cabinPricing.cabinTables.some(cabinTable => Number(cabinTable) === Number(table));
+  const activeCustomerPrice = useCallback(price => cabinPricingActive ? applyCabinTablePrice(price, cabinPricing) : Number(price) || 0, [cabinPricingActive, cabinPricing]);
+  const customerCartLineTotal = useCallback((entry, item) => {
+    if (!cabinPricingActive || !entry || !item) return getCartLineTotal(entry, item);
+    const quantity = getCartQty(entry);
+    if (entry.priceOverride == null) return activeCustomerPrice(item.price) * quantity;
+    const overrideQuantity = Math.min(quantity, entry.ovQty ?? quantity);
+    return activeCustomerPrice(entry.priceOverride) * overrideQuantity
+      + activeCustomerPrice(item.price) * (quantity - overrideQuantity);
+  }, [activeCustomerPrice, cabinPricingActive]);
   const cartItems = Object.entries(cart).filter(([id, entry]) => getCartQty(entry) > 0 && menu.some(m => m.id === id));
 const cartCount = cartItems.reduce((s, [, entry]) => s + getCartQty(entry), 0);
 const subtotal = cartItems.reduce((s, [id, entry]) => {
   const item = menu.find((m) => m.id === id);
-  return s + getCartLineTotal(entry, item);
+  return s + customerCartLineTotal(entry, item);
 }, 0);
   const deliveryFee = orderType === "parcel" ? 0 : 0;
   const finalDeliveryFee = (typeof guestMode !== 'undefined' && guestMode) ? 0 : deliveryFee;
@@ -3429,7 +3481,7 @@ const handleWaiterPinSubmit = async () => {
         const m = menu.find((x) => x.id === id);
         return {
           itemId: id, name: m.name, category: m.category || "Anya", portion: m.portion || "",
-          price: Math.round((getCartLineTotal(entry, m) / Math.max(1, getCartQty(entry))) * 100) / 100, originalPrice: m.price,
+          price: Math.round((customerCartLineTotal(entry, m) / Math.max(1, getCartQty(entry))) * 100) / 100, originalPrice: m.price,
           qty: getCartQty(entry), kotNumber: 1
         };
       });
@@ -3439,6 +3491,11 @@ const handleWaiterPinSubmit = async () => {
         table: isDelivery ? 0 : table,
         orderType: fulfillmentMode === "dine_in" ? "dine_in" : "parcel",
         fulfillmentMode,
+        ...(cabinPricingActive ? {
+          cabinPricingApplied: true,
+          cabinPricingLabel: getCabinRateLabel(cabinPricing),
+          cabinPricingSnapshot: { ...cabinPricing, table: Number(table) },
+        } : {}),
         customer: {
           name: custName.trim() || "Guest",
           phone: custPhone.trim() || "WALK-IN",
@@ -3526,7 +3583,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       setIsProcessingPayment(false);
       submitLockRef.current = false;
     }
-  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, orderType, table, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, notes, menu, placeOrder, sendPushNotification, consumeFlashStock, showToast]);
+  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, orderType, fulfillmentMode, table, cabinPricingActive, cabinPricing, customerCartLineTotal, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, notes, menu, placeOrder, sendPushNotification, consumeFlashStock, showToast]);
 
   
  const handleBooking = async () => {
@@ -4000,7 +4057,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                       <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.25, minHeight: 35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.name}</div>
                       {subtitle && <div style={{ marginTop: 3, fontSize: 11, color: "#6B6B6B", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{subtitle}</div>}
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, gap: 6 }}>
-                        <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 700, color: "#C2410C" }}>{inr(item.price)}</div>
+                        <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 700, color: "#C2410C" }}>{inr(activeCustomerPrice(item.price))}</div>
                         {qty === 0 ? (
                           <button type="button" aria-label={`Add ${item.name}`} onClick={() => handleSetQty(item.id, 1)} style={{ width: 44, height: 44, borderRadius: "50%", border: "1.5px solid #C2410C", background: "#fff", color: "#C2410C", fontSize: 24, lineHeight: 1, cursor: "pointer", flexShrink: 0 }}>+</button>
                         ) : (
@@ -4073,7 +4130,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   {item.portion && <div style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", minHeight: 24, padding: "2px 9px", borderRadius: 999, background: "#F4F4F5", color: "#1F1F1F", fontSize: 11, fontWeight: 600, marginBottom: 4 }}>{item.portion}</div>}
                   {item.desc && <div style={{ fontSize: 12, color: "#6B6B6B", lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.desc}</div>}
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: "auto", paddingTop: 6 }}>
-                    <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#C2410C" }}>{inr(item.price)}</div>
+                    <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#C2410C" }}>{inr(activeCustomerPrice(item.price))}</div>
                     {!item.available ? (
                       <span style={{ minHeight: 28, display: "inline-flex", alignItems: "center", padding: "0 10px", background: "#F4F4F5", color: "#6B6B6B", borderRadius: 10, fontSize: 11, fontWeight: 600 }}>Out of stock</span>
                     ) : qty === 0 ? (
@@ -4213,7 +4270,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                           <div style={{ minWidth: 0, fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", lineHeight: 1.35 }}>{item.name}</div>
                         </div>
                         {subtitle && <div style={{ marginTop: 3, fontSize: 11, color: "#6B6B6B", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{subtitle}</div>}
-                        <div style={{ marginTop: 5, fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 700, color: "#C2410C" }}>{hasOverride ? `₹${entry.priceOverride}` : inr(item.price)}</div>
+                        <div style={{ marginTop: 5, fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 700, color: "#C2410C" }}>{inr(activeCustomerPrice(hasOverride ? entry.priceOverride : item.price))}</div>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
                         <button type="button" onClick={() => handleSetQty(id, qty - 1)} aria-label={`Remove ${item.name}`} style={{ width: 40, height: 40, minHeight: 40, flex: "0 0 40px", border: "1.5px solid #C2410C", borderRadius: "50%", background: "#fff", color: "#C2410C", fontSize: 20, cursor: "pointer" }}>−</button>
@@ -4229,6 +4286,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   {!guestMode && <button onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("takeaway"); setOrderType("parcel"); setCustAddress(""); setCustExactAddress(""); setCustPinCode(""); }} style={{ flex: 1, padding: "12px", border: `1.5px solid ${fulfillmentMode === "takeaway" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "takeaway" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, cursor: "pointer" }}>🛍️ Takeaway</button>}
                   {!guestMode && <button onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("delivery"); setOrderType("parcel"); }} style={{ flex: 1, padding: "12px", border: `1.5px solid ${fulfillmentMode === "delivery" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "delivery" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, cursor: "pointer" }}>🛵 Delivery</button>}
                 </div>
+                {cabinPricingActive && <div style={{ display: "inline-flex", alignSelf: "flex-start", margin: "0 0 12px", padding: "5px 9px", borderRadius: 999, border: "1px solid #F97316", background: "#FFF3EA", color: "#C2410C", fontSize: 11, fontWeight: 700 }}>{getCabinRateLabel(cabinPricing)} · rounded to ₹5</div>}
 
                 <div style={{ marginBottom: 16, padding: 12, background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16 }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
@@ -4348,6 +4406,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
                 <div style={{ marginBottom: 12, borderTop: "1px dashed #D4D4D8", paddingTop: 12 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#6B6B6B", padding: "4px 0" }}><span>Subtotal</span><strong style={{ color: "#1F1F1F", fontFamily: "Poppins, system-ui, sans-serif" }}>{inr(subtotal)}</strong></div>
+                  {cabinPricingActive && <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, color: "#C2410C", padding: "4px 0" }}><span>{getCabinRateLabel(cabinPricing)} · nearest ₹5</span><span>Active</span></div>}
                   {appliedDiscount > 0 && (<div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#15803D", padding: "4px 0" }}><span>Coupon ({appliedDiscount}%)</span><strong>-{inr(discountAmount)}</strong></div>)}
                   {loyaltyDiscount > 0 && (<div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#C2410C", padding: "4px 0" }}><span>Loyalty</span><strong>-{inr(loyaltyDiscount)}</strong></div>)}
                   {vipDiscount > 0 && (<div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#C2410C", padding: "4px 0" }}><span>VIP Elite (20%)</span><strong>-{inr(vipDiscount)}</strong></div>)}
@@ -8038,6 +8097,7 @@ function RestaurantApp() {
   const [coinHistory, setCoinHistory] = useState([]);
   const [table, setTable] = useState(() => { const params = new URLSearchParams(window.location.search); const t = Number(params.get("table")); return Number.isInteger(t) && t >= 1 && t <= 20 ? t : 1; });
   const [menu, setMenuState] = useState(DEFAULT_MENU);
+  const [cabinPricing, setCabinPricing] = useState(DEFAULT_CABIN_PRICING);
   const [unavail, setUnavail] = useState([]);
     const menuEff = useMemo(() => menu.map((m) => ({ ...m, available: !unavail.includes(m.id) })), [menu, unavail]);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -8318,7 +8378,9 @@ function RestaurantApp() {
       if (off) return;
       unsub = onSnapshot(doc(db, "settings", "menu"), (snap) => {
         if (!snap.exists()) return;
-        const items = snap.data().items;
+        const menuSettings = snap.data();
+        setCabinPricing(normalizeCabinPricing(menuSettings.cabinPricing));
+        const items = menuSettings.items;
         if (Array.isArray(items) && items.length > 0) setMenuState(items.map(withDishImage));
       }, (e) => console.error("menu listener:", e));
     }).catch(() => {});
@@ -8394,6 +8456,7 @@ function RestaurantApp() {
         // ✅ MENU — Force new menu if old
         if (ds.id === "menu") {
           menuFound = true;  // 🆕 Mark karo ki menu exists
+          setCabinPricing(normalizeCabinPricing(data.cabinPricing));
           if (data.items && Array.isArray(data.items) && data.items.length > 0) {
             console.log("📦 Using Firestore menu:", data.items.length, "items");
                         setMenuState(data.items.map(withDishImage));
@@ -8656,7 +8719,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
         <div className="app-content">
   
   
-  {role === "customer" && <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} /></ErrorBoundary>}
+  {role === "customer" && <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} cabinPricing={cabinPricing} /></ErrorBoundary>}
   
   {role === "staff" && <ErrorBoundary key="staff"><StaffView menu={currentMenu} orders={orders} placeOrder={placeOrder} categories={currentCategories} setMenuState={setMenuState} advanceStatus={advanceStatus} requestPinPrompt={requestPinPrompt} calls={calls} resolveCall={resolveCall} cancelOrderByStaff={cancelOrderByStaff} settings={settings} /></ErrorBoundary>}
   

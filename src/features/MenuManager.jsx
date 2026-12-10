@@ -178,7 +178,15 @@ const COMMON_ADDON_PRESETS = [
   { name: "Extra Gravy", price: 25 },
 ];
 
-function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEnabled = true, parcelMarkupPercent = 10, onSaveParcelPricing }) {
+const DEFAULT_CABIN_PRICING = {
+  enabled: false,
+  cabinTables: [1, 2, 3, 4],
+  adjustmentDirection: "increase",
+  adjustmentType: "percent",
+  value: 10,
+};
+
+function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEnabled = true, parcelMarkupPercent = 10, onSaveParcelPricing, cabinPricing = DEFAULT_CABIN_PRICING, onSaveCabinPricing }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const [draft, setDraft] = useState({ name: "", category: "", price: "", veg: true });
@@ -194,12 +202,27 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   const [notice, setNotice] = useState("");
   const [parcelMarkupDraftEnabled, setParcelMarkupDraftEnabled] = useState(parcelMarkupEnabled !== false);
   const [parcelMarkupDraftPercent, setParcelMarkupDraftPercent] = useState(String(parcelMarkupPercent ?? 10));
+  const [cabinPricingDraft, setCabinPricingDraft] = useState(() => ({
+    ...DEFAULT_CABIN_PRICING,
+    ...(cabinPricing || {}),
+    cabinTables: Array.isArray(cabinPricing?.cabinTables) ? cabinPricing.cabinTables.map(Number).filter(Number.isInteger).slice(0, 4) : DEFAULT_CABIN_PRICING.cabinTables,
+    value: String(cabinPricing?.value ?? DEFAULT_CABIN_PRICING.value),
+  }));
   const fileInput = useRef(null);
 
   useEffect(() => {
     setParcelMarkupDraftEnabled(parcelMarkupEnabled !== false);
     setParcelMarkupDraftPercent(String(parcelMarkupPercent ?? 10));
   }, [parcelMarkupEnabled, parcelMarkupPercent]);
+
+  useEffect(() => {
+    setCabinPricingDraft({
+      ...DEFAULT_CABIN_PRICING,
+      ...(cabinPricing || {}),
+      cabinTables: Array.isArray(cabinPricing?.cabinTables) ? cabinPricing.cabinTables.map(Number).filter(Number.isInteger).slice(0, 4) : DEFAULT_CABIN_PRICING.cabinTables,
+      value: String(cabinPricing?.value ?? DEFAULT_CABIN_PRICING.value),
+    });
+  }, [cabinPricing]);
 
   const categories = useMemo(() => ["All", ...new Set(menu.map((item) => item.category).filter(Boolean))], [menu]);
   const filteredMenu = useMemo(() => {
@@ -549,6 +572,56 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     }
   };
 
+  const toggleCabinTable = (tableNumber) => {
+    const alreadySelected = cabinPricingDraft.cabinTables.includes(tableNumber);
+    if (!alreadySelected && cabinPricingDraft.cabinTables.length >= 4) {
+      setError("Choose exactly four cabin tables. Remove a selected table before adding another.");
+      return;
+    }
+    setError("");
+    setCabinPricingDraft((current) => ({
+      ...current,
+      cabinTables: alreadySelected
+        ? current.cabinTables.filter((value) => value !== tableNumber)
+        : [...current.cabinTables, tableNumber].sort((a, b) => a - b),
+    }));
+  };
+
+  const saveCabinPricing = async () => {
+    const value = Number(cabinPricingDraft.value);
+    if (cabinPricingDraft.cabinTables.length !== 4 || new Set(cabinPricingDraft.cabinTables).size !== 4) {
+      setError("Select exactly four cabin tables before saving.");
+      return;
+    }
+    if (!Number.isFinite(value) || value < 0 || (cabinPricingDraft.adjustmentType === "percent" && value > 100)) {
+      setError(cabinPricingDraft.adjustmentType === "percent"
+        ? "Cabin percentage must be between 0 and 100."
+        : "Enter a valid non-negative cabin amount.");
+      return;
+    }
+    if (typeof onSaveCabinPricing !== "function") {
+      setError("Cabin pricing save is unavailable.");
+      return;
+    }
+    setError("");
+    setBusy("cabin-pricing");
+    try {
+      await onSaveCabinPricing({
+        enabled: cabinPricingDraft.enabled === true,
+        cabinTables: [...cabinPricingDraft.cabinTables],
+        adjustmentDirection: cabinPricingDraft.adjustmentDirection === "decrease" ? "decrease" : "increase",
+        adjustmentType: cabinPricingDraft.adjustmentType === "flat" ? "flat" : "percent",
+        value,
+      });
+      setNotice("Cabin pricing saved.");
+    } catch (caught) {
+      console.error("Cabin pricing save failed:", caught);
+      setError(`Cabin pricing could not be saved: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const saveParcelPricing = async () => {
     const percent = Number(parcelMarkupDraftPercent);
     if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
@@ -618,6 +691,62 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
             </div>
             <button type="button" disabled={busy !== ""} onClick={() => void saveParcelPricing()} style={{ ...buttonStyle, background: C.gold, color: "#fff", opacity: busy !== "" ? 0.6 : 1 }}>
               {busy === "parcel-pricing" ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </section>
+
+        <section style={{ ...cardStyle, display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <div>
+              <strong style={{ color: C.ink, fontSize: 14 }}>Cabin Pricing</strong>
+              <div style={{ color: C.gray, fontSize: 11, marginTop: 3 }}>Applies only to dine-in orders from the four selected cabin tables. Prices round to the nearest ₹5.</div>
+            </div>
+            <button type="button" aria-pressed={cabinPricingDraft.enabled} onClick={() => setCabinPricingDraft((current) => ({ ...current, enabled: !current.enabled }))} style={{ ...buttonStyle, background: cabinPricingDraft.enabled ? C.green : C.cardAlt, borderColor: cabinPricingDraft.enabled ? C.green : C.line }}>
+              Cabin Pricing · {cabinPricingDraft.enabled ? "ON" : "OFF"}
+            </button>
+          </div>
+          <div>
+            <div style={{ color: C.gray, fontSize: 11, fontWeight: 800, marginBottom: 7 }}>Select four cabin tables</div>
+            <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+              {Array.from({ length: 20 }, (_, index) => index + 1).map((tableNumber) => {
+                const selected = cabinPricingDraft.cabinTables.includes(tableNumber);
+                return (
+                  <button key={tableNumber} type="button" aria-pressed={selected} onClick={() => toggleCabinTable(tableNumber)} style={{ ...buttonStyle, minWidth: 68, background: selected ? C.gold : C.cardAlt, borderColor: selected ? C.gold : C.line, color: selected ? "#fff" : C.ink }}>
+                    {selected ? "✓ " : ""}Table {tableNumber}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ color: C.gray, fontSize: 10, marginTop: 5 }}>{cabinPricingDraft.cabinTables.length}/4 selected</div>
+          </div>
+          <div style={{ display: "flex", alignItems: "end", gap: 8, flexWrap: "wrap" }}>
+            <label style={{ ...labelStyle, width: 130 }}>
+              Adjustment
+              <select aria-label="Cabin pricing adjustment direction" value={cabinPricingDraft.adjustmentDirection} onChange={(event) => setCabinPricingDraft((current) => ({ ...current, adjustmentDirection: event.target.value }))} style={inputStyle}>
+                <option value="increase">Increase (+)</option>
+                <option value="decrease">Decrease (−)</option>
+              </select>
+            </label>
+            <label style={{ ...labelStyle, width: 140 }}>
+              Adjustment type
+              <select aria-label="Cabin pricing adjustment type" value={cabinPricingDraft.adjustmentType} onChange={(event) => setCabinPricingDraft((current) => ({ ...current, adjustmentType: event.target.value }))} style={inputStyle}>
+                <option value="percent">Percentage (%)</option>
+                <option value="flat">Flat amount (₹ per item)</option>
+              </select>
+            </label>
+            <label style={{ ...labelStyle, width: 130 }}>
+              Value {cabinPricingDraft.adjustmentType === "percent" ? "(%)" : "(₹)"}
+              <input aria-label="Cabin pricing adjustment value" type="number" min="0" max={cabinPricingDraft.adjustmentType === "percent" ? "100" : undefined} step="0.1" value={cabinPricingDraft.value} onChange={(event) => setCabinPricingDraft((current) => ({ ...current, value: event.target.value }))} style={inputStyle} />
+            </label>
+            {(() => {
+              const value = Math.max(0, Number(cabinPricingDraft.value) || 0);
+              const adjustment = cabinPricingDraft.adjustmentType === "percent" ? 120 * value / 100 : value;
+              const adjusted = cabinPricingDraft.adjustmentDirection === "decrease" ? 120 - adjustment : 120 + adjustment;
+              const preview = cabinPricingDraft.enabled ? Math.max(0, Math.round(adjusted / 5) * 5) : 120;
+              return <div style={{ color: C.gray, fontSize: 12, padding: "9px 0" }}>Live example: <strong style={{ color: C.ink }}>₹120 → ₹{preview}</strong>{cabinPricingDraft.enabled ? " when ON" : " (pricing off)"}</div>;
+            })()}
+            <button type="button" disabled={busy !== ""} onClick={() => void saveCabinPricing()} style={{ ...buttonStyle, background: C.gold, color: "#fff", opacity: busy !== "" ? 0.6 : 1 }}>
+              {busy === "cabin-pricing" ? "Saving…" : "Save"}
             </button>
           </div>
         </section>

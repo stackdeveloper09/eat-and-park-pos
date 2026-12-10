@@ -1285,6 +1285,7 @@ function StaffAppInner() {
   const [menu, setMenu] = useState([]);
   const [parcelMarkupEnabled, setParcelMarkupEnabled] = useState(true);
   const [parcelMarkupPercent, setParcelMarkupPercent] = useState(10);
+  const [cabinPricing, setCabinPricing] = useState({ enabled: false, cabinTables: [1, 2, 3, 4], adjustmentDirection: "increase", adjustmentType: "percent", value: 10 });
   const [tableLayout, setTableLayout] = useState(null);
   const [activeTab, setActiveTab] = useState("tables");
   const [selectedTable, setSelectedTable] = useState(null);
@@ -1475,6 +1476,23 @@ function StaffAppInner() {
     setParcelMarkupEnabled(nextEnabled);
     setParcelMarkupPercent(parsedPercent);
   };
+  const saveCabinPricing = async (pricing) => {
+    const value = Number(pricing?.value);
+    const cabinTables = Array.isArray(pricing?.cabinTables) ? [...new Set(pricing.cabinTables.map(Number).filter(table => Number.isInteger(table) && table >= 1 && table <= 20))] : [];
+    if (cabinTables.length !== 4) throw new Error("Select exactly four valid cabin tables.");
+    if (!Number.isFinite(value) || value < 0 || (pricing.adjustmentType === "percent" && value > 100)) {
+      throw new Error(pricing.adjustmentType === "percent" ? "Cabin percentage must be between 0 and 100." : "Enter a valid non-negative cabin amount.");
+    }
+    const next = {
+      enabled: pricing.enabled === true,
+      cabinTables,
+      adjustmentDirection: pricing.adjustmentDirection === "decrease" ? "decrease" : "increase",
+      adjustmentType: pricing.adjustmentType === "flat" ? "flat" : "percent",
+      value,
+    };
+    await setDoc(doc(db, "settings", "menu"), { cabinPricing: next }, { merge: true });
+    setCabinPricing(next);
+  };
   // Data
   useEffect(() => {
     if (!user || passwordChangeRequired) return;
@@ -1490,6 +1508,18 @@ function StaffAppInner() {
   const configuredMarkup = Number(menuSettings.parcelMarkupPercent);
   setParcelMarkupPercent(menuSettings.parcelMarkupPercent != null && menuSettings.parcelMarkupPercent !== ""
     && Number.isFinite(configuredMarkup) ? Math.min(100, Math.max(0, configuredMarkup)) : 10);
+  const savedCabinPricing = menuSettings.cabinPricing && typeof menuSettings.cabinPricing === "object" ? menuSettings.cabinPricing : {};
+  const cabinValue = Number(savedCabinPricing.value);
+  const savedCabinTables = Array.isArray(savedCabinPricing.cabinTables)
+    ? [...new Set(savedCabinPricing.cabinTables.map(Number).filter(tableNumber => Number.isInteger(tableNumber) && tableNumber >= 1 && tableNumber <= 20))].slice(0, 4)
+    : [1, 2, 3, 4];
+  setCabinPricing({
+    enabled: savedCabinPricing.enabled === true,
+    cabinTables: savedCabinTables.length === 4 ? savedCabinTables : [1, 2, 3, 4],
+    adjustmentDirection: savedCabinPricing.adjustmentDirection === "decrease" ? "decrease" : "increase",
+    adjustmentType: savedCabinPricing.adjustmentType === "flat" ? "flat" : "percent",
+    value: Number.isFinite(cabinValue) && cabinValue >= 0 ? cabinValue : 10,
+  });
   if (snap.exists() && Array.isArray(menuSettings.items) && menuSettings.items.length > 0) {
     // 🚀 FIX: 3900 items se crash hone se bachane ke liye sirf 150 items load karo
     setMenu(menuSettings.items);
@@ -1843,7 +1873,7 @@ function StaffAppInner() {
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} />}
         {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} canManageVendorRates={["admin", "owner"].includes(roleKey)} />}
-        {activeTab === "menu" && canManageMenu && <MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} />}
+        {activeTab === "menu" && canManageMenu && <MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} cabinPricing={cabinPricing} onSaveCabinPricing={saveCabinPricing} />}
         {activeTab === "parties" && canManagePartyDue && <PartiesView C={C} isMobile={isMobile} waiterName={waiterName} roleKey={roleKey} dueOrders={dueOrders} />}
         {activeTab === "attendance" && <AttendanceView C={C} isMobile={isMobile} isOwner={isOwner} />}
         {activeTab === "import" && <ImportView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDone={() => {}} />}
@@ -1934,7 +1964,7 @@ function StaffAppInner() {
       <ConnectionBadge C={C} />
 
       {selectedTable && (
-        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent}
+        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} cabinPricing={cabinPricing}
           tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
           onGuestChange={async (order, guests) => {
             if (!order?.id || !Number.isInteger(guests) || guests < 1) return;
@@ -4007,6 +4037,22 @@ function applyParcelRate(price, orderType, enabled, percent) {
   return Math.round(basePrice * (1 + markupPercent / 100));
 }
 
+function applyCabinRate(price, cabinPricing = {}) {
+  const basePrice = Number(price || 0);
+  const value = Number(cabinPricing.value) || 0;
+  if (!(value > 0)) return basePrice;
+  const adjustment = cabinPricing.adjustmentType === "flat" ? value : basePrice * value / 100;
+  const adjusted = cabinPricing.adjustmentDirection === "decrease" ? basePrice - adjustment : basePrice + adjustment;
+  return Math.max(0, Math.round(adjusted / 5) * 5);
+}
+
+function cabinRateLabel(cabinPricing = {}) {
+  const direction = cabinPricing.adjustmentDirection === "decrease" ? "−" : "+";
+  return cabinPricing.adjustmentType === "flat"
+    ? `Cabin Rate (${direction}₹${Number(cabinPricing.value) || 0})`
+    : `Cabin Rate (${direction}${Number(cabinPricing.value) || 0}%)`;
+}
+
 function upsellComplementGroup(item) {
   const text = `${item?.category || ""} ${item?.name || ""}`.toLowerCase();
   if (/drink|beverage|coffee|tea|juice|shake|lassi|soda|पेय|चाय/.test(text)) return "drinks";
@@ -4068,7 +4114,7 @@ function getOrderLineKey(item) {
   return makeBillingLineKey(item?.itemId || item?.id, item?.portion || "", item?.selectedAddons || [], item?.kitchenNote || "");
 }
 
-function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10 }) {
+function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10, cabinPricing }) {
   const toast = useToast();
   const haptic = useHaptic();
   const [search, setSearch] = useState("");
@@ -4077,8 +4123,15 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [dietFilter, setDietFilter] = useState("all");
   const [mobileBillingTab, setMobileBillingTab] = useState("menu");
   const [orderMode, setOrderMode] = useState(() => table === "parcel" ? (existingOrder && isDeliveryOrder(existingOrder) ? "delivery" : "takeaway") : "dine_in");
-  const activeMenuPrice = price => applyParcelRate(price, orderMode, parcelMarkupEnabled, parcelMarkupPercent);
   const [tableNumber, setTableNumber] = useState(() => table === "parcel" ? (Number(existingOrder?.table) || 1) : Number(table));
+  const cabinRateApplies = orderMode === "dine_in"
+    && cabinPricing?.enabled === true
+    && Array.isArray(cabinPricing.cabinTables)
+    && cabinPricing.cabinTables.some(cabinTable => Number(cabinTable) === Number(tableNumber));
+  const activeCabinLabel = cabinRateApplies ? cabinRateLabel(cabinPricing) : "";
+  const activeMenuPrice = price => cabinRateApplies
+    ? applyCabinRate(price, cabinPricing)
+    : applyParcelRate(price, orderMode, parcelMarkupEnabled, parcelMarkupPercent);
   const [selectedWaiter, setSelectedWaiter] = useState(() => existingOrder?.waiter || waiterName || "Staff");
   const [guestCount, setGuestCount] = useState(() => getOrderGuests(existingOrder) || 1);
   const [guestInput, setGuestInput] = useState(String(getOrderGuests(existingOrder) || 1));
@@ -5096,6 +5149,11 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         id: orderId,
         table: isDineIn ? activeTable : "",
         orderType: isDineIn ? "dine_in" : "parcel",
+        ...(cabinRateApplies ? {
+          cabinPricingApplied: true,
+          cabinPricingLabel: activeCabinLabel,
+          cabinPricingSnapshot: { ...cabinPricing, table: Number(tableNumber) },
+        } : {}),
         ...(isDineIn ? { guests: guestCount } : {}),
         ...(isDineIn ? {} : { fulfillmentMode: orderMode }),
         customer: {
@@ -5690,6 +5748,11 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   Take Away (+{Number(parcelMarkupPercent)}%)
                 </span>
               )}
+              {cabinRateApplies && (
+                <span style={{ flex: "0 0 auto", padding: "4px 7px", border: `1px solid ${C.gold}`, borderRadius: 12, color: C.gold, fontSize: 10, fontWeight: 800, whiteSpace: "nowrap" }}>
+                  {activeCabinLabel}
+                </span>
+              )}
               <div className="ep-pos-menu-tools">
                 <SecondaryButton className="ep-pos-estimate-button" onClick={onShowEstimate}>📋 Estimate</SecondaryButton>
                 {favItems.length > 0 && !search.trim() && (
@@ -5791,6 +5854,11 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             <div style={{ minWidth: 0 }}>
               <strong>{addMoreMode ? "Add items" : existingOrder ? `Order #${existingOrder.id.slice(1, 9).toUpperCase()}` : "New Order"}</strong>
               <span>{orderModeLabel} · {cartItems.length} {cartItems.length === 1 ? "item" : "items"}</span>
+              {(cabinRateApplies || existingOrder?.cabinPricingApplied) && (
+                <small style={{ display: "inline-flex", alignSelf: "flex-start", marginTop: 4, padding: "3px 7px", borderRadius: 999, border: `1px solid ${C.gold}`, color: C.gold, fontSize: 10, fontWeight: 800 }}>
+                  {cabinRateApplies ? activeCabinLabel : existingOrder.cabinPricingLabel || cabinRateLabel(existingOrder.cabinPricingSnapshot || {})}
+                </small>
+              )}
             </div>
             <div className="ep-pos-order-header__actions">
               {!existingOrder && cartItems.length > 0 && <button type="button" onClick={() => { if (window.confirm("Poora cart khaali karein?")) { setCart({}); try { localStorage.removeItem("staff_draft_" + table); } catch (e) {} } }}>Clear</button>}
