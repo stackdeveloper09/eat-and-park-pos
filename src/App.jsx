@@ -52,6 +52,7 @@ import * as HX from "./hardening";
 import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
 import LoginControl from "./LoginControl";
 import OwnerFinanceTools from "./features/OwnerFinanceTools";
+import TableQrExperience from "./TableQrExperience";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -2608,7 +2609,7 @@ const openUpiApp = (amount, ref) => {
   window.location.href = url;
 };
 
-function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [], cabinPricing = DEFAULT_CABIN_PRICING }) {
+function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [], cabinPricing = DEFAULT_CABIN_PRICING, tableQrEntry = false, customerScreen = "order", onCustomerScreenChange = () => {} }) {
   const [category, setCategory] = useState(categories[0] || "Thali");
   /* ENP-CAT-FIRST */ const [catPickerOpen, setCatPickerOpen] = useState(true);
   const [viewMode, setViewMode] = useViewMode();
@@ -2789,6 +2790,12 @@ if (searchQuery.trim() && smartSearchScore(m, searchQuery) <= 0) return false;  
     && Array.isArray(cabinPricing.cabinTables)
     && cabinPricing.cabinTables.some(cabinTable => Number(cabinTable) === Number(table));
   const activeCustomerPrice = useCallback(price => cabinPricingActive ? applyCabinTablePrice(price, cabinPricing) : Number(price) || 0, [cabinPricingActive, cabinPricing]);
+  const isCabinTable = Array.isArray(cabinPricing?.cabinTables)
+    && cabinPricing.cabinTables.some(cabinTable => Number(cabinTable) === Number(table));
+  const tableBookPrice = useCallback(
+    price => isCabinTable && cabinPricing?.enabled === true ? applyCabinTablePrice(price, cabinPricing) : Number(price) || 0,
+    [isCabinTable, cabinPricing],
+  );
   const customerCartLineTotal = useCallback((entry, item) => {
     if (!cabinPricingActive || !entry || !item) return getCartLineTotal(entry, item);
     const quantity = getCartQty(entry);
@@ -3730,6 +3737,19 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
   const inputStyle = { padding: "12px 16px", border: `1.5px solid ${COLORS.line}`, borderRadius: 12, fontSize: 16, width: "100%", boxSizing: "border-box" };
   const cartFieldStyle = { ...inputStyle, minHeight: 48, padding: "12px 14px", border: "1px solid #EEEEEE", borderRadius: 14, background: "#F4F4F5", color: "#1F1F1F", colorScheme: "light" };
 
+  if (tableQrEntry && customerScreen !== "order") {
+    return (
+      <TableQrExperience
+        screen={customerScreen}
+        table={table}
+        isCabin={isCabinTable}
+        menu={menu}
+        priceFor={tableBookPrice}
+        onScreenChange={onCustomerScreenChange}
+      />
+    );
+  }
+
   return (
     <div className="ep-customer-ui ep-customer-menu" style={{ width: "100%", maxWidth: 430, minWidth: 0, margin: "0 auto", padding: "0 12px", paddingBottom: cartCount ? 196 : 92, background: "#fff", color: "#1F1F1F", colorScheme: "light", minHeight: "100dvh", position: "relative", overflowX: "hidden", fontFamily: "Poppins, system-ui, sans-serif" }}>
       <style>{`
@@ -3913,6 +3933,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 11, lineHeight: 1.2, color: "#6B6B6B", fontWeight: 500 }}>Dining at</div>
           <div style={{ marginTop: 3, fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, lineHeight: 1.25, color: "#1F1F1F", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fulfillmentMode === "takeaway" ? "Takeaway" : fulfillmentMode === "delivery" ? "Home Delivery" : `Table ${table} · Dine-in`}</div>
         </div>
+        {tableQrEntry && <button type="button" onClick={() => onCustomerScreenChange("menu")} style={{ minHeight: 40, padding: "0 9px", border: "1px solid #EADBCB", borderRadius: 12, background: "#FFFAF3", color: "#933916", fontSize: 11, fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer" }}>📖 Menu Book</button>}
         <button onClick={() => setCartOpen(true)} aria-label={`Open cart with ${cartCount} items`} disabled={cartCount === 0} style={{ width: 44, height: 44, borderRadius: "50%", border: "1.5px solid #C2410C", background: "#fff", color: "#C2410C", position: "relative", fontSize: 18, cursor: cartCount === 0 ? "default" : "pointer", flexShrink: 0, opacity: cartCount === 0 ? 0.55 : 1 }}>🛒{cartCount > 0 && <span style={{ position: "absolute", top: -5, right: -5, minWidth: 18, height: 18, borderRadius: 9, display: "grid", placeItems: "center", background: "#C2410C", color: "#fff", fontSize: 10, fontWeight: 700 }}>{cartCount}</span>}</button>
       </div>
 
@@ -8096,6 +8117,42 @@ function RestaurantApp() {
   const [loyaltyUsers, setLoyaltyUsers] = useState([]);
   const [coinHistory, setCoinHistory] = useState([]);
   const [table, setTable] = useState(() => { const params = new URLSearchParams(window.location.search); const t = Number(params.get("table")); return Number.isInteger(t) && t >= 1 && t <= 20 ? t : 1; });
+  const tableQrEntry = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    const scannedTable = Number(params.get("table"));
+    return params.has("table") && Number.isInteger(scannedTable) && scannedTable >= 1 && scannedTable <= 20;
+  }, []);
+  const [customerScreen, setCustomerScreen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const scannedTable = Number(params.get("table"));
+    const requestedScreen = params.get("tableView");
+    if (!params.has("table") || !Number.isInteger(scannedTable) || scannedTable < 1 || scannedTable > 20) return "order";
+    return ["welcome", "menu", "order"].includes(requestedScreen) ? requestedScreen : "welcome";
+  });
+  const changeCustomerScreen = (screen) => {
+    setCustomerScreen(screen);
+    if (!tableQrEntry) return;
+    const url = new URL(window.location.href);
+    if (Number(url.searchParams.get("table")) !== Number(table)) {
+      url.searchParams.set("table", String(table));
+    }
+    url.searchParams.set("tableView", screen);
+    window.history.pushState({ customerScreen: screen }, "", `${url.pathname}${url.search}${url.hash}`);
+  };
+  useEffect(() => {
+    const syncCustomerScreen = () => {
+      const params = new URLSearchParams(window.location.search);
+      const scannedTable = Number(params.get("table"));
+      if (!params.has("table") || !Number.isInteger(scannedTable) || scannedTable < 1 || scannedTable > 20) {
+        setCustomerScreen("order");
+        return;
+      }
+      const requestedScreen = params.get("tableView");
+      setCustomerScreen(["welcome", "menu", "order"].includes(requestedScreen) ? requestedScreen : "welcome");
+    };
+    window.addEventListener("popstate", syncCustomerScreen);
+    return () => window.removeEventListener("popstate", syncCustomerScreen);
+  }, []);
   const [menu, setMenuState] = useState(DEFAULT_MENU);
   const [cabinPricing, setCabinPricing] = useState(DEFAULT_CABIN_PRICING);
   const [unavail, setUnavail] = useState([]);
@@ -8719,7 +8776,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
         <div className="app-content">
   
   
-  {role === "customer" && <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} cabinPricing={cabinPricing} /></ErrorBoundary>}
+  {role === "customer" && <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} cabinPricing={cabinPricing} tableQrEntry={tableQrEntry} customerScreen={customerScreen} onCustomerScreenChange={changeCustomerScreen} /></ErrorBoundary>}
   
   {role === "staff" && <ErrorBoundary key="staff"><StaffView menu={currentMenu} orders={orders} placeOrder={placeOrder} categories={currentCategories} setMenuState={setMenuState} advanceStatus={advanceStatus} requestPinPrompt={requestPinPrompt} calls={calls} resolveCall={resolveCall} cancelOrderByStaff={cancelOrderByStaff} settings={settings} /></ErrorBoundary>}
   
