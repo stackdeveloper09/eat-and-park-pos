@@ -3741,6 +3741,10 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
     if (!tableQrEntry) setShowLoginMenuBook(screen !== "order");
     onCustomerScreenChange(screen);
   };
+  const openMenuBookFromLogin = () => {
+    if (!tableQrEntry) setShowLoginMenuBook(true);
+    onCustomerScreenChange("menu");
+  };
 
   if (showLoginMenuBook || (tableQrEntry && customerScreen !== "order")) {
     return (
@@ -3806,6 +3810,23 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               <div style={{ fontSize: 13, color: "#6B6B6B", marginTop: 4 }}>Customer Login</div>
               <a href="/vendor" style={{ display: "inline-block", marginTop: 10, color: "#C2410C", fontSize: 13, fontWeight: 700, textDecoration: "none" }}>Vendor Login →</a>
             </div>
+            <button
+              type="button"
+              onClick={openMenuBookFromLogin}
+              style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", maxWidth: "100%", minHeight: 76, marginBottom: 14, padding: "12px 14px", boxSizing: "border-box", overflow: "hidden", background: "#1C1613", border: "2px solid #F59E0B", borderRadius: 16, color: "#fff", textAlign: "left", cursor: "pointer", boxShadow: "0 0 0 1px rgba(245,158,11,0.12), 0 8px 22px rgba(217,119,6,0.22)" }}
+            >
+              <span aria-hidden="true" style={{ flex: "0 0 28px", fontSize: 24, textAlign: "center" }}>📖</span>
+              <span style={{ display: "grid", flex: 1, minWidth: 0, gap: 4 }}>
+                <strong style={{ color: "#F5C45E", fontSize: 15, fontWeight: 800, lineHeight: 1.2 }}>Open Menu Book</strong>
+                <span style={{ color: "#E8DED0", fontSize: 10, fontWeight: 500, lineHeight: 1.4, overflowWrap: "anywhere" }}>Flip through our digital menu • बुक की तरह मेनू देखें</span>
+              </span>
+              <span aria-hidden="true" style={{ flex: "0 0 22px", color: "#F59E0B", fontSize: 24, fontWeight: 700, textAlign: "right" }}>→</span>
+            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "0 0 14px", color: "#9A3412", fontSize: 9, fontWeight: 700, letterSpacing: "0.14em", whiteSpace: "nowrap" }}>
+              <span style={{ flex: 1, height: 1, background: "#EAD7C4" }} />
+              OR LOGIN TO ORDER
+              <span style={{ flex: 1, height: 1, background: "#EAD7C4" }} />
+            </div>
             <div id="otp-recaptcha"></div>
             {otpStep === "phone" ? (
               <div>
@@ -3839,17 +3860,6 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               style={{ width: "100%", height: 48, padding: "0 14px", background: "#fff", border: "1.5px solid #C2410C", borderRadius: 14, color: "#C2410C", fontSize: 15, fontWeight: 600, cursor: "pointer", marginBottom: 8 }}
             >
               👤 Continue as Guest
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!tableQrEntry) setShowLoginMenuBook(true);
-                onCustomerScreenChange("menu");
-              }}
-              style={{ width: "100%", minHeight: 48, padding: "0 14px", marginBottom: 8, boxSizing: "border-box", background: "#FFF3EA", border: "1.5px solid #C2410C", borderRadius: 14, color: "#C2410C", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
-            >
-              📖 Open Menu Book
             </button>
 
             <div style={{ display: "flex", gap: 8, marginTop: 20 }}>
