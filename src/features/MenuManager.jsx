@@ -528,7 +528,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
 
   const downloadTemplate = () => {
     try {
-      const blob = new Blob(["name,category,price,veg\nPaneer Roll,Rolls,120,veg\nChicken Roll,Rolls,150,non-veg\n"], { type: "text/csv;charset=utf-8" });
+      const blob = new Blob(["name,category,price,veg,available,portion\nPaneer Roll,Rolls,120,veg,true,\nChicken Roll,Rolls,150,non-veg,true,\n"], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -536,7 +536,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (caught) {
       console.error("Menu CSV template download failed:", caught);
       setError(`Could not download CSV template: ${caught.message || "browser error"}`);
@@ -546,16 +546,21 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   const exportCurrentMenu = () => {
     if (!menu.length) return;
     try {
-      const headers = ["name", "category", "price", "veg"];
-      const csvCell = (value) => `"${String(value ?? "").replace(/"/g, "\"\"")}"`;
-      const rows = menu.map((item) => [
-        item.name,
-        item.category,
-        item.price,
-        item.veg !== false && item.isVeg !== false ? "veg" : "non-veg",
-      ]);
-      const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
-      const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+      const headers = ["name", "category", "price", "veg", "available", "portion"];
+      const escapeCsv = (val) => `"${String(val ?? "").replace(/\r?\n/g, " ").replace(/"/g, '""')}"`;
+      const rows = menu.map((menuItem) => {
+        const item = menuItem ?? {};
+        return [
+          item.name,
+          item.category,
+          item.price,
+          item.veg !== false && item.isVeg !== false ? "veg" : "non-veg",
+          item.available !== false,
+          item.portion,
+        ];
+      });
+      const csvContent = [headers, ...rows].map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+      const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       const date = new Date();
@@ -565,7 +570,9 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setError("");
+      setNotice(`Exported ${rows.length} menu items to CSV`);
     } catch (caught) {
       console.error("Current menu CSV export failed:", caught);
       setError(`Could not export current menu: ${caught.message || "browser error"}`);
