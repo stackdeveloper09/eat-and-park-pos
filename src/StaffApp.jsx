@@ -636,6 +636,91 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 @media (min-width: 769px) {
   .ep-pos-root .ep-pos-order-panel { flex-basis: 500px; }
 }
+.ep-shell { min-width: 0; overflow-x: hidden; }
+.ep-shell .ep-topbar { min-height: 48px; padding: 5px 12px !important; background: #0F172A !important; box-shadow: 0 2px 12px rgba(2,6,23,.32) !important; }
+.ep-shell .ep-topbar button { min-height: 32px; }
+.ep-shell .ep-tabs { min-height: 40px; padding: 0 8px !important; gap: 3px; background: #111827 !important; }
+.ep-shell .ep-tabs button { padding: 8px 10px !important; border-bottom-width: 2px !important; font-size: 11px !important; }
+.ep-shell .ep-content { min-width: 0; padding: 8px !important; }
+.ep-pos-root { background: #0D0E12 !important; color: #F5F1E8 !important; font-family: Inter, ui-sans-serif, system-ui, sans-serif !important; }
+.ep-pos-root .ep-pos-topbar { min-height: 42px; padding: 5px 9px; background: #0F172A; box-shadow: 0 2px 12px rgba(2,6,23,.3); }
+.ep-pos-root .ep-pos-topbar__title strong { font-size: 14px; }
+.ep-pos-root .ep-billing-layout { gap: 7px; padding: 6px; background: #0D0E12; }
+.ep-pos-root .ep-pos-menu-column { flex: 1 1 68%; min-width: 0; gap: 6px; padding: 7px; border: 1px solid rgba(212,175,55,.15); border-radius: 12px; background: #14161C; }
+.ep-pos-root .ep-pos-order-panel { flex: 0 0 32%; width: 32% !important; min-width: 320px; border-color: rgba(212,175,55,.2) !important; border-radius: 12px !important; background: #181614 !important; }
+.ep-pos-root .ep-pos-workspace { display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; gap: 7px; overflow: hidden; }
+.ep-pos-root .ep-pos-category-sidebar { display: flex; flex: 0 0 142px; flex-direction: column; min-width: 0; min-height: 0; gap: 6px; overflow: hidden; padding: 6px; border: 1px solid rgba(212,175,55,.16); border-radius: 10px; background: #101116; }
+.ep-pos-root .ep-pos-workspace .ep-pos-diet-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+.ep-pos-root .ep-pos-workspace .ep-pos-diet-chips button { min-width: 0; min-height: 28px; padding: 3px 4px; font-size: 10px; }
+.ep-pos-root .ep-pos-category-row { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; gap: 3px; overflow-x: hidden; overflow-y: auto; padding: 0; }
+.ep-pos-root .ep-pos-category-card { justify-content: flex-start; min-height: 28px; height: auto; padding: 4px 6px; border-radius: 6px; font-size: 10px; text-align: left; }
+.ep-pos-root .ep-pos-category-card small { margin-left: auto; }
+.ep-pos-root .ep-pos-card-size { display: grid; gap: 3px; padding-top: 5px; border-top: 1px solid rgba(212,175,55,.16); color: #A8A29E; font-size: 9px; font-weight: 800; }
+.ep-pos-root .ep-pos-card-size input { width: 100%; height: 15px; accent-color: #F97316; }
+.ep-pos-root .ep-pos-menu-main { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; gap: 5px; overflow: hidden; }
+.ep-pos-root .ep-pos-filter-row { position: static; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 0; background: transparent; }
+.ep-pos-root .ep-pos-menu-grid { flex: 1 1 auto; grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 5px; overflow-y: auto; }
+.ep-pos-root .ep-pos-menu-card { height: 68px; min-height: 64px; border-width: 1px; border-left: 3px solid #14804A; border-radius: 9px; background: #181A20; box-shadow: none; }
+.ep-pos-root .ep-pos-menu-card:has(.ep-pos-diet-dot--non-veg), .ep-pos-root .ep-pos-menu-card:has(.ep-pos-diet-dot--egg) { border-left-color: #B44343; }
+.ep-pos-root .ep-pos-menu-card.is-selected { border-color: #F97316; border-left-color: #F97316; background: #241A15; box-shadow: 0 0 0 1px rgba(249,115,22,.15); }
+.ep-pos-root .ep-pos-menu-card__content { padding: 15px 6px 4px; }
+.ep-pos-root .ep-pos-menu-card__name { padding-right: 20px; color: #F5F1E8; font-size: 11px; line-height: 1.12; }
+.ep-pos-root .ep-pos-menu-card__price { color: #E5C158; font-size: 12px; }
+.ep-pos-root .ep-pos-diet-dot { top: 5px; left: 5px; }
+.ep-pos-root .ep-pos-stepper { width: 64px; flex-basis: 64px; height: 23px; }
+.ep-pos-root .ep-pos-menu-card__stepper button { width: 20px; min-width: 20px; min-height: 21px !important; height: 21px; }
+.ep-pos-root .ep-pos-menu-card__stepper span { width: 22px; min-height: 21px; height: 21px; }
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card { height: 78px; min-height: 72px; }
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name { font-size: 12px; }
+.ep-pos-root .ep-pos-card-size-l .ep-pos-menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: 90px; min-height: 82px; }
+.ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card__name { font-size: 13px; }
+.ep-pos-root .ep-pos-order-header strong { color: #F5F1E8; }
+.ep-pos-root .ep-pos-items-heading { background: #20232B !important; color: #A8A29E !important; }
+.ep-pos-root .ep-pos-cart-row { border-bottom-color: rgba(212,175,55,.12) !important; }
+.ep-pos-root .ep-pos-cart-title { color: #F5F1E8 !important; }
+.ep-pos-root .ep-pos-cart-price { color: #E5C158 !important; }
+.ep-pos-root .ep-pos-order-footer { background: #111318 !important; border-color: rgba(212,175,55,.16) !important; }
+.ep-pos-root .ep-pos-amount-bar { background: #0F172A !important; color: #F5F1E8 !important; }
+.ep-pos-root .ep-pos-amount-bar strong { color: #E5C158 !important; }
+.ep-pos-root .ep-pos-detail-overlay { backdrop-filter: blur(6px); background: rgba(0,0,0,.58); }
+.ep-pos-root .ep-pos-detail-dialog { border-color: rgba(212,175,55,.25); border-radius: 16px; }
+@media (max-width: 1100px) and (min-width: 769px) {
+  .ep-pos-root .ep-pos-menu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .ep-pos-root .ep-pos-order-panel { flex-basis: 38%; width: 38% !important; min-width: 300px; }
+  .ep-pos-root .ep-pos-category-sidebar { flex-basis: 122px; }
+}
+@media (max-width: 768px) {
+  .ep-shell .ep-tabs { min-height: 38px; }
+  .ep-pos-root .ep-billing-layout { padding: 5px; }
+  .ep-pos-root .ep-pos-menu-column { width: 100%; flex: 1 1 auto; }
+  .ep-pos-root .ep-pos-workspace { flex-direction: column; gap: 5px; }
+  .ep-pos-root .ep-pos-category-sidebar { flex: 0 0 auto; gap: 4px; padding: 4px; }
+  .ep-pos-root .ep-pos-workspace .ep-pos-diet-chips { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+  .ep-pos-root .ep-pos-category-row { flex: 0 0 auto; flex-direction: row; max-height: 34px; overflow-x: auto; overflow-y: hidden; }
+  .ep-pos-root .ep-pos-category-card { flex: 0 0 auto; min-height: 28px; height: 28px; }
+  .ep-pos-root .ep-pos-card-size { grid-template-columns: auto minmax(80px, 1fr); align-items: center; padding-top: 2px; }
+  .ep-pos-root .ep-pos-menu-main { flex: 1 1 0; }
+  .ep-pos-root .ep-pos-menu-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 4px; }
+  .ep-pos-root .ep-pos-menu-card { height: 68px; min-height: 62px; }
+  .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .ep-pos-root .ep-pos-order-panel { min-width: 0; width: 100% !important; }
+}
+.ep-shell[data-command-theme="light"] { background: #F1F5F9 !important; color: #0F172A !important; }
+.ep-shell[data-command-theme="light"] .ep-topbar { background: #FFFFFF !important; color: #0F172A !important; box-shadow: 0 1px 5px rgba(15,23,42,.12) !important; }
+.ep-shell[data-command-theme="light"] .ep-topbar button { color: #0F172A !important; background: #F1F5F9 !important; }
+.ep-shell[data-command-theme="light"] .ep-tabs { background: #FFFFFF !important; }
+.ep-shell[data-command-theme="light"] .ep-content { background: #F1F5F9 !important; }
+.ep-shell[data-command-theme="light"] .ep-pos-root { background: #F1F5F9 !important; color: #0F172A !important; }
+.ep-shell[data-command-theme="light"] .ep-pos-root .ep-pos-menu-column,
+.ep-shell[data-command-theme="light"] .ep-pos-root .ep-pos-order-panel { background: #FFFFFF !important; color: #0F172A !important; }
+.ep-shell[data-command-theme="light"] .ep-pos-root .ep-pos-category-sidebar,
+.ep-shell[data-command-theme="light"] .ep-pos-root .ep-pos-menu-card { background: #F8FAFC; }
+.ep-shell[data-command-theme="light"] .ep-pos-root .ep-pos-menu-card__name,
+.ep-shell[data-command-theme="light"] .ep-pos-root .ep-pos-order-header strong,
+.ep-shell[data-command-theme="light"] .ep-pos-root .ep-pos-cart-title { color: #0F172A !important; }
 `;
 
 // ===========================================================================
@@ -1286,6 +1371,7 @@ function StaffAppInner() {
   const [dueOrders, setDueOrders] = useState([]);
   const [menu, setMenu] = useState([]);
   const [menuBookManagerOpen, setMenuBookManagerOpen] = useState(false);
+  const [commandTheme, setCommandTheme] = useState(() => safeStorageGet("staff_command_theme", "dark") === "light" ? "light" : "dark");
   const [parcelMarkupEnabled, setParcelMarkupEnabled] = useState(true);
   const [parcelMarkupPercent, setParcelMarkupPercent] = useState(10);
   const [cabinPricing, setCabinPricing] = useState({ enabled: false, cabinTables: [1, 2, 3, 4], adjustmentDirection: "increase", adjustmentType: "percent", value: 10 });
@@ -1393,6 +1479,7 @@ function StaffAppInner() {
   }, []);
 
   useEffect(() => { try { localStorage.setItem("staff_view_mode", viewMode); } catch (_) {} }, [viewMode]);
+  useEffect(() => { safeStorageSet("staff_command_theme", commandTheme); }, [commandTheme]);
 
   const isMobile = viewMode === "mobile" || (viewMode === "auto" && autoMobile);
   const cycleViewMode = () => { haptic(15); setViewMode(m => m === "auto" ? "mobile" : m === "mobile" ? "desktop" : "auto"); };
@@ -1702,13 +1789,13 @@ function StaffAppInner() {
   const todayRevenue = getOrderMetricsForUI(orders.filter(o => o.createdAt >= startOfToday.getTime())).revenue;
 
   return (
-    <div className="ep-shell" style={{ minHeight: "100dvh", background: C.bg, fontFamily: "system-ui, sans-serif", display: "flex", flexDirection: "row", color: C.ink }}>
+    <div className="ep-shell" data-command-theme={commandTheme} style={{ minHeight: "100dvh", background: C.bg, fontFamily: "system-ui, sans-serif", display: "flex", flexDirection: "row", color: C.ink }}>
       
       {!isMobile && !legacyUI && (
         <div className="ep-sidebar" style={{ width: 260, background: C.card, borderRight: `1px solid ${C.line}`, display: "flex", flexDirection: "column", flexShrink: 0 }}>
           <div style={{ padding: "24px 20px", display: "flex", alignItems: "center", gap: 12 }}>
             <div style={{ width: 40, height: 40, background: C.gold, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, color: "#fff" }}>🍽️</div>
-            <div><div style={{ fontWeight: 800, fontSize: 15 }}>Eat & Park Restaurant</div><div style={{ fontSize: 11, color: C.gray }}>Staff Panel</div></div>
+            <div><div style={{ fontWeight: 800, fontSize: 15 }}>Eat & Park POS</div><div style={{ fontSize: 11, color: C.gray }}>Staff Panel</div></div>
           </div>
           <div style={{ flex: 1, padding: "0 12px", display: "flex", flexDirection: "column", gap: 4, overflowY: "auto" }}>
             {[
@@ -1761,6 +1848,8 @@ function StaffAppInner() {
             <button onClick={() => { const n = lang === "en" ? "hi" : "en"; setLang(n); try { localStorage.setItem("staff_lang", n); } catch (_) {} }} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", width: 44, height: 38, borderRadius: 8, fontSize: 12, cursor: "pointer", fontWeight: 800 }}>{lang === "en" ? "EN" : "हि"}</button>
           )}
           {legacyUI && <button onClick={() => setLegacyUI(false)} style={{ background: "rgba(255,255,255,0.25)", border: "none", color: "#fff", padding: isMobile ? "9px 10px" : "9px 16px", borderRadius: 8, fontWeight: 800, fontSize: 12, cursor: "pointer", marginRight: 8 }}>✨ New UI</button>}
+          {(roleAllowedTabs == null || roleAllowedTabs.has("expenses")) && <button onClick={() => setActiveTab("expenses")} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,.18)", color: "#fff", padding: "6px 9px", borderRadius: 8, fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>+ Kharcha</button>}
+          <button type="button" aria-label={`Switch to ${commandTheme === "dark" ? "light" : "dark"} theme`} aria-pressed={commandTheme === "light"} onClick={() => setCommandTheme(current => current === "dark" ? "light" : "dark")} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,.18)", color: "#fff", padding: "6px 9px", borderRadius: 8, fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>{commandTheme === "dark" ? "☀ Light" : "☾ Dark"}</button>
           <button onClick={handleLogout} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", padding: isMobile ? "9px 10px" : "9px 16px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer" }}>Logout</button>
         </div>
       </div>
@@ -4315,6 +4404,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const debouncedSearch = useDebounce(search, 150);
   const [category, setCategory] = useState("All");
   const [dietFilter, setDietFilter] = useState("all");
+  const [menuCardSize, setMenuCardSize] = useState("s");
   const [mobileBillingTab, setMobileBillingTab] = useState("menu");
   const [orderMode, setOrderMode] = useState(() => table === "parcel" ? (existingOrder && isDeliveryOrder(existingOrder) ? "delivery" : "takeaway") : "dine_in");
   const [tableNumber, setTableNumber] = useState(() => table === "parcel" ? (Number(existingOrder?.table) || 1) : Number(table));
@@ -5984,28 +6074,36 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           )}
           {isMobile && mobileBillingTab === "payment" ? null : (
             <>
-              <div className="ep-pos-filter-row">
-                <label className="ep-pos-search">
-                  <span aria-hidden="true">⌕</span>
-                  <input placeholder="Search dishes..." value={search} onChange={event => setSearch(event.target.value)} aria-label="Search dishes" />
-                  {search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}>×</button>}
-                </label>
-                <div className="ep-pos-diet-chips" aria-label="Dietary filter">
-                  {[["all", "All"], ["veg", "Veg"], ["non-veg", "Non Veg"], ["egg", "Egg"]].map(([value, label]) => (
-                    <Chip key={value} active={dietFilter === value} onClick={() => setDietFilter(value)}>{label}</Chip>
-                  ))}
-                </div>
-              </div>
-              <div className="ep-category-chips ep-pos-category-row">
-                {categories.map(c => (
-                  <Chip key={c} active={category === c} className="ep-pos-category-card" onClick={() => { haptic(); setCategory(c); }}>
-                    <span className="ep-pos-category-icon">{getMenuCategoryIcon(c)}</span>
-                    <span>{c}</span>
-                    <small>{categoryCounts[c] || 0}</small>
-                  </Chip>
-                ))}
-              </div>
-              <div className="ep-menu-grid ep-pos-menu-grid">
+              <div className={`ep-pos-workspace ep-pos-card-size-${menuCardSize}`}>
+                <aside className="ep-pos-category-sidebar" aria-label="Menu filters and categories">
+                  <div className="ep-pos-diet-chips" aria-label="Dietary filter">
+                    {[["all", "All"], ["veg", "Veg"], ["non-veg", "Non Veg"], ["egg", "Egg"]].map(([value, label]) => (
+                      <Chip key={value} active={dietFilter === value} onClick={() => setDietFilter(value)}>{label}</Chip>
+                    ))}
+                  </div>
+                  <div className="ep-category-chips ep-pos-category-row">
+                    {categories.map(c => (
+                      <Chip key={c} active={category === c} className="ep-pos-category-card" onClick={() => { haptic(); setCategory(c); }}>
+                        <span className="ep-pos-category-icon">{getMenuCategoryIcon(c)}</span>
+                        <span>{c}</span>
+                        <small>{categoryCounts[c] || 0}</small>
+                      </Chip>
+                    ))}
+                  </div>
+                  <label className="ep-pos-card-size">
+                    <span>Card size · {menuCardSize.toUpperCase()}</span>
+                    <input type="range" min="1" max="3" step="1" value={menuCardSize === "s" ? 1 : menuCardSize === "m" ? 2 : 3} aria-label="Menu card size" onChange={event => setMenuCardSize(event.target.value === "1" ? "s" : event.target.value === "2" ? "m" : "l")} />
+                  </label>
+                </aside>
+                <section className="ep-pos-menu-main" aria-label="Menu items">
+                  <div className="ep-pos-filter-row">
+                    <label className="ep-pos-search">
+                      <span aria-hidden="true">⌕</span>
+                      <input placeholder="Search dishes..." value={search} onChange={event => setSearch(event.target.value)} aria-label="Search dishes" />
+                      {search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}>×</button>}
+                    </label>
+                  </div>
+                  <div className="ep-menu-grid ep-pos-menu-grid">
                 {filtered.map(m => {
                   const q = Object.entries(cart).reduce((sum, [lineId, quantity]) => sum + (readBillingLineKey(lineId).itemId === m.id ? Number(quantity) || 0 : 0), 0);
                   const dietType = getMenuDietType(m);
@@ -6037,6 +6135,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   );
                 })}
                 {filtered.length === 0 && <div className="ep-pos-empty-menu"><span>🍽️</span><strong>{menu.length === 0 ? "Menu load ho raha hai..." : "Koi matching item nahi"}</strong></div>}
+                  </div>
+                </section>
               </div>
             </>
           )}
