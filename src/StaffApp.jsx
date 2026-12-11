@@ -879,6 +879,54 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-shell[data-command-theme="light"] .ep-pos-root .ep-pos-cart-title,
 .ep-shell[data-command-theme="dark"] .ep-pos-root .ep-pos-cart-title { color: var(--staff-text) !important; }
 .ep-shell[data-command-theme="dark"] .ep-pos-root .ep-pos-menu-card__price { color: #F97316 !important; }
+@media (min-width: 769px) {
+  .ep-pos-root .ep-pos-order-panel { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden; }
+  .ep-pos-root .ep-pos-order-header,
+  .ep-pos-root .ep-pos-customer { position: static; flex: 0 0 auto; }
+  .ep-pos-root .ep-pos-order-items { position: static; flex: 1 1 0; min-height: 0; max-height: none; overflow-x: hidden; overflow-y: auto; }
+  .ep-pos-root .ep-pos-order-footer { position: static; flex: 0 0 auto; max-height: 55dvh; margin-top: 8px; overflow-x: hidden; overflow-y: auto; }
+}
+@media (max-width: 768px) {
+  .ep-pos-root .ep-pos-mode-row { display: flex; flex-wrap: nowrap; gap: 4px; min-height: 32px; overflow-x: auto; padding: 1px 0; }
+  .ep-pos-root .ep-pos-mode-chips { display: flex; flex: 0 0 auto; gap: 3px; }
+  .ep-pos-root .ep-pos-mode-chips .ep-ds-chip { min-height: 29px; padding: 3px 6px; font-size: 10px; white-space: nowrap; }
+  .ep-pos-root .ep-pos-menu-tools { flex: 0 0 auto; }
+  .ep-pos-root .ep-pos-menu-tools button { min-height: 29px; padding: 3px 6px; font-size: 10px; white-space: nowrap; }
+  .ep-pos-root .ep-pos-filter-row { gap: 4px; padding: 0; }
+  .ep-pos-root .ep-pos-search { min-height: 32px; height: 32px; }
+  .ep-pos-root .ep-pos-search input { min-height: 30px; height: 30px; font-size: 13px !important; }
+  .ep-pos-root .ep-pos-workspace { gap: 4px; }
+  .ep-pos-root .ep-pos-category-sidebar { gap: 3px; padding: 3px 4px; }
+  .ep-pos-root .ep-pos-workspace .ep-pos-diet-chips { gap: 3px; }
+  .ep-pos-root .ep-pos-workspace .ep-pos-diet-chips button { min-height: 25px; padding: 2px 6px; font-size: 9px; }
+  .ep-pos-root .ep-pos-category-row { max-height: 29px; gap: 3px; }
+  .ep-pos-root .ep-pos-category-card { min-height: 26px; height: 26px; padding: 2px 6px; font-size: 9px; }
+  .ep-pos-root .ep-pos-card-size { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; padding: 1px 2px 0; border-top: 0; font-size: 9px; }
+  .ep-pos-root .ep-pos-card-size input { flex: 0 1 92px; width: 92px; height: 14px; margin: 0; }
+  .ep-pos-root .ep-pos-menu-main { gap: 3px; }
+  .ep-pos-root .ep-pos-menu-grid { gap: 5px; }
+  .ep-pos-root .ep-pos-menu-card,
+  .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card,
+  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: auto; min-height: 78px; max-height: none; overflow: visible; }
+  .ep-pos-root .ep-pos-menu-card__content { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-height: 76px; padding: 19px 6px 5px; overflow: visible; }
+  .ep-pos-root .ep-pos-menu-card__name,
+  .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name,
+  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card__name { display: block; height: auto; max-height: none; overflow: visible; padding: 0 17px 2px 0; font-size: 11px; font-weight: 650; line-height: 1.3; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; -webkit-line-clamp: unset; }
+  .ep-pos-root .ep-pos-menu-card__bottom { flex: 0 0 auto; min-height: 22px; }
+  .ep-pos-root .ep-pos-menu-card__price { font-size: 11px; }
+  .ep-pos-root.ep-billing-tab-order .ep-billing-layout,
+  .ep-pos-root.ep-billing-tab-payment .ep-billing-layout { display: flex; flex-direction: column; min-height: 0; overflow-x: hidden !important; overflow-y: auto !important; }
+  .ep-pos-root.ep-billing-tab-order .ep-pos-order-panel,
+  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-panel { position: static; display: flex; flex: 0 0 auto; flex-direction: column; height: auto !important; min-height: 0; max-height: none; overflow: visible; }
+  .ep-pos-root.ep-billing-tab-order .ep-pos-order-header,
+  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-header,
+  .ep-pos-root.ep-billing-tab-order .ep-pos-customer,
+  .ep-pos-root.ep-billing-tab-payment .ep-pos-customer { position: static; flex: 0 0 auto; }
+  .ep-pos-root.ep-billing-tab-order .ep-pos-order-items,
+  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-items { position: static; display: flex; flex: 0 0 auto !important; height: auto !important; min-height: 0; max-height: none; overflow: visible !important; }
+  .ep-pos-root.ep-billing-tab-order .ep-pos-order-footer,
+  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-footer { position: static; display: flex; flex: 0 0 auto !important; height: auto; max-height: none; margin-top: 12px; padding-top: 10px !important; overflow: visible; border-top: 1px solid var(--staff-border); }
+}
 `;
 
 // ===========================================================================
