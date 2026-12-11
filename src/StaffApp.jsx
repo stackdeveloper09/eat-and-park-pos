@@ -1527,6 +1527,157 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root .ep-pos-category-sidebar { width: 220px; }
   .ep-pos-root .ep-pos-menu-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
 }
+.ep-shell .ep-topbar { min-width: 0; min-height: 48px; padding: 5px 8px !important; gap: 8px !important; }
+.ep-shell .ep-topbar > div:first-child { flex: 1 1 auto; min-width: 0; gap: 8px !important; }
+.ep-shell .ep-topbar .ep-pos-order-header__title { flex: 1 1 auto; min-width: 0 !important; }
+.ep-shell .ep-topbar .ep-pos-order-header__title > div:first-child { max-width: 100%; }
+.ep-shell .ep-topbar__actions { flex: 0 0 auto; gap: 5px !important; }
+.ep-shell .ep-topbar__actions button { min-height: 32px; padding: 6px 9px !important; font-size: 11px !important; }
+.ep-shell .ep-tabs.ep-nav-groups {
+  display: grid !important;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 3px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 4px 8px 0 !important;
+  overflow: hidden;
+  border: 0 !important;
+  border-bottom: 1px solid var(--staff-border) !important;
+  background: var(--staff-card) !important;
+}
+.ep-shell .ep-tabs .ep-nav-group {
+  display: flex;
+  min-width: 0;
+  min-height: 46px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 3px 6px !important;
+  border: 0 !important;
+  border-bottom: 3px solid transparent !important;
+  border-radius: 8px 8px 0 0;
+  background: transparent !important;
+  color: var(--staff-muted) !important;
+  font-size: 11px !important;
+  font-weight: 750 !important;
+  line-height: 1.1;
+  text-align: center;
+  cursor: pointer;
+}
+.ep-shell .ep-tabs .ep-nav-group .ep-sidebar-nav-icon { flex: 0 0 17px; width: 17px; height: 17px; color: currentColor; }
+.ep-shell .ep-tabs .ep-nav-group.is-active { border-bottom-color: #F97316 !important; background: rgba(249,115,22,.1) !important; color: #F97316 !important; }
+.ep-subtabs {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 5px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--staff-border);
+  background: var(--staff-card);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.ep-subtabs::-webkit-scrollbar { display: none; }
+.ep-subtab {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 30px;
+  padding: 6px 12px;
+  border: 1px solid var(--staff-border);
+  border-radius: 999px;
+  background: var(--staff-subtle);
+  color: var(--staff-muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ep-subtab.is-active { border-color: #F97316; background: #F97316; color: #fff; }
+.ep-shell .ep-sidebar-drawer { border-color: var(--staff-border) !important; background: var(--staff-card) !important; color: var(--staff-text) !important; }
+.ep-shell .ep-sidebar-drawer__head { border-color: var(--staff-border); }
+.ep-shell .ep-sidebar-drawer__brand-icon { border-color: var(--staff-border); background: var(--staff-subtle); }
+.ep-shell .ep-sidebar-drawer__brand-name { color: var(--staff-text) !important; }
+.ep-shell .ep-sidebar-drawer__brand-subtitle,
+.ep-shell .ep-sidebar-drawer__profile-role,
+.ep-shell .ep-sidebar-drawer__version { color: var(--staff-muted) !important; }
+.ep-shell .ep-sidebar-drawer__close,
+.ep-shell .ep-sidebar-drawer__profile { border-color: var(--staff-border); background: var(--staff-subtle); }
+.ep-shell .ep-sidebar-drawer__profile-name { color: var(--staff-text) !important; }
+.ep-shell .ep-sidebar-drawer__nav { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; gap: 12px; overflow-x: hidden; overflow-y: auto; padding: 10px 12px 20px; }
+.ep-sidebar-drawer__group { min-width: 0; }
+.ep-sidebar-drawer__group-title { margin: 0 0 6px; padding: 0 2px; color: var(--staff-muted); font-size: 11px; font-weight: 700; letter-spacing: .09em; line-height: 1.3; text-transform: uppercase; }
+.ep-sidebar-drawer__group-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.ep-shell .ep-sidebar-drawer__nav-item {
+  display: flex;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px !important;
+  border: 1px solid var(--staff-border) !important;
+  border-radius: 8px !important;
+  background: var(--staff-subtle) !important;
+  color: var(--staff-text) !important;
+  font-size: 11px !important;
+  font-weight: 650;
+  line-height: 1.15;
+  text-align: left;
+}
+.ep-sidebar-drawer__nav-item .ep-sidebar-nav-icon { flex: 0 0 16px; width: 16px; height: 16px; color: var(--staff-muted); }
+.ep-shell .ep-sidebar-drawer__nav-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ep-shell .ep-sidebar-drawer__nav-item.is-active,
+.ep-shell .ep-sidebar-drawer__nav-item.is-active:hover { border-color: #F97316 !important; background: #F97316 !important; color: #fff !important; }
+.ep-shell .ep-sidebar-drawer__nav-item.is-active .ep-sidebar-nav-icon { color: #fff; }
+.ep-shell .ep-sidebar-drawer__footer { border-color: var(--staff-border) !important; }
+.ep-shell .ep-sidebar-drawer__footer-action {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px !important;
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: var(--staff-text) !important;
+  font-size: 11px !important;
+  text-align: left;
+}
+.ep-shell .ep-sidebar-drawer__footer-action > span:first-child { display: flex; align-items: center; gap: 8px; }
+.ep-shell .ep-sidebar-drawer__footer-action strong { color: var(--staff-muted); font-size: 10px; }
+.ep-shell .ep-sidebar-drawer__footer-action:hover { border-color: var(--staff-border) !important; background: var(--staff-subtle) !important; color: var(--staff-text) !important; }
+@media (max-width: 768px) {
+  .ep-shell .ep-topbar { min-height: 44px; padding: 4px 6px !important; gap: 5px !important; }
+  .ep-shell .ep-topbar > div:first-child { gap: 6px !important; }
+  .ep-shell .ep-topbar > div:first-child > button { width: 32px !important; height: 32px !important; min-height: 32px !important; }
+  .ep-shell .ep-topbar__actions { gap: 4px !important; }
+  .ep-shell .ep-topbar__actions button { min-height: 30px; padding: 5px 7px !important; font-size: 10px !important; }
+  .ep-shell .ep-tabs.ep-nav-groups { min-height: 49px; padding: 3px 5px 0 !important; gap: 1px; }
+  .ep-shell .ep-tabs .ep-nav-group { min-height: 44px; gap: 2px; padding: 3px 1px 5px !important; font-size: 9px !important; }
+  .ep-shell .ep-tabs .ep-nav-group .ep-sidebar-nav-icon { flex-basis: 15px; width: 15px; height: 15px; }
+  .ep-subtabs { min-height: 39px; gap: 5px; padding: 4px 7px; }
+  .ep-subtab { min-height: 29px; padding: 6px 10px; font-size: 10px; }
+}
+@media (max-width: 430px) {
+  .ep-shell .ep-topbar .ep-pos-order-header__title > div:first-child { font-size: 13px !important; }
+  .ep-shell .ep-topbar__actions { gap: 3px !important; }
+  .ep-shell .ep-topbar__actions button { padding: 4px 6px !important; font-size: 9px !important; }
+  .ep-shell .ep-tabs.ep-nav-groups { padding-right: 3px !important; padding-left: 3px !important; }
+  .ep-shell .ep-tabs .ep-nav-group { font-size: 8px !important; }
+  .ep-subtabs { gap: 4px; padding-right: 5px; padding-left: 5px; }
+  .ep-subtab { flex: 1 1 0; padding-right: 5px; padding-left: 5px; overflow: hidden; text-overflow: ellipsis; }
+}
 `;
 
 // ===========================================================================
@@ -2162,6 +2313,68 @@ function EstimatePanel({ C, menu, orders, isMobile, items, setItems, persons, se
 // ===========================================================================
 // MAIN APP
 // ===========================================================================
+const NAV_GROUPS = [
+  {
+    id: "pos-floor",
+    label: "POS & Floor",
+    icon: "tables",
+    defaultTab: "tables",
+    tabs: [
+      { id: "tables", label: "Tables", primary: true },
+      { id: "parcel", label: "Parcel", primary: true },
+      { id: "estimate", label: "Estimate", primary: true, action: "estimate" },
+      { id: "bookings", label: "Bookings", primary: true },
+    ],
+  },
+  {
+    id: "orders",
+    label: "Orders",
+    icon: "orders",
+    defaultTab: "orders",
+    tabs: [
+      { id: "orders", label: "Orders", primary: true },
+      { id: "kot", label: "Kitchen", primary: true },
+      { id: "history", label: "History", primary: true },
+    ],
+  },
+  {
+    id: "finance",
+    label: "Finance",
+    icon: "dashboard",
+    defaultTab: "dashboard",
+    tabs: [
+      { id: "dashboard", label: "Dashboard", primary: true },
+      { id: "expenses", label: "Kharcha", primary: true },
+      { id: "reports", label: "Reports", primary: true },
+      { id: "audit", label: "Audit", primary: true },
+    ],
+  },
+  {
+    id: "inventory",
+    label: "Inventory",
+    icon: "stock",
+    defaultTab: "menu",
+    tabs: [
+      { id: "menu", label: "Menu", primary: true },
+      { id: "inventory", label: "Saman", primary: true },
+      { id: "vendors", label: "Vendors", primary: true },
+      { id: "import", label: "Import", primary: true },
+      { id: "stock", label: "Stock" },
+    ],
+  },
+  {
+    id: "people",
+    label: "People",
+    icon: "attendance",
+    defaultTab: "attendance",
+    tabs: [
+      { id: "attendance", label: "Staff & Payroll", primary: true },
+      { id: "customers", label: "Customers", primary: true },
+      { id: "parties", label: "Parties" },
+    ],
+  },
+];
+
 function StaffAppInner() {
   const toast = useToast();
   const haptic = useHaptic();
@@ -2183,6 +2396,7 @@ function StaffAppInner() {
   const [cabinPricing, setCabinPricing] = useState({ enabled: false, cabinTables: [1, 2, 3, 4], adjustmentDirection: "increase", adjustmentType: "percent", value: 10 });
   const [tableLayout, setTableLayout] = useState(null);
   const [activeTab, setActiveTab] = useState("tables");
+  const [lastVisitedNavTab, setLastVisitedNavTab] = useState({});
   const [selectedTable, setSelectedTable] = useState(null);
   const [cart, setCart] = useState({});
   const [waiterName, setWaiterName] = useState("");
@@ -2289,7 +2503,6 @@ function StaffAppInner() {
 
   const isMobile = viewMode === "mobile" || (viewMode === "auto" && autoMobile);
   const cycleViewMode = () => { haptic(15); setViewMode(m => m === "auto" ? "mobile" : m === "mobile" ? "desktop" : "auto"); };
-  const viewIcon = viewMode === "auto" ? "🔄" : viewMode === "mobile" ? "📱" : "💻";
 
   const C = commandTheme === "dark" ? VELOX_DARK : VELOX_LIGHT;
   const isOwner = ADMIN_ROLES.includes(normalizeRole(staffData?.role));
@@ -2312,6 +2525,14 @@ function StaffAppInner() {
           : roleKey === "staff"
             ? new Set(["tables", "parcel", "orders", "history", "expenses"])
             : null;
+  const isNavItemVisible = item => item.action === "estimate"
+    || (item.id !== "attendance" || isOwner)
+          && (item.id !== "menu" || canManageMenu)
+          && (item.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(item.id));
+  const visibleNavGroups = NAV_GROUPS.map(group => ({
+    ...group,
+    visibleTabs: group.tabs.filter(isNavItemVisible),
+  })).filter(group => group.visibleTabs.length > 0);
 
   useEffect(() => {
     if (!staffData) return;
@@ -2320,6 +2541,12 @@ function StaffAppInner() {
       return current;
     });
   }, [staffData, roleKey]);
+  useEffect(() => {
+    const group = NAV_GROUPS.find(navGroup => navGroup.tabs.some(item => item.id === activeTab && !item.action));
+    if (group) {
+      setLastVisitedNavTab(previous => previous[group.id] === activeTab ? previous : { ...previous, [group.id]: activeTab });
+    }
+  }, [activeTab]);
 
   useEffect(() => { document.body.style.background = C.bg; }, [C.bg]);
 
@@ -2593,6 +2820,38 @@ function StaffAppInner() {
   const unpaidOrderCount = allOrderMetrics.unpaidOrders.length;
   const startOfToday = new Date(); startOfToday.setHours(0,0,0,0);
   const todayRevenue = getOrderMetricsForUI(orders.filter(o => o.createdAt >= startOfToday.getTime())).revenue;
+  const activeNavGroup = visibleNavGroups.find(group => group.visibleTabs.some(item => item.id === activeTab)) || visibleNavGroups[0];
+  const activeNavGroupTab = activeNavGroup?.visibleTabs.find(item => item.id === activeTab && !item.action);
+  const activeNavSecondaryTabs = activeNavGroup
+    ? activeNavGroup.visibleTabs.filter(item => item.primary)
+    : [];
+  const contextualNavTabs = activeNavGroupTab && !activeNavGroupTab.primary
+    ? [...activeNavSecondaryTabs.filter(item => item.id !== activeNavGroupTab.id).slice(0, 3), activeNavGroupTab]
+    : activeNavSecondaryTabs.slice(0, 4);
+  const navTabLabel = item => {
+    if (item.id === "parcel" && parcelCount) return `${item.label} (${parcelCount})`;
+    if ((item.id === "orders" || item.id === "kot") && newCount) return `${item.label} (${newCount})`;
+    if (item.id === "estimate" && estItems.length) return `${item.label} (${estItems.length})`;
+    if (item.id === "inventory" && lowCount) return `${item.label} (${lowCount})`;
+    return item.label;
+  };
+  const selectNavItem = (item, closeDrawer = false) => {
+    haptic();
+    if (item.action === "estimate") {
+      setShowEstimate(true);
+    } else {
+      setActiveTab(item.id);
+      setSelectedTable(null);
+      setOrdersRange(null);
+    }
+    if (closeDrawer) setSidebarOpen(false);
+  };
+  const selectNavGroup = group => {
+    const target = group.visibleTabs.find(item => !item.action && item.id === lastVisitedNavTab[group.id])
+      || group.visibleTabs.find(item => !item.action && item.id === group.defaultTab)
+      || group.visibleTabs.find(item => !item.action);
+    if (target) selectNavItem(target);
+  };
 
   return (
     <div className="ep-shell" data-command-theme={commandTheme} style={{ minHeight: "100dvh", background: C.bg, fontFamily: "system-ui, sans-serif", display: "flex", flexDirection: "row", color: C.ink }}>
@@ -2648,12 +2907,6 @@ function StaffAppInner() {
           </div>
         </div>
         <div className="ep-topbar__actions" style={{ display: "flex", gap: isMobile ? 4 : 8, alignItems: "center", flexShrink: 0 }}>
-          <button onClick={() => { const n = !muted; setMuted(n); try { localStorage.setItem("staff_mute", n ? "1" : "0"); } catch (_) {} }} title="Sound" style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", width: 38, height: 38, borderRadius: 8, fontSize: 16, cursor: "pointer" }}>{muted ? "🔇" : "🔔"}</button>
-          <button onClick={cycleViewMode} title={`View: ${viewMode}`} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", width: 38, height: 38, borderRadius: 8, fontSize: 16, cursor: "pointer" }}>{viewIcon}</button>
-          {!isMobile && (
-            <button onClick={() => { const n = lang === "en" ? "hi" : "en"; setLang(n); try { localStorage.setItem("staff_lang", n); } catch (_) {} }} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", width: 44, height: 38, borderRadius: 8, fontSize: 12, cursor: "pointer", fontWeight: 800 }}>{lang === "en" ? "EN" : "हि"}</button>
-          )}
-          {legacyUI && <button onClick={() => setLegacyUI(false)} style={{ background: "rgba(255,255,255,0.25)", border: "none", color: "#fff", padding: isMobile ? "9px 10px" : "9px 16px", borderRadius: 8, fontWeight: 800, fontSize: 12, cursor: "pointer", marginRight: 8 }}>✨ New UI</button>}
           {(roleAllowedTabs == null || roleAllowedTabs.has("expenses")) && <button onClick={() => setActiveTab("expenses")} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,.18)", color: "#fff", padding: "6px 9px", borderRadius: 8, fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>+ Kharcha</button>}
           <button type="button" aria-label={`Switch to ${commandTheme === "dark" ? "light" : "dark"} theme`} aria-pressed={commandTheme === "light"} onClick={() => setCommandTheme(current => current === "dark" ? "light" : "dark")} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,.18)", color: "#fff", padding: "6px 9px", borderRadius: 8, fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>{commandTheme === "dark" ? "☀ Light" : "☾ Dark"}</button>
           <button onClick={handleLogout} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", padding: isMobile ? "9px 10px" : "9px 16px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer" }}>Logout</button>
@@ -2661,22 +2914,28 @@ function StaffAppInner() {
       </div>
 
       {/* TABS */}
-      <div className="ep-tabs" style={{ display: "flex", background: C.card, borderBottom: `1px solid ${C.line}`, padding: isMobile ? "0 8px" : "0 16px", gap: 4, overflowX: "auto", alignItems: "center" }}>
-        <button className="ep-pos-estimate-tab" onClick={() => { haptic(); setShowEstimate(true); }} style={{ padding: isMobile ? "12px 12px" : "15px 20px", border: "none", background: "transparent", color: C.green, fontWeight: 900, fontSize: isMobile ? 12 : 13, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0, borderBottom: `3px solid ${C.green}` }}>📋 Estimate{estItems.length ? ` (${estItems.length})` : ""}</button>
-        {[
-          { id: "tables", label: `🍽️ Tables` }, { id: "parcel", label: `🛍️ Parcel${parcelCount ? ` (${parcelCount})` : ""}` },
-          { id: "orders", label: `📋 Orders${newCount ? ` (${newCount})` : ""}` }, { id: "kot", label: `🍳 Kitchen${newCount ? ` (${newCount})` : ""}` },
-          { id: "dashboard", label: "📊 Dashboard" }, { id: "history", label: "🕘 History" },
-          { id: "inventory", label: "🧾 Saman" + (lowCount ? " (" + lowCount + ")" : "") }, { id: "audit", label: "📝 Audit" },
-          { id: "expenses", label: "💸 Kharcha" }, { id: "bookings", label: "📅 Bookings" },
-          { id: "reports", label: "📈 Reports" }, { id: "parties", label: "👥 Parties" }, { id: "vendors", label: "🏪 Vendors" }, { id: "attendance", label: "👥 Staff & Payroll" }, { id: "import", label: "📥 Import" }, { id: "customers", label: "🎂 Customers" },
-          { id: "menu", label: "🍽️ Menu" },
-        ].filter(tab => (tab.id !== "attendance" || isOwner)
-          && (tab.id !== "menu" || canManageMenu)
-          && (tab.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
-          <button key={tab.id} onClick={() => { haptic(); setActiveTab(tab.id); setSelectedTable(null); setOrdersRange(null); }} style={{ padding: isMobile ? "12px 12px" : "15px 20px", border: "none", background: "transparent", color: activeTab === tab.id ? C.gold : C.gray, fontWeight: 700, fontSize: isMobile ? 12 : 13, cursor: "pointer", borderBottom: activeTab === tab.id ? `3px solid ${C.gold}` : "3px solid transparent", whiteSpace: "nowrap", flexShrink: 0 }}>{tab.label}</button>
+      <nav className="ep-tabs ep-nav-groups" aria-label="Staff tool categories">
+        {visibleNavGroups.map(group => (
+          <button key={group.id} type="button" className={`ep-nav-group${activeNavGroup?.id === group.id ? " is-active" : ""}`} aria-current={activeNavGroup?.id === group.id ? "page" : undefined} onClick={() => selectNavGroup(group)}>
+            <SidebarNavIcon name={group.icon} />
+            <span>{group.label}</span>
+          </button>
         ))}
-      </div>
+      </nav>
+      {activeNavGroup && (
+        <nav className="ep-subtabs" aria-label={`${activeNavGroup.label} tools`}>
+          {contextualNavTabs.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              className={`ep-subtab${(item.action === "estimate" ? showEstimate : activeTab === item.id) ? " is-active" : ""}`}
+              aria-current={item.action !== "estimate" && activeTab === item.id ? "page" : undefined}
+              aria-pressed={item.action === "estimate" ? showEstimate : undefined}
+              onClick={() => selectNavItem(item)}
+            >{navTabLabel(item)}</button>
+          ))}
+        </nav>
+      )}
       {/* CONTENT */}
       <div className="ep-content" style={{ flex: 1, overflow: "auto", padding: isMobile ? 10 : 16 }}>
         
@@ -2797,7 +3056,7 @@ function StaffAppInner() {
       {/* SIDEBAR */}
       {sidebarOpen && (
         <div style={{ position: "fixed", inset: 0, zIndex: 200, display: "flex", animation: "fadeIn 0.15s ease-out" }} onClick={() => setSidebarOpen(false)}>
-          <nav id="staff-navigation-drawer" className="ep-sidebar-drawer" role="dialog" aria-modal="true" aria-label="Staff navigation" onClick={e => e.stopPropagation()} style={{ width: isMobile ? "82%" : 280, maxWidth: isMobile ? 320 : undefined, background: C.card, height: isMobile ? "100dvh" : "100%", padding: 20, display: "flex", flexDirection: "column", gap: 6, boxShadow: "4px 0 24px rgba(0,0,0,0.15)", overflowY: "auto", animation: "slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)" }}>
+          <nav id="staff-navigation-drawer" className="ep-sidebar-drawer" role="dialog" aria-modal="true" aria-label="All Tools" onClick={e => e.stopPropagation()} style={{ width: isMobile ? "82%" : 280, maxWidth: isMobile ? 320 : undefined, background: C.card, height: isMobile ? "100dvh" : "100%", padding: 20, display: "flex", flexDirection: "column", gap: 6, boxShadow: "4px 0 24px rgba(0,0,0,0.15)", overflowY: "auto", animation: "slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)" }}>
             <div className="ep-sidebar-drawer__head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div className="ep-sidebar-drawer__brand-icon"><SidebarNavIcon name="restaurant" /></div>
@@ -2813,34 +3072,31 @@ function StaffAppInner() {
               <span className="ep-sidebar-drawer__profile-role">{staffData?.role || "waiter"}</span>
             </div>
             <div className="ep-sidebar-drawer__nav">
-              {[
-                { id: "parcel", label: "Parcel" },
-                { id: "tables", label: "Tables" },
-                { id: "orders", label: "Orders" },
-                { id: "kot", label: "Kitchen" },
-                { id: "dashboard", label: "Dashboard" },
-                { id: "history", label: "History" },
-                { id: "parties", label: "Parties" },
-                { id: "stock", label: "Stock" },
-                { id: "bookings", label: "Bookings" },
-                { id: "inventory", label: "Saman" },
-                { id: "audit", label: "Audit Log" },
-                { id: "expenses", label: "Kharcha" },
-                { id: "reports", label: "Reports / P&L" },
-                { id: "vendors", label: "Vendors" },
-                { id: "menu", label: "Menu" },
-                { id: "attendance", label: "Staff & Payroll" },
-                { id: "import", label: "Import" },
-                { id: "customers", label: "Customers" },
-              ].filter(tab => (tab.id !== "attendance" || isOwner)
-              && (tab.id !== "menu" || canManageMenu)
-              && (tab.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
-              <button key={tab.id} className={`ep-sidebar-drawer__nav-item${activeTab === tab.id ? " is-active" : ""}`} onClick={() => { haptic(); setActiveTab(tab.id); setSidebarOpen(false); setSelectedTable(null); setOrdersRange(null); }} style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", border: "none", background: activeTab === tab.id ? C.goldLight : "transparent", color: activeTab === tab.id ? C.gold : C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
-                <SidebarNavIcon name={tab.id} /><span>{tab.label}</span>
-              </button>
-            ))}
+              {visibleNavGroups.map(group => (
+                <section key={group.id} className="ep-sidebar-drawer__group">
+                  <h3 className="ep-sidebar-drawer__group-title">{group.label}</h3>
+                  <div className="ep-sidebar-drawer__group-items">
+                    {group.visibleTabs.map(item => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`ep-sidebar-drawer__nav-item${(item.action === "estimate" ? showEstimate : activeTab === item.id) ? " is-active" : ""}`}
+                        aria-current={item.action !== "estimate" && activeTab === item.id ? "page" : undefined}
+                        onClick={() => selectNavItem(item, true)}
+                      >
+                        <SidebarNavIcon name={item.id === "estimate" ? "estimate" : item.id} />
+                        <span>{navTabLabel(item)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))}
             </div>
             <div className="ep-sidebar-drawer__footer" style={{ borderTop: `1px solid ${C.line}`, marginTop: 16, paddingTop: 16 }}>
+              {legacyUI && <button className="ep-sidebar-drawer__footer-action" onClick={() => setLegacyUI(false)}><span><SidebarNavIcon name="restaurant" /><span>Switch to New UI</span></span></button>}
+              <button className="ep-sidebar-drawer__footer-action" aria-pressed={!muted} onClick={() => { const next = !muted; setMuted(next); try { localStorage.setItem("staff_mute", next ? "1" : "0"); } catch (_) {} }}>
+                <span><SidebarNavIcon name="sound" /><span>Sound</span></span><strong>{muted ? "Off" : "On"}</strong>
+              </button>
               <button className="ep-sidebar-drawer__footer-action" onClick={() => { haptic(); setViewMode(m => m === "auto" ? "mobile" : m === "mobile" ? "desktop" : "auto"); }} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", border: "none", background: "transparent", color: C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", width: "100%", textAlign: "left", fontFamily: "inherit" }}>
                 <span><SidebarNavIcon name="viewMode" /><span>View Mode</span></span>
                 <span style={{ fontSize: 11, color: C.gray, fontWeight: 800, textTransform: "capitalize" }}>{viewMode}</span>
@@ -3012,6 +3268,7 @@ function SidebarNavIcon({ name }) {
     parcel: <><path d="M5 8h14l1 12H4L5 8Z" /><path d="M9 8a3 3 0 0 1 6 0" /></>,
     tables: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 4v16M15 4v16" /></>,
     orders: <><path d="M7 3h10l3 3v15H4V3h3Z" /><path d="M8 11h8M8 15h8M8 7h3" /></>,
+    estimate: <><path d="M7 3h10l3 3v15H4V3h3Z" /><path d="M8 11h8M8 15h5M8 7h3" /></>,
     kot: <><path d="M4 13h16a8 8 0 0 1-16 0Z" /><path d="M7 8c0-1 1-1 1-2m4 2c0-1 1-1 1-2m4 2c0-1 1-1 1-2" /></>,
     dashboard: <><rect x="3" y="3" width="8" height="8" rx="1" /><rect x="13" y="3" width="8" height="5" rx="1" /><rect x="13" y="10" width="8" height="11" rx="1" /><rect x="3" y="13" width="8" height="8" rx="1" /></>,
     history: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2M4 5v4h4" /></>,
@@ -3030,6 +3287,7 @@ function SidebarNavIcon({ name }) {
     viewMode: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8m-4-4v4" /></>,
     language: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18" /></>,
     customerApp: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+    sound: <><path d="M11 5 6 9H3v6h3l5 4V5Z" /><path d="M15 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12" /></>,
     restaurant: <><circle cx="12" cy="12" r="8" /><path d="M5 5v6m3-6v6M5 8h3m-1 3v8m9-14v13m0-13c3 2 3 6 0 8" /></>,
   };
   return <svg className="ep-sidebar-nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.customers}</svg>;
