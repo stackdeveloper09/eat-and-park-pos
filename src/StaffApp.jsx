@@ -1018,6 +1018,48 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-shell[data-command-theme="dark"] .ep-orders__table .ep-orders__amount { color: var(--staff-text) !important; }
 .ep-shell[data-command-theme="dark"] .ep-orders__expanded-summary,
 .ep-shell[data-command-theme="dark"] .ep-orders__empty { color: var(--staff-muted) !important; }
+.ep-pos-root .ep-pos-customer { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ep-pos-root .ep-pos-customer > input,
+.ep-pos-root .ep-pos-customer > label select,
+.ep-pos-root .ep-pos-customer > .ep-pos-address input {
+  box-sizing: border-box;
+  min-height: 36px;
+  height: 36px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  font-size: 12px !important;
+}
+.ep-pos-root .ep-pos-customer > label { width: 100%; gap: 5px; font-size: 10px; }
+.ep-pos-root .ep-pos-customer > label select { flex: 1 1 0; min-width: 0; }
+.ep-pos-root .ep-pos-customer > .ep-pos-address { grid-column: 1 / -1; }
+.ep-pos-root .ep-pos-guest-control { justify-content: space-between; gap: 4px; min-height: 36px; font-size: 10px; }
+.ep-pos-root .ep-pos-guest-control > div { flex: 0 0 auto; gap: 3px; min-height: 36px; }
+.ep-pos-root .ep-pos-guest-control button { flex: 0 0 28px; width: 28px; height: 28px; min-height: 28px; padding: 0; font-size: 12px; }
+.ep-pos-root .ep-pos-guest-control input { box-sizing: border-box; flex: 0 0 48px; width: 48px; min-width: 48px; height: 28px; min-height: 28px; padding: 4px; font-size: 12px; }
+.ep-pos-root .ep-pos-diet-chips .ep-ds-chip[aria-pressed="true"] { border-color: #F97316 !important; background: #F97316 !important; color: #FFFFFF !important; box-shadow: 0 2px 6px rgba(249,115,22,.24); }
+.ep-pos-root .ep-pos-items-heading {
+  position: sticky !important;
+  top: 0;
+  z-index: 10;
+  grid-template-columns: minmax(0, 1fr) 104px 76px 22px 24px !important;
+  background: var(--staff-subtle) !important;
+  box-shadow: 0 1px 0 var(--staff-border);
+}
+.ep-pos-root .ep-pos-cart-row { grid-template-columns: minmax(0, 1fr) 104px 76px 22px 24px !important; }
+.ep-pos-root .ep-pos-cart-controls > div { flex-basis: 104px !important; width: 104px !important; }
+.ep-pos-root .ep-pos-cart-controls input {
+  box-sizing: border-box !important;
+  width: 54px !important;
+  min-width: 54px !important;
+  padding: 0 4px !important;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums !important;
+}
+@media (max-width: 768px) {
+  .ep-pos-root .ep-pos-items-heading { grid-template-columns: minmax(0, 1fr) 104px 66px 20px 20px !important; }
+  .ep-pos-root .ep-pos-cart-row,
+  .ep-pos-root .ep-pos-cart-row:not(.no-image) { grid-template-columns: minmax(0, 1fr) 104px 72px 20px 20px !important; }
+}
 `;
 
 // ===========================================================================
@@ -4587,12 +4629,18 @@ function QtyInput({ value, onCommit, style }) {
 }
 
 function getMenuDietType(item) {
-  const declared = String(item.dietType || item.foodType || item.vegType || "").trim().toLowerCase();
+  const declaredTypes = [item.type, item.diet, item.dietType, item.foodType, item.vegType]
+    .map(value => String(value || "").trim().toLowerCase())
+    .filter(Boolean);
+  const declared = declaredTypes.join(" ");
+  const nameAndCategory = `${item.name || ""} ${item.category || ""}`;
+  if (declaredTypes.some(value => value === "egg" || value === "eggs")
+    || /\b(egg|eggs|anda|omelette|omlette|bhurji)\b/i.test(nameAndCategory)) return "egg";
   if (item.isVeg === true || item.veg === true) return "veg";
   if (item.isVeg === false || item.veg === false || /non[\s-]?veg/.test(declared)) return "non-veg";
   if (/\begg\b|\banda\b/.test(declared)) return "egg";
   if (/\bveg(etarian)?\b/.test(declared)) return "veg";
-  const name = `${item.name || ""} ${item.category || ""}`.toLowerCase();
+  const name = nameAndCategory.toLowerCase();
   if (/\b(chicken|mutton|lamb|fish|prawn|shrimp|seafood|meat|keema|beef|pork)\b/.test(name)) return "non-veg";
   if (/\begg\b|\banda\b/.test(name)) return "egg";
   return "veg";
