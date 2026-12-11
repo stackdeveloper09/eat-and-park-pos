@@ -927,6 +927,97 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root.ep-billing-tab-order .ep-pos-order-footer,
   .ep-pos-root.ep-billing-tab-payment .ep-pos-order-footer { position: static; display: flex; flex: 0 0 auto !important; height: auto; max-height: none; margin-top: 12px; padding-top: 10px !important; overflow: visible; border-top: 1px solid var(--staff-border); }
 }
+.ep-shell[data-command-theme="dark"] .ep-floor__metrics { width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ep-shell[data-command-theme="dark"] .ep-floor__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--staff-border) !important;
+  border-radius: 10px;
+  background: var(--staff-card) !important;
+  color: var(--staff-muted) !important;
+}
+.ep-shell[data-command-theme="dark"] .ep-floor__search input { min-width: 0; border: 0 !important; background: transparent !important; color: var(--staff-text) !important; box-shadow: none !important; }
+.ep-shell[data-command-theme="dark"] .ep-floor__chips .ep-ds-chip[aria-pressed="false"] { border-color: var(--staff-border) !important; background: var(--staff-card) !important; color: #E2E8F0 !important; }
+.ep-shell[data-command-theme="dark"] .ep-floor__heading > .ep-floor__edit-layout,
+.ep-shell[data-command-theme="dark"] .ep-floor__layout-actions button,
+.ep-shell[data-command-theme="dark"] .ep-floor__layout-actions .ep-floor__auto-layout {
+  border: 1px solid var(--staff-border) !important;
+  border-radius: 9px;
+  background: var(--staff-card) !important;
+  color: #E2E8F0 !important;
+}
+.ep-shell[data-command-theme="dark"] .ep-floor__metrics .ep-ds-kpi-card__label { color: var(--staff-muted) !important; }
+.ep-shell[data-command-theme="dark"] .ep-floor__metrics .ep-ds-kpi-card__value,
+.ep-shell[data-command-theme="dark"] .ep-floor__metrics .ep-ds-kpi-card__icon { color: var(--staff-text) !important; }
+.ep-shell[data-command-theme="dark"] .ep-parcel__title,
+.ep-shell[data-command-theme="dark"] .ep-orders__title h2 { color: #F8FAFC !important; }
+.ep-shell[data-command-theme="dark"] .ep-parcel__due {
+  border: 1px solid var(--staff-border) !important;
+  background: var(--staff-card) !important;
+  color: var(--staff-text) !important;
+}
+.ep-shell[data-command-theme="dark"] .ep-parcel__due .ep-ds-kpi-card__label { color: var(--staff-muted) !important; }
+.ep-shell[data-command-theme="dark"] .ep-parcel__due .ep-ds-kpi-card__value { color: var(--staff-text) !important; }
+.ep-shell[data-command-theme="dark"] .ep-parcel__empty {
+  border: 1px solid var(--staff-border) !important;
+  border-radius: 12px;
+  background: var(--staff-card) !important;
+  color: var(--staff-muted) !important;
+}
+.ep-shell[data-command-theme="dark"] .ep-orders__title > p,
+.ep-shell[data-command-theme="dark"] .ep-orders__title > span { color: var(--staff-muted) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__search,
+.ep-shell[data-command-theme="dark"] .ep-orders__date-control > label {
+  border: 1px solid var(--staff-border) !important;
+  border-radius: 10px;
+  background: var(--staff-card) !important;
+  color: var(--staff-muted) !important;
+}
+.ep-shell[data-command-theme="dark"] .ep-orders__search input,
+.ep-shell[data-command-theme="dark"] .ep-orders__date-control input {
+  background: transparent !important;
+  color: var(--staff-text) !important;
+  color-scheme: dark;
+}
+.ep-shell[data-command-theme="dark"] .ep-orders__type-filters .ep-ds-chip[aria-pressed="false"],
+.ep-shell[data-command-theme="dark"] .ep-orders__status-filters .ep-ds-chip[aria-pressed="false"] {
+  border-color: var(--staff-border) !important;
+  background: var(--staff-card) !important;
+  color: #E2E8F0 !important;
+}
+.ep-shell[data-command-theme="dark"] .ep-orders__export {
+  border-color: var(--staff-border) !important;
+  background: var(--staff-card) !important;
+  color: #E2E8F0 !important;
+}
+.ep-shell[data-command-theme="dark"] .ep-orders__metric {
+  border: 1px solid var(--staff-border) !important;
+  background: var(--staff-card) !important;
+  color: var(--staff-text) !important;
+}
+.ep-shell[data-command-theme="dark"] .ep-orders__metric .ep-ds-kpi-card__label,
+.ep-shell[data-command-theme="dark"] .ep-orders__metric .ep-ds-kpi-card__trend { color: var(--staff-muted) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__metric .ep-ds-kpi-card__value,
+.ep-shell[data-command-theme="dark"] .ep-orders__metric .ep-ds-kpi-card__icon { color: var(--staff-text) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__table-wrap {
+  border: 1px solid var(--staff-border) !important;
+  background: var(--staff-card) !important;
+}
+.ep-shell[data-command-theme="dark"] .ep-orders__table { background: var(--staff-card) !important; color: var(--staff-text) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__table thead,
+.ep-shell[data-command-theme="dark"] .ep-orders__table thead tr { background: var(--staff-subtle) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__table th { border-color: var(--staff-border) !important; background: var(--staff-subtle) !important; color: var(--staff-muted) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__table tbody tr { border-color: var(--staff-border) !important; background: var(--staff-card) !important; color: var(--staff-text) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__table tbody tr:hover { background: var(--staff-subtle) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__table td { border-color: var(--staff-border) !important; color: var(--staff-text) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__table .ep-orders__id,
+.ep-shell[data-command-theme="dark"] .ep-orders__table .ep-orders__customer strong,
+.ep-shell[data-command-theme="dark"] .ep-orders__table .ep-orders__amount { color: var(--staff-text) !important; }
+.ep-shell[data-command-theme="dark"] .ep-orders__expanded-summary,
+.ep-shell[data-command-theme="dark"] .ep-orders__empty { color: var(--staff-muted) !important; }
 `;
 
 // ===========================================================================
@@ -8919,7 +9010,7 @@ function ExpensesView({ C, isMobile, isOwner, waiterName }) {
             {manageCats ? "Done" : "Manage"}
           </button>
         </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignContent: "flex-start", marginBottom: 12, maxHeight: 230, overflowY: "auto", padding: "2px 2px 4px" }}>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignContent: "flex-start", marginBottom: 12, maxHeight: 230, overflowY: "auto", padding: "2px 2px 8px" }}>
           {cats.map((c) => {
             const isDefault = EXP_CATS.includes(c);
             return (
