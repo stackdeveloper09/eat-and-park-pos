@@ -1104,6 +1104,429 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-sidebar-drawer__footer-action > span:first-child { display: flex; align-items: center; gap: 12px; }
 .ep-sidebar-drawer__footer-action:hover { background: #1C1613 !important; color: #F8FAFC !important; }
 .ep-sidebar-drawer__version { flex: 0 0 auto; margin-top: 4px !important; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)) !important; color: #78716C !important; font-size: 10px; }
+@media (min-width: 1024px) {
+  .ep-pos-root.ep-billing-root { height: 100dvh; min-height: 0; overflow: hidden; }
+  .ep-pos-root .ep-pos-topbar { flex: 0 0 42px; min-height: 42px; max-height: 42px; }
+  .ep-pos-root .ep-pos-running-orders { flex: 0 0 auto; }
+  .ep-pos-root .ep-billing-layout {
+    display: grid !important;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    grid-template-columns: 200px minmax(0, 1fr) 360px;
+    grid-template-rows: 38px 36px auto auto auto minmax(0, 1fr);
+    gap: 10px;
+    overflow: hidden;
+    padding: 8px;
+    align-content: start;
+  }
+  .ep-pos-root .ep-pos-menu-column,
+  .ep-pos-root .ep-pos-workspace,
+  .ep-pos-root .ep-pos-menu-main { display: contents !important; }
+  .ep-pos-root .ep-pos-category-sidebar {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1 / -1;
+    width: 200px;
+    min-width: 0;
+    min-height: 0;
+    flex: none;
+    gap: 7px;
+    overflow: hidden;
+    padding: 8px;
+    border: 1px solid var(--staff-border);
+    border-radius: 12px;
+    background: var(--staff-card);
+  }
+  .ep-pos-root .ep-pos-workspace .ep-pos-diet-chips {
+    display: grid;
+    flex: 0 0 auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .ep-pos-root .ep-pos-workspace .ep-pos-diet-chips button {
+    min-width: 0;
+    min-height: 29px;
+    padding: 4px 5px;
+    font-size: 10px;
+  }
+  .ep-pos-root .ep-pos-category-row {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    gap: 4px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 0 2px 6px 0;
+  }
+  .ep-pos-root .ep-pos-category-card {
+    display: flex;
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 32px;
+    justify-content: flex-start;
+    padding: 5px 7px;
+    text-align: left;
+  }
+  .ep-pos-root .ep-pos-category-card small { margin-left: auto; }
+  .ep-pos-root .ep-pos-card-size {
+    display: grid;
+    flex: 0 0 auto;
+    grid-template-columns: auto minmax(60px, 1fr);
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    padding: 9px 0 0;
+    border-top: 1px solid var(--staff-border);
+    color: var(--staff-muted);
+    font-size: 10px;
+    font-weight: 800;
+  }
+  .ep-pos-root .ep-pos-card-size input { width: 100%; height: 16px; accent-color: #F97316; }
+  .ep-pos-root .ep-pos-table-strip {
+    position: relative;
+    z-index: 20;
+    display: flex !important;
+    grid-column: 2;
+    grid-row: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 38px;
+    overflow: visible;
+  }
+  .ep-pos-root .ep-pos-table-strip__items {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: stretch;
+    gap: 5px;
+    min-width: 0;
+    height: 38px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 1px 2px 4px;
+    scrollbar-width: thin;
+  }
+  .ep-pos-root .ep-pos-quick-table {
+    position: relative;
+    display: flex;
+    flex: 0 0 68px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1px;
+    min-width: 68px;
+    height: 33px;
+    min-height: 33px;
+    padding: 3px 6px;
+    overflow: hidden;
+    border: 1px solid #285A3D;
+    border-radius: 8px;
+    background: #123523;
+    color: #E7F7EC;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ep-pos-root .ep-pos-quick-table.is-occupied { border-color: #9B6A1C; background: #3A2B12; color: #FFF2D6; }
+  .ep-pos-root .ep-pos-quick-table.is-parcel { border-color: var(--staff-border); background: var(--staff-subtle); color: var(--staff-text); }
+  .ep-pos-root .ep-pos-quick-table.is-active { box-shadow: 0 0 0 2px #F97316; }
+  .ep-pos-root .ep-pos-quick-table:disabled { opacity: .58; cursor: not-allowed; }
+  .ep-pos-root .ep-pos-quick-table strong { max-width: 100%; overflow: hidden; font-size: 10px; line-height: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .ep-pos-root .ep-pos-quick-table span { max-width: 100%; overflow: hidden; color: #C6D5C9; font-size: 8px; line-height: 10px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ep-pos-root .ep-pos-quick-table.is-occupied span { color: #F2CC81; }
+  .ep-pos-root .ep-pos-quick-table small { position: absolute; top: 2px; right: 3px; color: #E5C158; font-size: 6px; font-weight: 900; line-height: 7px; }
+  .ep-pos-root .ep-pos-table-picker-toggle {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 9px;
+    border: 1px solid var(--staff-border);
+    border-radius: 8px;
+    background: var(--staff-subtle);
+    color: var(--staff-text);
+    font-size: 10px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ep-pos-root .ep-pos-table-picker-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 100;
+    width: min(510px, calc(100vw - 250px));
+    max-height: min(70vh, 590px);
+    overflow-y: auto;
+    padding: 12px;
+    border: 1px solid var(--staff-border);
+    border-radius: 14px;
+    background: var(--staff-card);
+    color: var(--staff-text);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .35);
+  }
+  .ep-pos-root .ep-pos-table-picker-popover__heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 9px;
+    color: var(--staff-text);
+    font-size: 12px;
+  }
+  .ep-pos-root .ep-pos-table-picker-popover__heading button {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border: 1px solid var(--staff-border);
+    border-radius: 7px;
+    background: var(--staff-subtle);
+    color: var(--staff-text);
+    font-size: 18px;
+    cursor: pointer;
+  }
+  .ep-pos-root .ep-pos-table-picker-popover__grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .ep-pos-root .ep-pos-table-picker-popover__grid .ep-pos-quick-table { width: 100%; }
+  .ep-pos-root .ep-pos-table-picker-popover__cabins {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--staff-border);
+  }
+  .ep-pos-root .ep-pos-table-picker-popover__cabins button {
+    min-height: 30px;
+    padding: 4px 8px;
+    border: 1px solid rgba(212, 175, 55, .4);
+    border-radius: 8px;
+    background: var(--staff-subtle);
+    color: var(--staff-text);
+    font-size: 10px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .ep-pos-root .ep-pos-table-picker-popover__cabins button[aria-pressed="true"] { border-color: #F97316; color: #F97316; }
+  .ep-pos-root .ep-pos-mode-row { display: none !important; }
+  .ep-pos-root .ep-pos-desktop-control-bar {
+    display: flex !important;
+    grid-column: 2;
+    grid-row: 2;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: 34px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .ep-pos-root .ep-pos-desktop-control-bar .ep-pos-mode-chips { display: flex; flex: 0 0 auto; gap: 2px; }
+  .ep-pos-root .ep-pos-desktop-control-bar .ep-pos-mode-chips .ep-ds-chip { min-height: 30px; padding: 3px 5px; font-size: 9px; white-space: nowrap; }
+  .ep-pos-root .ep-pos-desktop-search { display: flex; flex: 1 1 110px; min-width: 78px; height: 30px; min-height: 30px; }
+  .ep-pos-root .ep-pos-desktop-search input { min-height: 28px; height: 28px; font-size: 10px !important; }
+  .ep-pos-root .ep-pos-desktop-quick-pill {
+    flex: 0 0 auto;
+    min-height: 29px;
+    padding: 3px 6px;
+    border: 1px solid var(--staff-border);
+    border-radius: 7px;
+    background: var(--staff-subtle);
+    color: var(--staff-text);
+    font-size: 9px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ep-pos-root .ep-pos-desktop-quick-pill.is-active { border-color: #F97316; color: #F97316; }
+  .ep-pos-root .ep-pos-desktop-quick-pill:disabled { opacity: .48; cursor: not-allowed; }
+  .ep-pos-root .ep-pos-table-picker { display: none !important; }
+  .ep-pos-root .ep-pos-menu-tools { display: none !important; }
+  .ep-pos-root .ep-pos-filter-row { display: none !important; }
+  .ep-pos-root .ep-pos-fast-moving {
+    grid-column: 2;
+    grid-row: 3;
+    min-height: 30px;
+    max-height: 32px;
+    padding: 1px 0 !important;
+  }
+  .ep-pos-root .ep-pos-fast-moving strong { font-size: 10px !important; }
+  .ep-pos-root .ep-pos-fast-moving button { min-height: 27px; padding: 3px 7px !important; font-size: 9px !important; }
+  .ep-pos-root .ep-pos-often-together { grid-column: 2; grid-row: 4; height: 30px !important; min-height: 30px !important; max-height: 30px !important; flex-basis: 30px !important; }
+  .ep-pos-root .ep-pos-often-together strong { font-size: 9px !important; }
+  .ep-pos-root .ep-pos-often-together button { height: 25px !important; padding: 0 7px !important; font-size: 9px !important; }
+  .ep-pos-root .ep-pos-favourites {
+    grid-column: 2;
+    grid-row: 5;
+    display: flex;
+    flex: 0 0 auto;
+    gap: 5px;
+    height: auto;
+    min-height: 28px;
+    max-height: 32px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .ep-pos-root .ep-pos-favourites button { flex: 0 0 auto; min-height: 26px; padding: 3px 7px; font-size: 9px; }
+  .ep-pos-root .ep-pos-menu-grid {
+    grid-column: 2;
+    grid-row: 6;
+    display: grid;
+    flex: none;
+    align-content: start;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 7px;
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 0 3px 3px 0;
+  }
+  .ep-pos-root .ep-pos-menu-card {
+    height: 72px;
+    min-height: 68px;
+    border-width: 1px;
+    border-left-width: 3px;
+    border-radius: 9px;
+  }
+  .ep-pos-root .ep-pos-menu-card__image { display: none !important; }
+  .ep-pos-root .ep-pos-menu-card__content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: space-between;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    padding: 6px 7px 5px 9px;
+  }
+  .ep-pos-root .ep-pos-menu-card__name {
+    display: -webkit-box;
+    max-height: none;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.15;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .ep-pos-root .ep-pos-menu-card__bottom { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 3px; min-height: 22px; }
+  .ep-pos-root .ep-pos-menu-card__price { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .ep-pos-root .ep-pos-menu-card__stepper button { width: 19px; min-width: 19px; min-height: 20px !important; height: 20px; }
+  .ep-pos-root .ep-pos-menu-card__stepper span { width: 20px; min-height: 20px; height: 20px; }
+  .ep-pos-root .ep-pos-menu-card__quick-add {
+    display: grid !important;
+    flex: 0 0 24px;
+    width: 24px;
+    height: 22px;
+    min-height: 22px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: #F97316;
+    color: #fff;
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card { height: 82px; min-height: 76px; }
+  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: 94px; min-height: 88px; }
+  .ep-pos-root .ep-pos-order-panel {
+    grid-column: 3;
+    grid-row: 1 / -1;
+    display: flex !important;
+    flex: none;
+    width: 100% !important;
+    min-width: 0;
+    min-height: 0;
+    height: 100% !important;
+    overflow: hidden;
+    border-radius: 12px !important;
+  }
+  .ep-pos-root .ep-pos-order-header,
+  .ep-pos-root .ep-pos-customer { flex: 0 0 auto; }
+  .ep-pos-root .ep-pos-order-header { min-height: 34px; max-height: none; }
+  .ep-pos-root .ep-pos-customer { height: auto; max-height: none; }
+  .ep-pos-root .ep-pos-order-items {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .ep-pos-root .ep-pos-order-footer {
+    display: flex !important;
+    flex: 0 1 auto !important;
+    flex-direction: column !important;
+    gap: 4px;
+    max-height: 54%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 8px 10px !important;
+    border-top: 1px solid var(--staff-border);
+  }
+  .ep-pos-root .ep-pos-billing-rates { order: 1; }
+  .ep-pos-root .ep-pos-payment-summary { display: contents !important; }
+  .ep-pos-root .ep-pos-payment-summary__lines { order: 2; }
+  .ep-pos-root .ep-pos-payment-controls { order: 3; }
+  .ep-pos-root .ep-pos-desktop-tender {
+    display: flex !important;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    order: 4;
+    min-height: 29px;
+    overflow-x: auto;
+    padding: 2px 0;
+    white-space: nowrap;
+  }
+  .ep-pos-root .ep-pos-desktop-tender > span { flex: 0 0 auto; color: var(--staff-muted); font-size: 9px; font-weight: 800; }
+  .ep-pos-root .ep-pos-desktop-tender button {
+    flex: 0 0 auto;
+    min-height: 25px;
+    padding: 3px 7px;
+    border: 1px solid var(--staff-border);
+    border-radius: 7px;
+    background: var(--staff-subtle);
+    color: var(--staff-text);
+    font-size: 9px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .ep-pos-root .ep-pos-desktop-tender button[aria-pressed="true"] { border-color: #F97316; background: #F97316; color: #fff; }
+  .ep-pos-root .ep-pos-desktop-tender > strong { color: #22C55E; font-size: 9px; font-weight: 900; }
+  .ep-pos-root .ep-pos-amount-bar { order: 5; background: #0F172A !important; color: #F8FAFC !important; }
+  .ep-pos-root .ep-pos-amount-bar strong { color: #F97316 !important; }
+  .ep-pos-root .ep-pos-primary-actions { order: 6; }
+  .ep-pos-root .ep-pos-shortcut-ribbon {
+    display: flex !important;
+    flex: 0 0 30px;
+    align-items: center;
+    gap: 22px;
+    min-height: 30px;
+    padding: 0 14px;
+    border-top: 1px solid #293346;
+    background: #0F172A;
+    color: #CBD5E1;
+    font-size: 10px;
+  }
+  .ep-pos-root .ep-pos-shortcut-ribbon span { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .ep-pos-root .ep-pos-shortcut-ribbon kbd { padding: 2px 5px; border: 1px solid #475569; border-radius: 4px; background: #1E293B; color: #F8FAFC; font: inherit; font-weight: 800; }
+}
+@media (min-width: 1280px) {
+  .ep-pos-root .ep-billing-layout { grid-template-columns: 220px minmax(0, 1fr) 400px; }
+  .ep-pos-root .ep-pos-category-sidebar { width: 220px; }
+  .ep-pos-root .ep-pos-menu-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+}
 `;
 
 // ===========================================================================
@@ -2477,6 +2900,7 @@ function StaffAppInner() {
             setOrders(previous => previous.map(item => item.id === order.id ? { ...item, guests } : item));
           }}
           onShowEstimate={() => setShowEstimate(true)}
+          onQuickKharcha={roleAllowedTabs == null || roleAllowedTabs.has("expenses") ? () => { setSelectedTable(null); setActiveTab("expenses"); } : undefined}
           onBack={() => { setSelectedTable(null); setCart({}); setEstimatePending(false); setBillOrder(null); setAddMoreMode(false); }}
           onSwitchAdd={() => { setCart({}); setAddMoreMode(true); }} onSplit={(o) => setSplitBillOrder(o)} onPaidSuccess={() => { haptic(60); setConfetti(true); setTimeout(() => setConfetti(false), 1800); }} />
       )}
@@ -4865,14 +5289,18 @@ function getOrderLineKey(item) {
   return makeBillingLineKey(item?.itemId || item?.id, item?.portion || "", item?.selectedAddons || [], item?.kitchenNote || "");
 }
 
-function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10, cabinPricing }) {
+function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, onQuickKharcha, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10, cabinPricing }) {
   const toast = useToast();
   const haptic = useHaptic();
   const [search, setSearch] = useState("");
+  const searchInputRef = useRef(null);
   const debouncedSearch = useDebounce(search, 150);
   const [category, setCategory] = useState("All");
   const [dietFilter, setDietFilter] = useState("all");
   const [menuCardSize, setMenuCardSize] = useState("s");
+  const [desktopTablePickerOpen, setDesktopTablePickerOpen] = useState(false);
+  const [desktopTender, setDesktopTender] = useState(null);
+  const [showDesktopFastMoving, setShowDesktopFastMoving] = useState(true);
   const [mobileBillingTab, setMobileBillingTab] = useState("menu");
   const [orderMode, setOrderMode] = useState(() => table === "parcel" ? (existingOrder && isDeliveryOrder(existingOrder) ? "delivery" : "takeaway") : "dine_in");
   const [tableNumber, setTableNumber] = useState(() => table === "parcel" ? (Number(existingOrder?.table) || 1) : Number(table));
@@ -4900,6 +5328,47 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const visibleTableOptions = tableOptions.some(option => Number(option.id) === tableNumber)
     ? tableOptions
     : [...tableOptions, { id: tableNumber, name: `Table ${tableNumber}` }];
+  const desktopTableTiles = useMemo(() => Array.from({ length: 20 }, (_, index) => {
+    const tableNo = index + 1;
+    const runningOrders = orders.filter(order => Number(order.table) === tableNo && isOpenDineIn(order));
+    const cabinIndex = Array.isArray(cabinPricing?.cabinTables)
+      ? cabinPricing.cabinTables.findIndex(cabinTable => Number(cabinTable) === tableNo)
+      : -1;
+    const tableOption = tableOptions.find(option => Number(option.id) === tableNo);
+    return {
+      tableNo,
+      label: tableOption?.name || `Table ${tableNo}`,
+      cabinIndex,
+      runningOrders,
+      total: runningOrders.reduce((sum, order) => sum + (Number(order.finalTotal) || Number(order.total) || Number(order.subtotal) || 0), 0),
+    };
+  }), [orders, tableOptions, cabinPricing?.cabinTables]);
+  const selectDesktopTable = tableNo => {
+    if (orderModeDisabled) return;
+    setTableNumber(tableNo);
+    setOrderMode("dine_in");
+    setDesktopTablePickerOpen(false);
+  };
+  const renderDesktopTableTile = tile => {
+    const active = orderMode === "dine_in" && tableNumber === tile.tableNo;
+    const occupied = tile.runningOrders.length > 0;
+    return (
+      <button
+        key={`desktop-table-${tile.tableNo}`}
+        type="button"
+        className={`ep-pos-quick-table${occupied ? " is-occupied" : ""}${active ? " is-active" : ""}${tile.cabinIndex >= 0 ? " is-cabin" : ""}`}
+        aria-label={`${tile.cabinIndex >= 0 ? `Cabin ${tile.cabinIndex + 1}, ` : ""}${tile.label}${occupied ? `, occupied, ${inr(tile.total)}` : ", available"}`}
+        aria-pressed={active}
+        disabled={orderModeDisabled}
+        title={`${tile.label}${tile.cabinIndex >= 0 ? ` · Cabin ${tile.cabinIndex + 1}` : ""}${occupied ? ` · ${inr(tile.total)}` : " · Available"}`}
+        onClick={() => selectDesktopTable(tile.tableNo)}
+      >
+        {tile.cabinIndex >= 0 && <small>CABIN</small>}
+        <strong>T{tile.tableNo}</strong>
+        <span>{occupied ? inr(tile.total) : "Available"}</span>
+      </button>
+    );
+  };
   const waiterOptions = useMemo(() => Array.from(new Set([
     waiterName,
     existingOrder?.waiter,
@@ -5430,6 +5899,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const gstAmt = Math.round((billTotals.cgst + billTotals.sgst) * 100) / 100;
   const totalAmount = billTotals.total;
   const balanceDue = billTotals.balance;
+  const desktopTenderBase = addMoreMode ? grossSub : balanceDue;
   const advanceInvalid = !addMoreMode && String(advanceReceived).trim() !== ""
     && (!Number.isFinite(Number(advanceReceived)) || Number(advanceReceived) < 0 || Number(advanceReceived) > baseTotalAmount);
   const cashInvalid = existingOrder && payMode === "cash" && baseBalanceDue > 0
@@ -6311,6 +6781,59 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     return () => window.removeEventListener("keydown", handleBillingShortcut);
   }, [existingOrder?.id, existingOrder?.paid, addMoreMode, placing, billingDetail, handlePaidPrint, cancelOpen, addMenuOpen]);
 
+  useEffect(() => {
+    const handleDesktopCommandShortcut = event => {
+      if (!window.matchMedia("(min-width: 1024px)").matches || event.repeat) return;
+      const target = event.target;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName) || target?.isContentEditable) return;
+      const key = event.key.toLowerCase();
+      if ((key === "/" && !event.ctrlKey && !event.metaKey) || ((event.ctrlKey || event.metaKey) && key === "k")) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+      if (cancelOpen || addMenuOpen || billingDetail || customizing) return;
+      if (event.key === "F2") {
+        event.preventDefault();
+        const kotItems = cartItems.map(([id, quantity]) => {
+          const item = resolveItem(id);
+          return item ? { ...item, qty: Number(quantity) || 1 } : null;
+        }).filter(Boolean);
+        const kotOrder = kotItems.length ? {
+          ...(existingOrder || {}),
+          id: existingOrder?.id || uid("draft"),
+          orderType: orderMode === "dine_in" ? "dine_in" : "parcel",
+          table: tableNumber,
+          waiter: selectedWaiter,
+          createdAt: existingOrder?.createdAt || Date.now(),
+          items: kotItems,
+        } : existingOrder;
+        if (!kotOrder?.items?.length) {
+          toast("Add items before printing KOT", "warning");
+          return;
+        }
+        printKOT(kotOrder);
+      } else if (event.key === "F4") {
+        event.preventDefault();
+        onQuickKharcha?.();
+      } else if (event.key === "F12") {
+        event.preventDefault();
+        if (existingOrder && !addMoreMode) {
+          if (!existingOrder.paid && !placing && !advanceInvalid && !cashInvalid && !partyPaidNowInvalid && !(payMode === "due" && canManagePartyDue && !partyId)) handlePaidPrint();
+        } else if (cartItems.length > 0 && !placing && !advanceInvalid && !partyPaidNowInvalid && !(payMode === "due" && canManagePartyDue && !partyId)) {
+          handlePlaceOrder();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleDesktopCommandShortcut);
+    return () => window.removeEventListener("keydown", handleDesktopCommandShortcut);
+  }, [
+    addMenuOpen, addMoreMode, advanceInvalid, billingDetail, canManagePartyDue, cancelOpen,
+    cartItems, cashInvalid, customizing, existingOrder, handlePaidPrint, handlePlaceOrder,
+    onQuickKharcha, partyId, partyPaidNowInvalid, payMode, placing, selectedWaiter,
+    tableNumber, toast, orderMode,
+  ]);
+
   const addRunningItems = async (orderId) => {
     if (cartItems.length === 0 || placing) return;
     setPlacing(true);
@@ -6480,6 +7003,62 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       {/* Menu and order columns fill the space below the orange header; each column owns its own scroll area. */}
       <div className="ep-billing-layout ep-pos-layout" style={{ flexDirection: isMobile ? "column" : "row", overflow: "hidden", padding: isMobile ? 8 : 6, paddingBottom: isMobile && mobileBillingTab === "menu" ? 72 : isMobile ? 8 : 6 }}>
         <div className="ep-billing-menu-column ep-pos-menu-column" style={{ display: isMobile && mobileBillingTab !== "menu" ? "none" : "flex", height: isMobile ? "100%" : "100%", flex: isMobile ? "1 1 auto" : "1 1 auto" }}>
+          <div className="ep-pos-table-strip" style={{ display: "none" }} aria-label="Quick table selection">
+            <div className="ep-pos-table-strip__items">
+              {desktopTableTiles.map(renderDesktopTableTile)}
+              <button
+                type="button"
+                className={`ep-pos-quick-table is-parcel${orderMode === "takeaway" ? " is-active" : ""}`}
+                aria-pressed={orderMode === "takeaway"}
+                disabled={orderModeDisabled}
+                onClick={() => { if (!orderModeDisabled) setOrderMode("takeaway"); }}
+              >
+                <strong>Parcel</strong>
+                <span>Take Away</span>
+              </button>
+            </div>
+            <button type="button" className="ep-pos-table-picker-toggle" aria-expanded={desktopTablePickerOpen} onClick={() => setDesktopTablePickerOpen(value => !value)}>
+              All 20 <span aria-hidden="true">{desktopTablePickerOpen ? "▴" : "▾"}</span>
+            </button>
+            {desktopTablePickerOpen && (
+              <div className="ep-pos-table-picker-popover" role="dialog" aria-label="Choose a table">
+                <div className="ep-pos-table-picker-popover__heading">
+                  <strong>Tables & Cabins</strong>
+                  <button type="button" aria-label="Close table picker" onClick={() => setDesktopTablePickerOpen(false)}>×</button>
+                </div>
+                <div className="ep-pos-table-picker-popover__grid">
+                  {desktopTableTiles.map(renderDesktopTableTile)}
+                </div>
+                {desktopTableTiles.some(tile => tile.cabinIndex >= 0) && (
+                  <div className="ep-pos-table-picker-popover__cabins" aria-label="Cabin tables">
+                    {desktopTableTiles.filter(tile => tile.cabinIndex >= 0).map(tile => (
+                      <button key={`desktop-cabin-${tile.tableNo}`} type="button" aria-pressed={orderMode === "dine_in" && tableNumber === tile.tableNo} disabled={orderModeDisabled} onClick={() => selectDesktopTable(tile.tableNo)}>
+                        Cabin {tile.cabinIndex + 1} · Table {tile.tableNo}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="ep-pos-desktop-control-bar" style={{ display: "none" }}>
+            <div className="ep-pos-mode-chips" aria-label="Order type">
+              <Chip active={orderMode === "dine_in"} disabled={orderModeDisabled} onClick={() => setOrderMode("dine_in")}>Dine In</Chip>
+              <Chip active={orderMode === "takeaway"} disabled={orderModeDisabled} onClick={() => setOrderMode("takeaway")}>Take Away{parcelMarkupEnabled && Number(parcelMarkupPercent) > 0 ? ` (+${Number(parcelMarkupPercent)}%)` : ""}</Chip>
+              <Chip active={orderMode === "delivery"} disabled={orderModeDisabled} onClick={() => setOrderMode("delivery")}>Delivery</Chip>
+            </div>
+            <label className="ep-pos-search ep-pos-desktop-search">
+              <span aria-hidden="true">⌕</span>
+              <input ref={!isMobile ? searchInputRef : undefined} placeholder="Search dishes..." value={search} onChange={event => setSearch(event.target.value)} aria-label="Search dishes" />
+              {search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}>×</button>}
+            </label>
+            <button type="button" className={`ep-pos-desktop-quick-pill${showFav ? " is-active" : ""}`} disabled={favItems.length === 0} onClick={() => { haptic(); setShowFav(value => { const next = !value; try { localStorage.setItem("staff_fav_open", next ? "1" : "0"); } catch (error) {} return next; }); }}>
+              Favourites{favItems.length ? ` ${favItems.length}` : ""}
+            </button>
+            <button type="button" className={`ep-pos-desktop-quick-pill${showDesktopFastMoving ? " is-active" : ""}`} disabled={fastMovingItems.length === 0} onClick={() => setShowDesktopFastMoving(value => !value)}>
+              Fast Moving
+            </button>
+          </div>
           {!(isMobile && mobileBillingTab === "payment") && (
             <div className="ep-pos-mode-row">
               <div className="ep-pos-mode-chips" aria-label="Order type">
@@ -6513,8 +7092,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </div>
             </div>
           )}
-          {!(isMobile && mobileBillingTab === "payment") && fastMovingItems.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 7, overflowX: "auto", padding: "5px 0", width: "100%", flex: "0 0 auto" }} aria-label="Fast Moving dishes">
+          {!(isMobile && mobileBillingTab === "payment") && fastMovingItems.length > 0 && (isMobile || showDesktopFastMoving) && (
+            <div className="ep-pos-fast-moving" style={{ display: "flex", alignItems: "center", gap: 7, overflowX: "auto", padding: "5px 0", width: "100%", flex: "0 0 auto" }} aria-label="Fast Moving dishes">
               <strong style={{ color: C.gold, fontSize: 11, whiteSpace: "nowrap" }}>⚡ Fast Moving</strong>
               {fastMovingItems.map(item => (
                 <button key={`fast-${item.id}`} type="button" onClick={() => addMenuItem(item)} style={{ flex: "0 0 auto", border: `1px solid ${C.line}`, borderRadius: 18, padding: "6px 10px", background: C.card, color: C.ink, fontSize: 11, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
@@ -6524,7 +7103,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             </div>
           )}
           {!(isMobile && mobileBillingTab === "payment") && cartItems.length >= 1 && suggestedUpsellItems.length > 0 && (
-            <div aria-label="Often ordered together" style={{ height: 34, minHeight: 34, maxHeight: 34, width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", gap: 6, overflowX: "auto", overflowY: "hidden", flexWrap: "nowrap", whiteSpace: "nowrap", flex: "0 0 34px" }}>
+            <div className="ep-pos-often-together" aria-label="Often ordered together" style={{ height: 34, minHeight: 34, maxHeight: 34, width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", gap: 6, overflowX: "auto", overflowY: "hidden", flexWrap: "nowrap", whiteSpace: "nowrap", flex: "0 0 34px" }}>
               <strong style={{ flex: "0 0 auto", color: C.gold, fontSize: 10, whiteSpace: "nowrap" }}>💡 Often together:</strong>
               {suggestedUpsellItems.map(item => (
                 <button key={`upsell-${item.id}`} type="button" onClick={() => addUpsellSuggestion(item)} style={{ height: 27, flex: "0 0 auto", padding: "0 9px", border: `1px solid ${C.line}`, borderRadius: 16, background: C.card, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
@@ -6567,7 +7146,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   <div className="ep-pos-filter-row">
                     <label className="ep-pos-search">
                       <span aria-hidden="true">⌕</span>
-                      <input placeholder="Search dishes..." value={search} onChange={event => setSearch(event.target.value)} aria-label="Search dishes" />
+                      <input ref={isMobile ? searchInputRef : undefined} placeholder="Search dishes..." value={search} onChange={event => setSearch(event.target.value)} aria-label="Search dishes" />
                       {search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}>×</button>}
                     </label>
                   </div>
@@ -6596,6 +7175,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                               <span>{q}</span>
                               <button type="button" onClick={event => { event.stopPropagation(); changeMenuQuantity(m, 1); }} aria-label={`Increase ${m.name}`}>+</button>
                             </div>
+                          )}
+                          {q <= 0 && (
+                            <button type="button" className="ep-pos-menu-card__quick-add" style={{ display: "none" }} aria-label={`Add ${m.name}`} onClick={event => { event.stopPropagation(); addMenuItem(m); }}>+</button>
                           )}
                         </div>
                       </div>
@@ -6853,6 +7435,15 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 )}
               </div>
             )}
+            <div className="ep-pos-desktop-tender" style={{ display: "none" }} aria-label="Quick cash tender">
+              <span>Cash tender</span>
+              {[["Exact", desktopTenderBase], ["₹500", 500], ["₹1000", 1000], ["₹2000", 2000]].map(([label, amount]) => (
+                <button key={label} type="button" aria-pressed={desktopTender === Number(amount)} onClick={() => setDesktopTender(Number(amount))}>{label}</button>
+              ))}
+              {desktopTender !== null && desktopTender > desktopTenderBase && (
+                <strong aria-live="polite">Return Change: {inr(desktopTender - desktopTenderBase)}</strong>
+              )}
+            </div>
             {(!existingOrder || addMoreMode) && (
               <div className="ep-pos-primary-actions">
                 <PrimaryButton className="ep-pos-place-order" onClick={handlePlaceOrder} disabled={cartItems.length === 0 || placing || advanceInvalid || partyPaidNowInvalid || (payMode === "due" && canManagePartyDue && !partyId)}>
@@ -6888,6 +7479,13 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             )}
           </div>
         </div>
+      </div>
+
+      <div className="ep-pos-shortcut-ribbon" style={{ display: "none" }} aria-label="Keyboard shortcuts">
+        <span><kbd>/</kbd> Search</span>
+        <span><kbd>F2</kbd> Print KOT</span>
+        {onQuickKharcha && <span><kbd>F4</kbd> Quick Kharcha</span>}
+        <span><kbd>F12</kbd> Place / Settle Order</span>
       </div>
 
       {billingDetail && (
