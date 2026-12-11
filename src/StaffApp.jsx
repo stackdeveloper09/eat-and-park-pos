@@ -1060,6 +1060,50 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root .ep-pos-cart-row,
   .ep-pos-root .ep-pos-cart-row:not(.no-image) { grid-template-columns: minmax(0, 1fr) 104px 72px 20px 20px !important; }
 }
+.ep-sidebar-drawer {
+  box-sizing: border-box;
+  width: min(82vw, 320px) !important;
+  max-width: 320px !important;
+  height: 100dvh !important;
+  min-height: 0;
+  gap: 0 !important;
+  padding: 14px 0 calc(10px + env(safe-area-inset-bottom)) !important;
+  overflow: hidden !important;
+  border-right: 1px solid #1C1613;
+  background: #110C09 !important;
+  color: #F5F1E8 !important;
+}
+.ep-sidebar-drawer__head { flex: 0 0 auto; margin: 0 !important; padding: 0 14px 12px; border-bottom: 1px solid #1C1613; }
+.ep-sidebar-drawer__brand-icon { display: grid; flex: 0 0 36px; width: 36px; height: 36px; place-items: center; border: 1px solid rgba(249,115,22,.35); border-radius: 10px; background: #1C1613; color: #F97316; }
+.ep-sidebar-drawer__brand-name { color: #F8FAFC; font-size: 14px; font-weight: 800; }
+.ep-sidebar-drawer__brand-subtitle { color: #A8A29E; font-size: 11px; }
+.ep-sidebar-drawer__close { display: grid; flex: 0 0 36px; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid #2A221D; border-radius: 10px; background: #1C1613; color: #F5F1E8; cursor: pointer; }
+.ep-sidebar-drawer__close svg { width: 18px; height: 18px; }
+.ep-sidebar-drawer__profile { display: flex; flex: 0 0 auto; align-items: center; gap: 9px; min-width: 0; margin: 10px 14px 2px; padding: 8px 10px; border: 1px solid #2A221D; border-radius: 10px; background: #1C1613; }
+.ep-sidebar-drawer__avatar { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: #F97316; color: #fff; font-size: 13px; font-weight: 900; }
+.ep-sidebar-drawer__profile-name { min-width: 0; overflow: hidden; color: #F8FAFC; font-size: 13px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.ep-sidebar-drawer__profile-role { flex: 0 0 auto; margin-left: auto; color: #A8A29E; font-size: 10px; font-weight: 700; text-transform: capitalize; }
+.ep-sidebar-drawer__nav { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; gap: 3px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px calc(24px + env(safe-area-inset-bottom)); }
+.ep-sidebar-drawer__nav-item {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 12px !important;
+  border: 1px solid transparent !important;
+  border-radius: 9px !important;
+  background: transparent !important;
+  color: #D6CEC7 !important;
+  font-size: 13px !important;
+}
+.ep-sidebar-drawer__nav-item:hover { border-color: #2A221D !important; background: #1C1613 !important; }
+.ep-sidebar-drawer__nav-item.is-active,
+.ep-sidebar-drawer__nav-item.is-active:hover { border-color: #F97316 !important; background: #F97316 !important; color: #fff !important; }
+.ep-sidebar-nav-icon { display: block; flex: 0 0 18px; width: 18px; height: 18px; }
+.ep-sidebar-drawer__footer { flex: 0 0 auto; margin: 0 !important; padding: 8px 12px 4px !important; border-top: 1px solid #1C1613 !important; }
+.ep-sidebar-drawer__footer-action { min-height: 40px; padding: 9px 10px !important; color: #D6CEC7 !important; font-size: 13px !important; }
+.ep-sidebar-drawer__footer-action > span:first-child { display: flex; align-items: center; gap: 12px; }
+.ep-sidebar-drawer__footer-action:hover { background: #1C1613 !important; color: #F8FAFC !important; }
+.ep-sidebar-drawer__version { flex: 0 0 auto; margin-top: 4px !important; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)) !important; color: #78716C !important; font-size: 10px; }
 `;
 
 // ===========================================================================
@@ -2330,40 +2374,63 @@ function StaffAppInner() {
       {/* SIDEBAR */}
       {sidebarOpen && (
         <div style={{ position: "fixed", inset: 0, zIndex: 200, display: "flex", animation: "fadeIn 0.15s ease-out" }} onClick={() => setSidebarOpen(false)}>
-          <nav id="staff-navigation-drawer" role="dialog" aria-modal="true" aria-label="Staff navigation" onClick={e => e.stopPropagation()} style={{ width: isMobile ? "82%" : 280, maxWidth: isMobile ? 320 : undefined, background: C.card, height: isMobile ? "100dvh" : "100%", padding: 20, display: "flex", flexDirection: "column", gap: 6, boxShadow: "4px 0 24px rgba(0,0,0,0.15)", overflowY: "auto", animation: "slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+          <nav id="staff-navigation-drawer" className="ep-sidebar-drawer" role="dialog" aria-modal="true" aria-label="Staff navigation" onClick={e => e.stopPropagation()} style={{ width: isMobile ? "82%" : 280, maxWidth: isMobile ? 320 : undefined, background: C.card, height: isMobile ? "100dvh" : "100%", padding: 20, display: "flex", flexDirection: "column", gap: 6, boxShadow: "4px 0 24px rgba(0,0,0,0.15)", overflowY: "auto", animation: "slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)" }}>
+            <div className="ep-sidebar-drawer__head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ width: 44, height: 44, background: `linear-gradient(135deg, ${C.gold} 0%, ${C.goldDark} 100%)`, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22 }}>🍽️</div>
-                <div><div style={{ fontWeight: 800, fontSize: 15, color: C.ink }}>Eat & Park Restaurant</div><div style={{ fontSize: 11, color: C.gray }}>Staff Panel</div></div>
+                <div className="ep-sidebar-drawer__brand-icon"><SidebarNavIcon name="restaurant" /></div>
+                <div><div className="ep-sidebar-drawer__brand-name">Eat & Park Restaurant</div><div className="ep-sidebar-drawer__brand-subtitle">Staff Panel</div></div>
               </div>
-              <button type="button" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} style={{ background: "transparent", border: "none", fontSize: 20, cursor: "pointer", color: C.gray }}>X</button>
+              <button type="button" className="ep-sidebar-drawer__close" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              </button>
             </div>
-            <div style={{ background: `linear-gradient(135deg, ${C.gold}22 0%, ${C.gold}08 100%)`, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14, marginBottom: 16 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: C.gray, textTransform: "uppercase", letterSpacing: 0.5 }}>Logged in as</div>
-              <div style={{ fontWeight: 800, fontSize: 15, color: C.ink, marginTop: 4 }}>{staffData?.name || "Staff"}</div>
-              <div style={{ fontSize: 12, color: C.gray, marginTop: 2 }}>{staffData?.role || "waiter"}</div>
+            <div className="ep-sidebar-drawer__profile">
+              <span className="ep-sidebar-drawer__avatar">{(staffData?.name || "Staff").trim().charAt(0).toUpperCase()}</span>
+              <span className="ep-sidebar-drawer__profile-name">{staffData?.name || "Staff"}</span>
+              <span className="ep-sidebar-drawer__profile-role">{staffData?.role || "waiter"}</span>
             </div>
-            {[{ id: "parcel", label: "Parcel", icon: "🛍️" }, { id: "tables", label: "Tables", icon: "🍽️" }, { id: "orders", label: "Orders", icon: "📋" }, { id: "kot", label: "Kitchen", icon: "🍳" }, { id: "dashboard", label: "Dashboard", icon: "📊" }, { id: "history", label: "History", icon: "🕘" }, { id: "parties", label: "Parties", icon: "👥" }, { id: "stock", label: "Stock", icon: "📦" }, { id: "bookings", label: "Bookings", icon: "📅" }, { id: "inventory", label: "Saman", icon: "🧾" }, { id: "audit", label: "Audit Log", icon: "📝" }, { id: "expenses", label: "Kharcha", icon: "💸" }, { id: "reports", label: "Reports / P&L", icon: "📈" }, { id: "vendors", label: "Vendors", icon: "🏪" }, { id: "menu", label: "Menu", icon: "🍽️" }, { id: "attendance", label: "Staff & Payroll", icon: "👥" }, { id: "import", label: "Import", icon: "📥" }, { id: "customers", label: "Customers", icon: "🎂" }].filter(tab => (tab.id !== "attendance" || isOwner)
+            <div className="ep-sidebar-drawer__nav">
+              {[
+                { id: "parcel", label: "Parcel" },
+                { id: "tables", label: "Tables" },
+                { id: "orders", label: "Orders" },
+                { id: "kot", label: "Kitchen" },
+                { id: "dashboard", label: "Dashboard" },
+                { id: "history", label: "History" },
+                { id: "parties", label: "Parties" },
+                { id: "stock", label: "Stock" },
+                { id: "bookings", label: "Bookings" },
+                { id: "inventory", label: "Saman" },
+                { id: "audit", label: "Audit Log" },
+                { id: "expenses", label: "Kharcha" },
+                { id: "reports", label: "Reports / P&L" },
+                { id: "vendors", label: "Vendors" },
+                { id: "menu", label: "Menu" },
+                { id: "attendance", label: "Staff & Payroll" },
+                { id: "import", label: "Import" },
+                { id: "customers", label: "Customers" },
+              ].filter(tab => (tab.id !== "attendance" || isOwner)
               && (tab.id !== "menu" || canManageMenu)
               && (tab.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
-              <button key={tab.id} onClick={() => { haptic(); setActiveTab(tab.id); setSidebarOpen(false); setSelectedTable(null); setOrdersRange(null); }} style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", border: "none", background: activeTab === tab.id ? C.goldLight : "transparent", color: activeTab === tab.id ? C.gold : C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
-                <span style={{ fontSize: 18 }}>{tab.icon}</span><span>{tab.label}</span>
+              <button key={tab.id} className={`ep-sidebar-drawer__nav-item${activeTab === tab.id ? " is-active" : ""}`} onClick={() => { haptic(); setActiveTab(tab.id); setSidebarOpen(false); setSelectedTable(null); setOrdersRange(null); }} style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", border: "none", background: activeTab === tab.id ? C.goldLight : "transparent", color: activeTab === tab.id ? C.gold : C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
+                <SidebarNavIcon name={tab.id} /><span>{tab.label}</span>
               </button>
             ))}
-            <div style={{ borderTop: `1px solid ${C.line}`, marginTop: 16, paddingTop: 16 }}>
-              <button onClick={() => { haptic(); setViewMode(m => m === "auto" ? "mobile" : m === "mobile" ? "desktop" : "auto"); }} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", border: "none", background: "transparent", color: C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", width: "100%", textAlign: "left", fontFamily: "inherit" }}>
-                <span style={{ display: "flex", alignItems: "center", gap: 14 }}><span style={{ fontSize: 18 }}>{viewIcon}</span><span>View Mode</span></span>
+            </div>
+            <div className="ep-sidebar-drawer__footer" style={{ borderTop: `1px solid ${C.line}`, marginTop: 16, paddingTop: 16 }}>
+              <button className="ep-sidebar-drawer__footer-action" onClick={() => { haptic(); setViewMode(m => m === "auto" ? "mobile" : m === "mobile" ? "desktop" : "auto"); }} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", border: "none", background: "transparent", color: C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", width: "100%", textAlign: "left", fontFamily: "inherit" }}>
+                <span><SidebarNavIcon name="viewMode" /><span>View Mode</span></span>
                 <span style={{ fontSize: 11, color: C.gray, fontWeight: 800, textTransform: "capitalize" }}>{viewMode}</span>
               </button>
-              <button onClick={() => { const n = lang === "en" ? "hi" : "en"; setLang(n); try { localStorage.setItem("staff_lang", n); } catch (_) {} }} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", border: "none", background: "transparent", color: C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", width: "100%", textAlign: "left", fontFamily: "inherit" }}>
-                <span style={{ display: "flex", alignItems: "center", gap: 14 }}><span style={{ fontSize: 18 }}>🌐</span><span>Language</span></span>
+              <button className="ep-sidebar-drawer__footer-action" onClick={() => { const n = lang === "en" ? "hi" : "en"; setLang(n); try { localStorage.setItem("staff_lang", n); } catch (_) {} }} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", border: "none", background: "transparent", color: C.ink, fontWeight: 700, fontSize: 14, borderRadius: 10, cursor: "pointer", width: "100%", textAlign: "left", fontFamily: "inherit" }}>
+                <span><SidebarNavIcon name="language" /><span>Language</span></span>
                 <span style={{ fontSize: 11, color: C.gray, fontWeight: 800 }}>{lang === "en" ? "English" : "हिंदी"}</span>
               </button>
-              <a href="/" style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", color: C.blue, fontWeight: 700, fontSize: 14, textDecoration: "none", borderRadius: 10 }}>
-                <span style={{ fontSize: 18 }}>👤</span><span>Customer App</span>
+              <a href="/" className="ep-sidebar-drawer__footer-action" style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", color: C.blue, fontWeight: 700, fontSize: 14, textDecoration: "none", borderRadius: 10 }}>
+                <SidebarNavIcon name="customerApp" /><span>Customer App</span>
               </a>
             </div>
-            <div style={{ marginTop: "auto", fontSize: 10, color: C.gray, textAlign: "center", paddingTop: 20 }}>Eat & Park POS v2.0 Premium</div>
+            <div className="ep-sidebar-drawer__version" style={{ marginTop: "auto", fontSize: 10, color: C.gray, textAlign: "center", paddingTop: 20 }}>Eat & Park POS v2.0 Premium</div>
           </nav>
           <div style={{ flex: 1, background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)" }} />
         </div>
@@ -2516,6 +2583,34 @@ function ParcelView({ C, isMobile, orders, onNew, onBill, onAdd, onOpenOrder }) 
   );
 }
 
+function SidebarNavIcon({ name }) {
+  const paths = {
+    parcel: <><path d="M5 8h14l1 12H4L5 8Z" /><path d="M9 8a3 3 0 0 1 6 0" /></>,
+    tables: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 4v16M15 4v16" /></>,
+    orders: <><path d="M7 3h10l3 3v15H4V3h3Z" /><path d="M8 11h8M8 15h8M8 7h3" /></>,
+    kot: <><path d="M4 13h16a8 8 0 0 1-16 0Z" /><path d="M7 8c0-1 1-1 1-2m4 2c0-1 1-1 1-2m4 2c0-1 1-1 1-2" /></>,
+    dashboard: <><rect x="3" y="3" width="8" height="8" rx="1" /><rect x="13" y="3" width="8" height="5" rx="1" /><rect x="13" y="10" width="8" height="11" rx="1" /><rect x="3" y="13" width="8" height="8" rx="1" /></>,
+    history: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2M4 5v4h4" /></>,
+    parties: <><circle cx="9" cy="8" r="3" /><path d="M3 20v-1a6 6 0 0 1 12 0v1M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1" /></>,
+    stock: <><path d="m3 7 9-4 9 4-9 4-9-4Z" /><path d="M3 7v10l9 4 9-4V7M12 11v10" /></>,
+    bookings: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 10h18M8 14h3m-3 3h3" /></>,
+    inventory: <><path d="M6 3h12v18H6z" /><path d="M9 3V2h6v1M9 8h6m-6 4h6m-6 4h4" /></>,
+    audit: <><path d="M6 3h9l4 4v14H6z" /><path d="M14 3v5h5M9 12h7m-7 4h7" /></>,
+    expenses: <><rect x="3" y="5" width="18" height="15" rx="2" /><path d="M3 9h18m-5 5h2M7 5V3h10v2" /></>,
+    reports: <><path d="M4 20V4m0 16h17" /><path d="m7 15 4-4 3 2 6-7" /></>,
+    vendors: <><path d="M3 10h18l-2-6H5l-2 6Z" /><path d="M5 10v10h14V10M9 20v-6h6v6" /></>,
+    menu: <><path d="M4 3v8m3-8v8M4 7h3m-1 4v10M14 3v18m0-18c4 3 4 8 0 10" /></>,
+    attendance: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+    import: <><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M4 17v4h16v-4" /></>,
+    customers: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+    viewMode: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8m-4-4v4" /></>,
+    language: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18" /></>,
+    customerApp: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+    restaurant: <><circle cx="12" cy="12" r="8" /><path d="M5 5v6m3-6v6M5 8h3m-1 3v8m9-14v13m0-13c3 2 3 6 0 8" /></>,
+  };
+  return <svg className="ep-sidebar-nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.customers}</svg>;
+}
+
 function TableQrPrintModal({ tables, cabinTables, onClose }) {
   const [baseUrl, setBaseUrl] = useState(() => window.location.origin);
   const [selectedTables, setSelectedTables] = useState(() => tables.map(table => table.table));
@@ -2616,37 +2711,65 @@ function TableQrPrintModal({ tables, cabinTables, onClose }) {
           .ep-table-qr-card__cta { margin-top: 1mm !important; font-size: 9pt !important; }
           .ep-table-qr-card__hindi { margin-top: 1mm !important; font-size: 7pt !important; }
         }
+        .ep-table-qr-modal__backdrop { padding: 10px; }
+        .ep-table-qr-modal__panel { width: min(1120px, 100%); box-sizing: border-box; border-color: #2A221D; background: #14110F; color: #F5F1E8; }
+        .ep-table-qr-modal__toolbar { min-width: 0; }
+        .ep-table-qr-modal__toolbar--header { align-items: flex-start; }
+        .ep-table-qr-modal__title { color: #F8FAFC !important; }
+        .ep-table-qr-modal__subtitle { color: #A8A29E !important; }
+        .ep-table-qr-modal__close { display: grid; flex: 0 0 36px; place-items: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border-color: #3A3029; border-radius: 10px; background: #1C1613; color: #F5F1E8; }
+        .ep-table-qr-modal__close svg { width: 18px; height: 18px; }
+        .ep-table-qr-modal__toolbar--fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, .7fr); align-items: end; gap: 12px; }
+        .ep-table-qr-modal__field { display: flex !important; flex-direction: column; align-items: stretch !important; gap: 6px !important; width: 100%; min-width: 0; color: #F5F1E8 !important; }
+        .ep-table-qr-modal__input { display: block; box-sizing: border-box; width: 100%; min-width: 0 !important; max-width: 100%; min-height: 40px; flex: 0 1 auto !important; background: #0F0E0D !important; border-color: #3A3029 !important; color: #F8FAFC !important; }
+        .ep-table-qr-modal__layout-select { box-sizing: border-box; width: 100%; min-height: 40px; border-color: #3A3029 !important; background: #1C1613 !important; color: #F8FAFC !important; }
+        .ep-table-qr-modal__selection-controls { align-items: stretch; flex-direction: column; gap: 8px; }
+        .ep-table-qr-modal__selection-label { color: #F5F1E8 !important; }
+        .ep-table-qr-modal__selection-hint { color: #A8A29E !important; }
+        .ep-table-qr-modal__button--primary.ep-table-qr-modal__print-button { width: 100%; min-height: 46px; margin-top: 4px; border-color: #F97316; background: #F97316; color: #fff; }
+        .ep-table-qr-card { background: #fff !important; color: #111827 !important; }
+        .ep-table-qr-card__selection { position: static; align-self: stretch; justify-content: flex-start; box-sizing: border-box; width: 100%; margin: 0 0 12px; padding: 0 2px; }
+        .ep-table-qr-card__brand { max-width: 100%; flex-wrap: wrap; gap: 8px; text-align: center; }
+        @media (max-width: 720px) {
+          .ep-table-qr-modal__panel { max-height: calc(100dvh - 20px); padding: 14px; }
+          .ep-table-qr-modal__toolbar--fields { grid-template-columns: minmax(0, 1fr); }
+          .ep-table-qr-modal__selection-controls { width: 100%; }
+          .ep-table-qr-card { min-height: 320px; padding: 12px; }
+          .ep-table-qr-card__brand { font-size: 12px; }
+        }
       `}</style>
       <div className="ep-table-qr-modal__backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
         <section className="ep-table-qr-modal__panel" role="dialog" aria-modal="true" aria-labelledby="table-qr-title">
           <div className="ep-table-qr-modal__controls">
-            <div className="ep-table-qr-modal__toolbar" style={{ justifyContent: "space-between" }}>
+            <div className="ep-table-qr-modal__toolbar ep-table-qr-modal__toolbar--header" style={{ justifyContent: "space-between" }}>
               <div>
-                <h2 id="table-qr-title" style={{ margin: 0, color: "#7c2d12", fontSize: 20 }}>Print Table QRs</h2>
-                <div style={{ marginTop: 3, color: "#6b7280", fontSize: 12 }}>Preview, download, or print scannable ordering cards.</div>
+                <h2 id="table-qr-title" className="ep-table-qr-modal__title" style={{ margin: 0, color: "#F8FAFC", fontSize: 20 }}>Print Table QRs</h2>
+                <div className="ep-table-qr-modal__subtitle" style={{ marginTop: 3, color: "#A8A29E", fontSize: 12 }}>Preview, download, or print scannable ordering cards.</div>
               </div>
-              <button type="button" className="ep-table-qr-modal__button" onClick={onClose}>Close</button>
+              <button type="button" className="ep-table-qr-modal__button ep-table-qr-modal__close" aria-label="Close Print Table QRs" onClick={onClose}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              </button>
             </div>
-            <div className="ep-table-qr-modal__toolbar">
-              <label style={{ display: "flex", flex: "1 1 300px", alignItems: "center", gap: 8, color: "#374151", fontSize: 12, fontWeight: 700 }}>
+            <div className="ep-table-qr-modal__toolbar ep-table-qr-modal__toolbar--fields">
+              <label className="ep-table-qr-modal__field" style={{ display: "flex", flex: "1 1 300px", alignItems: "center", gap: 8, color: "#F5F1E8", fontSize: 12, fontWeight: 700 }}>
                 Ordering site
                 <input className="ep-table-qr-modal__input" type="url" value={baseUrl} onChange={event => setBaseUrl(event.target.value)} aria-label="Ordering site base URL" />
               </label>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, color: "#374151", fontSize: 12, fontWeight: 700 }}>
+              <label className="ep-table-qr-modal__field" style={{ display: "flex", alignItems: "center", gap: 8, color: "#F5F1E8", fontSize: 12, fontWeight: 700 }}>
                 A4 layout
-                <select className="ep-table-qr-modal__button" value={cardsPerPage} onChange={event => setCardsPerPage(Number(event.target.value))}>
+                <select className="ep-table-qr-modal__button ep-table-qr-modal__layout-select" value={cardsPerPage} onChange={event => setCardsPerPage(Number(event.target.value))}>
                   <option value={4}>4 per A4 (Standee size)</option>
                   <option value={6}>6 per A4 (Sticker size)</option>
                 </select>
               </label>
             </div>
-            <div className="ep-table-qr-modal__toolbar">
-              <label style={{ display: "flex", alignItems: "center", gap: 7, color: "#1f2937", fontSize: 13, fontWeight: 800 }}>
+            <div className="ep-table-qr-modal__toolbar ep-table-qr-modal__selection-controls">
+              <label className="ep-table-qr-modal__selection-label" style={{ display: "flex", alignItems: "center", gap: 7, color: "#F5F1E8", fontSize: 13, fontWeight: 800 }}>
                 <input type="checkbox" checked={allSelected} onChange={event => setSelectedTables(event.target.checked ? tables.map(table => table.table) : [])} />
                 All Tables ({tables.length})
               </label>
-              <span style={{ color: "#6b7280", fontSize: 12 }}>Or select specific tables using the checkboxes on each card.</span>
-              <button type="button" className="ep-table-qr-modal__button ep-table-qr-modal__button--primary" disabled={!selectedTables.length} onClick={() => printCards(selectedTables)}>
+              <span className="ep-table-qr-modal__selection-hint" style={{ color: "#A8A29E", fontSize: 12 }}>Or select specific tables using the checkboxes on each card.</span>
+              <button type="button" className="ep-table-qr-modal__button ep-table-qr-modal__button--primary ep-table-qr-modal__print-button" disabled={!selectedTables.length} onClick={() => printCards(selectedTables)}>
                 Print Selected QRs ({selectedTables.length})
               </button>
             </div>
