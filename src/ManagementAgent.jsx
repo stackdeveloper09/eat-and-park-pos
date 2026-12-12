@@ -130,11 +130,18 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
           context: assistantContext({ activeTab, todaySales, orders, bookings, lowStockItems }),
         }),
       });
-      const response = await result.json().catch(() => ({}));
+      const responseText = await result.text();
+      let response = {};
+      try {
+        response = JSON.parse(responseText);
+      } catch {
+        response.detail = responseText.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+      }
       if (!result.ok) {
-        const requestError = new Error(response.error || "Assistant request failed.");
+        const requestError = new Error("Assistant request failed.");
         requestError.errorCode = response.errorCode || `HTTP_${result.status}`;
-        requestError.detail = response.detail || response.error || "No diagnostic detail was returned.";
+        requestError.detail = response.detail
+          || `HTTP ${result.status}${responseText.trim() ? `: ${responseText.trim().slice(0, 200)}` : " with an empty response body."}`;
         throw requestError;
       }
       const action = validateAction(response.action);

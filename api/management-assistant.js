@@ -1,7 +1,3 @@
-import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
-
 const MANAGEMENT_AGENT_TABS = new Set([
   "tables", "parcel", "bookings", "orders", "kot", "history",
   "dashboard", "expenses", "reports", "audit", "profit-loss", "menu",
@@ -71,13 +67,12 @@ function parseServiceAccountJson(value) {
 
 function sendError(response, status, message, errorCode, detail = message) {
   return response.status(status).json({
-    error: message,
     errorCode,
     detail: safeDiagnostic(detail),
   });
 }
 
-function getFirebaseServices() {
+function getFirebaseServices({ cert, getApps, initializeApp, getAuth, getFirestore }) {
   const serviceAccountValue = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!serviceAccountValue) {
     throw new HttpError(
@@ -249,37 +244,48 @@ async function consumeDailyRequest(firestore, uid, date) {
 export const config = { maxDuration: 60 };
 
 export default async function handler(request, response) {
-  if (request.method !== "POST") {
-    response.setHeader("Allow", "POST");
-    return sendError(response, 405, "Method not allowed.", "METHOD_NOT_ALLOWED");
-  }
-
-  const body = request.body;
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return sendError(response, 400, "Invalid request body.", "INVALID_REQUEST");
-  }
-  if (JSON.stringify(body).length > 12_000) {
-    return sendError(response, 413, "Request is too large.", "REQUEST_TOO_LARGE");
-  }
-  const message = typeof body.message === "string" ? body.message.trim() : "";
-  if (!message || message.length > 600) {
-    return sendError(response, 400, "Enter a message of 1–600 characters.", "INVALID_MESSAGE");
-  }
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return sendError(
-      response,
-      503,
-      "Gemini API key is not configured in Vercel.",
-      "GEMINI_KEY_MISSING",
-      "GEMINI_API_KEY is missing from the Vercel server environment.",
-    );
-  }
-
-  let token = "";
+  let diagnosticStage = "request";
   try {
-    const { auth, firestore } = getFirebaseServices();
-    token = readBearerToken(request);
+    if (request.method !== "POST") {
+      response.setHeader("Allow", "POST");
+      return sendError(response, 405, "Method not allowed.", "METHOD_NOT_ALLOWED");
+    }
+
+    const body = request.body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return sendError(response, 400, "Invalid request body.", "INVALID_REQUEST");
+    }
+    if (JSON.stringify(body).length > 12_000) {
+      return sendError(response, 413, "Request is too large.", "REQUEST_TOO_LARGE");
+    }
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+    if (!message || message.length > 600) {
+      return sendError(response, 400, "Enter a message of 1–600 characters.", "INVALID_MESSAGE");
+    }
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return sendError(
+        response,
+        503,
+        "Gemini API key is not configured in Vercel.",
+        "GEMINI_KEY_MISSING",
+        "GEMINI_API_KEY is missing from the Vercel server environment.",
+      );
+    }
+
+    diagnosticStage = "firebase-admin-import";
+    const [adminAppModule, adminAuthModule, adminFirestoreModule] = await Promise.all([
+      import("firebase-admin/app"),
+      import("firebase-admin/auth"),
+      import("firebase-admin/firestore"),
+    ]);
+    diagnosticStage = "firebase-admin-init";
+    const { auth, firestore } = getFirebaseServices({
+      ...adminAppModule,
+      getAuth: adminAuthModule.getAuth,
+      getFirestore: adminFirestoreModule.getFirestore,
+    });
+    const token = readBearerToken(request);
     if (!token) {
       throw new HttpError(
         401,
@@ -343,6 +349,7 @@ export default async function handler(request, response) {
       latestMessage: message,
     });
 
+    diagnosticStage = "gemini";
     let geminiResponse;
     try {
       geminiResponse = await fetch(
@@ -436,13 +443,27 @@ export default async function handler(request, response) {
     }
     const rawCode = typeof error?.code === "string" ? error.code : "";
     const safeCode = /^[a-zA-Z0-9_/-]{1,60}$/.test(rawCode) ? rawCode : "";
-    const detail = safeDiagnostic(error, [apiKey, token, process.env.FIREBASE_SERVICE_ACCOUNT_JSON]);
+    const authorization = request?.headers?.authorization || request?.headers?.Authorization || "";
+    const token = /^Bearer\s+(.+)$/i.exec(authorization)?.[1] || "";
+    const detail = safeDiagnostic(error, [
+      process.env.GEMINI_API_KEY,
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+      token,
+    ]);
     console.error("Management assistant backend error:", safeCode || error?.name || "unknown-error", detail);
-    const errorCode = safeCode.startsWith("auth/") ? "FIREBASE_AUTH_ERROR" : "FIREBASE_ADMIN_ERROR";
+    const errorCode = diagnosticStage === "firebase-admin-import"
+      ? "FIREBASE_ADMIN_IMPORT"
+      : diagnosticStage === "firebase-admin-init"
+        ? "FIREBASE_ADMIN_ERROR"
+        : diagnosticStage === "gemini"
+          ? "GEMINI_API_ERROR"
+          : safeCode.startsWith("auth/")
+            ? "FIREBASE_AUTH_ERROR"
+            : "MANAGEMENT_AGENT_ERROR";
     return sendError(
       response,
       500,
-      "Management assistant request failed. Please try again.",
+      "Management assistant request failed.",
       errorCode,
       detail || "An unexpected backend error occurred.",
     );
