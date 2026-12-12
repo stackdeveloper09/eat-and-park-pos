@@ -6,6 +6,7 @@ import { db, auth, functions } from "./firebase";
 import { httpsCallable } from "firebase/functions";
 import StaffPayroll from "./Staff";
 import ProfitLossView from "./ProfitLossView";
+import DailyTargetWidget from "./DailyTargetWidget";
 import StaffPasswordChange from "./StaffPasswordChange";
 import VendorManagement from "./VendorManagement";
 import MenuManager from "./features/MenuManager";
@@ -2991,6 +2992,15 @@ function StaffAppInner() {
 )}
 
 {activeTab === "tables" && (
+  <>
+          {roleAllowedTabs == null && (
+            <DailyTargetWidget
+              C={C}
+              isMobile={isMobile}
+              orders={orders}
+              onOpen={() => { haptic(); setActiveTab("profit-loss"); }}
+            />
+          )}
           <TablesView C={C} isMobile={isMobile} orders={orders}
             isOwner={isOwner} tableLayout={tableLayout}
             cabinTables={cabinPricing?.cabinTables || []}
@@ -3014,6 +3024,7 @@ function StaffAppInner() {
             search={searchTable} setSearch={setSearchTable}
             todayRevenue={todayRevenue}
             tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES} />
+  </>
         )}
         
 {activeTab === "bookings" && (

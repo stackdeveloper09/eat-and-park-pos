@@ -1,0 +1,108 @@
+import React, { useMemo } from "react";
+import { calculateProfitLossData, useProfitLossData } from "./lib/profitLossData";
+
+const formatRupees = (value) => `₹${Math.round(Number(value) || 0).toLocaleString("en-IN")}`;
+
+function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
+  const { settings, staff, staffLoading, settingsLoading, now, error } = useProfitLossData();
+  const calculations = useMemo(
+    () => calculateProfitLossData(settings, staff, orders, now),
+    [settings, staff, orders, now]
+  );
+  const { dailyBreakEvenTarget, sales } = calculations;
+  const targetAvailable = dailyBreakEvenTarget !== null;
+  const metTarget = targetAvailable && sales.today >= dailyBreakEvenTarget;
+  const progress = targetAvailable && dailyBreakEvenTarget > 0
+    ? Math.min(100, (sales.today / dailyBreakEvenTarget) * 100)
+    : targetAvailable && sales.today > 0 ? 100 : 0;
+  const gap = targetAvailable ? Math.round(Math.abs(sales.today - dailyBreakEvenTarget)) : 0;
+  const isDark = C.bg === "#0B0F17" || C.bg === "#0b0f17";
+  const syncing = staffLoading || settingsLoading;
+  const statusColor = error ? C.amber : metTarget ? C.green : C.red;
+  const statusText = error
+    ? "Sync issue"
+    : !targetAvailable
+    ? "Target unavailable"
+    : metTarget
+      ? `Target Done! +${formatRupees(gap)}`
+      : `${formatRupees(gap)} aur chahiye`;
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Open Profit and Loss calculator. Today's sale ${formatRupees(sales.today)}; daily target ${targetAvailable ? formatRupees(dailyBreakEvenTarget) : "unavailable"}.`}
+      title={error || "Open the full Profit & Loss / Break-Even Calculator"}
+      style={{
+        display: "grid",
+        gridTemplateColumns: isMobile ? "minmax(0,1fr) auto" : "minmax(190px,auto) minmax(100px,1fr) auto",
+        alignItems: "center",
+        gap: isMobile ? "7px 12px" : 14,
+        width: "100%",
+        minWidth: 0,
+        marginBottom: 10,
+        padding: isMobile ? "9px 11px" : "9px 14px",
+        border: `1px solid ${isDark ? "rgba(212,175,55,.3)" : C.line}`,
+        borderRadius: 12,
+        background: isDark
+          ? "radial-gradient(ellipse at top right, rgba(217,107,39,.1), transparent 55%), linear-gradient(135deg,#171920,#1B1E26)"
+          : C.card,
+        color: C.ink,
+        boxShadow: isDark ? "0 8px 24px rgba(0,0,0,.18)" : "0 4px 14px rgba(15,23,42,.06)",
+        font: "inherit",
+        textAlign: "left",
+        cursor: "pointer",
+      }}
+    >
+      <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, whiteSpace: "nowrap", gridColumn: isMobile ? "1 / -1" : undefined }}>
+        <span style={{ color: isDark ? "#E5C158" : C.gold, fontSize: 10, fontWeight: 900, letterSpacing: ".07em" }}>DAILY TARGET</span>
+        <span style={{ width: 1, height: 16, background: C.line, flexShrink: 0 }} />
+        <span style={{ fontSize: isMobile ? 11 : 12, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+          {syncing ? "Syncing…" : `${formatRupees(sales.today)} / ${targetAvailable ? formatRupees(dailyBreakEvenTarget) : "—"}`}
+        </span>
+      </span>
+
+      <span
+        aria-label={`Daily target ${Math.round(progress)}% achieved`}
+        style={{
+          display: "block",
+          gridColumn: isMobile ? "1" : undefined,
+          height: 7,
+          minWidth: 0,
+          overflow: "hidden",
+          borderRadius: 99,
+          background: isDark ? "#29251F" : C.light,
+          boxShadow: isDark ? "inset 0 1px 2px rgba(0,0,0,.35)" : "inset 0 1px 2px rgba(15,23,42,.1)",
+        }}
+      >
+        <span style={{
+          display: "block",
+          width: `${progress}%`,
+          height: "100%",
+          borderRadius: "inherit",
+          background: metTarget
+            ? "linear-gradient(90deg,#16845b,#35B77E)"
+            : "linear-gradient(90deg,#B44734,#D96B27)",
+          transition: "width .35s ease",
+        }} />
+      </span>
+
+      <span style={{
+        justifySelf: "end",
+        gridColumn: isMobile ? "2" : undefined,
+        whiteSpace: "nowrap",
+        color: targetAvailable ? statusColor : C.gray,
+        background: targetAvailable ? (metTarget ? C.greenLight : C.redLight) : C.light,
+        borderRadius: 99,
+        padding: "5px 9px",
+        fontSize: isMobile ? 10 : 11,
+        fontWeight: 900,
+        fontVariantNumeric: "tabular-nums",
+      }}>
+        {syncing ? "Syncing…" : statusText}
+      </span>
+    </button>
+  );
+}
+
+export default DailyTargetWidget;

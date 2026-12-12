@@ -1,139 +1,22 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { collection, doc, onSnapshot, setDoc } from "firebase/firestore";
-import { db } from "./firebase";
-
-const SETTINGS_KEY = "staff_profit_loss_settings";
-const SETTINGS_REF = doc(db, "settings", "profitLoss");
-const DEFAULT_SETTINGS = {
-  restaurantRent: 28000,
-  roomRent: 5000,
-  miscellaneousCost: 0,
-  foodCostPercent: 35,
-  manualStaffSalaryEnabled: false,
-  manualStaffSalary: 0,
-};
-
-const readLocalSettings = () => {
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || "{}");
-    return { ...DEFAULT_SETTINGS, ...saved };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-};
-
-const toMillis = (value) => {
-  if (typeof value === "number") return value;
-  if (typeof value?.toMillis === "function") return value.toMillis();
-  if (typeof value?.seconds === "number") return value.seconds * 1000;
-  return Number(value) || 0;
-};
-
-const staffSalary = (member) => {
-  const salary = Number(member?.monthlySalary ?? member?.salary ?? member?.monthlySalaryValue ?? 0);
-  return Number.isFinite(salary) && salary > 0 ? salary : 0;
-};
+import React, { useMemo, useState } from "react";
+import { calculateProfitLossData, saveProfitLossSettings, useProfitLossData } from "./lib/profitLossData";
 
 const formatRupees = (value) => `₹${Math.round(Number(value) || 0).toLocaleString("en-IN")}`;
 
 function ProfitLossView({ C, isMobile, orders = [] }) {
-  const [settings, setSettings] = useState(readLocalSettings);
-  const [staff, setStaff] = useState([]);
-  const [staffLoading, setStaffLoading] = useState(true);
-  const [settingsLoading, setSettingsLoading] = useState(true);
-  const [error, setError] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
-  const [now, setNow] = useState(() => Date.now());
+  const { settings, setSettings, staff, staffLoading, settingsLoading, error, setError, now } = useProfitLossData();
   const isDark = C.bg === "#0B0F17" || C.bg === "#0b0f17";
 
-  useEffect(() => {
-    const unsubscribeStaff = onSnapshot(
-      collection(db, "staff"),
-      (snapshot) => {
-        setStaff(snapshot.docs.map((staffDoc) => ({ id: staffDoc.id, ...staffDoc.data() })));
-        setStaffLoading(false);
-      },
-      (listenerError) => {
-        console.error("Profit & Loss staff listener:", listenerError);
-        setError(`Staff salary data could not be loaded: ${listenerError.message}`);
-        setStaffLoading(false);
-      }
-    );
-    const unsubscribeSettings = onSnapshot(
-      SETTINGS_REF,
-      (snapshot) => {
-        if (snapshot.exists()) {
-          const nextSettings = { ...DEFAULT_SETTINGS, ...snapshot.data() };
-          setSettings(nextSettings);
-          try {
-            window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(nextSettings));
-          } catch (storageError) {
-            console.warn("Profit & Loss settings local cache could not be updated:", storageError);
-          }
-        }
-        setSettingsLoading(false);
-      },
-      (listenerError) => {
-        console.error("Profit & Loss settings listener:", listenerError);
-        setError(`Cloud settings could not be loaded; using saved device settings: ${listenerError.message}`);
-        setSettingsLoading(false);
-      }
-    );
-    const timer = window.setInterval(() => setNow(Date.now()), 60000);
-    return () => {
-      unsubscribeStaff();
-      unsubscribeSettings();
-      window.clearInterval(timer);
-    };
-  }, []);
-
-  const activeStaffSalary = useMemo(
-    () => staff.filter((member) => member.active !== false).reduce((total, member) => total + staffSalary(member), 0),
-    [staff]
+  const calculations = useMemo(
+    () => calculateProfitLossData(settings, staff, orders, now),
+    [settings, staff, orders, now]
   );
-  const monthlyStaffSalary = settings.manualStaffSalaryEnabled
-    ? Math.max(0, Number(settings.manualStaffSalary) || 0)
-    : activeStaffSalary;
-  const totalFixedCost =
-    Math.max(0, Number(settings.restaurantRent) || 0) +
-    Math.max(0, Number(settings.roomRent) || 0) +
-    monthlyStaffSalary +
-    Math.max(0, Number(settings.miscellaneousCost) || 0);
-  const foodCostPercent = Math.min(100, Math.max(0, Number(settings.foodCostPercent) || 0));
-  const grossMarginRatio = 1 - foodCostPercent / 100;
-  const monthlyBreakEvenSales = grossMarginRatio > 0 ? totalFixedCost / grossMarginRatio : null;
-  const dailyBreakEvenTarget = monthlyBreakEvenSales === null ? null : Math.round(monthlyBreakEvenSales / 30);
-
-  const sales = useMemo(() => {
-    const date = new Date(now);
-    const startOfToday = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-    const startOfMonth = new Date(date.getFullYear(), date.getMonth(), 1).getTime();
-    const monthOrders = orders.filter((order) => {
-      const createdAt = toMillis(order.createdAt);
-      return createdAt >= startOfMonth && createdAt <= now &&
-        order.status !== "cancelled" && order.status !== "deleted" && order.status !== "voided" &&
-        order.deleted !== true && order.isDeleted !== true && !order.deletedAt;
-    });
-    const sumSales = (list) => list.reduce(
-      (sum, order) => sum + Math.max(0, Number(order.finalTotal ?? order.grandTotal ?? order.total) || 0),
-      0
-    );
-    return {
-      today: sumSales(monthOrders.filter((order) => toMillis(order.createdAt) >= startOfToday)),
-      monthToDate: sumSales(monthOrders),
-    };
-  }, [orders, now]);
-
-  const date = new Date(now);
-  const elapsedDays = date.getDate();
-  const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-  const remainingDays = Math.max(0, daysInMonth - elapsedDays);
-  const averageDailySales = sales.monthToDate / Math.max(1, elapsedDays);
-  const projectedMonthEndSales = averageDailySales * 30;
-  const projectedNet = projectedMonthEndSales * grossMarginRatio - totalFixedCost;
-  const remainingDailyTarget = monthlyBreakEvenSales === null || remainingDays === 0
-    ? null
-    : Math.max(0, Math.round((monthlyBreakEvenSales - sales.monthToDate) / remainingDays));
+  const {
+    activeStaffCount, monthlyStaffSalary, totalFixedCost, grossMarginRatio,
+    monthlyBreakEvenSales, dailyBreakEvenTarget, sales, remainingDays,
+    averageDailySales, projectedMonthEndSales, projectedNet, remainingDailyTarget,
+  } = calculations;
   const dailyDifference = dailyBreakEvenTarget === null ? null : Math.round(sales.today - dailyBreakEvenTarget);
 
   const updateSetting = (key, value) => {
@@ -156,8 +39,9 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
       nextSettings[field] = value;
     }
 
+    let cloudError;
     try {
-      window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(nextSettings));
+      cloudError = await saveProfitLossSettings(nextSettings);
     } catch (storageError) {
       console.error("Profit & Loss settings local save failed:", storageError);
       setSaveMessage("Could not save settings on this device. Check browser storage permissions.");
@@ -165,12 +49,13 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
     }
 
     setSettings(nextSettings);
-    try {
-      await setDoc(SETTINGS_REF, { ...nextSettings, updatedAt: Date.now() }, { merge: true });
+    if (cloudError) {
+      console.error("Profit & Loss settings cloud save failed:", cloudError);
+      setError(`Cloud sync failed: ${cloudError.message}`);
+      setSaveMessage("Saved on this device only; cloud sync failed.");
+    } else {
       setError("");
       setSaveMessage("Settings saved and synced across devices.");
-    } catch (saveError) {
-      console.error("Profit & Loss settings cloud save failed:", saveError);
       setError(`Cloud sync failed: ${saveError.message}`);
       setSaveMessage("Saved on this device only; cloud sync failed.");
     }
@@ -278,7 +163,7 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
               <div>
                 <div style={{ fontWeight: 800, fontSize: 13 }}>Full Monthly Staff Salary</div>
                 <div style={{ color: C.gray, fontSize: 11, marginTop: 3 }}>
-                  {settings.manualStaffSalaryEnabled ? "Manual override enabled" : `Auto-sum · ${staff.filter((member) => member.active !== false).length} active staff · assumes 0 leaves`}
+                  {settings.manualStaffSalaryEnabled ? "Manual override enabled" : `Auto-sum · ${activeStaffCount} active staff · assumes 0 leaves`}
                 </div>
               </div>
               <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
