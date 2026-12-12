@@ -1,3 +1,5 @@
+import { createPublicKey, createSign, verify as verifySignature } from "node:crypto";
+
 const MANAGEMENT_AGENT_TABS = new Set([
   "tables", "parcel", "bookings", "orders", "kot", "history",
   "dashboard", "expenses", "reports", "audit", "profit-loss", "menu",
@@ -12,13 +14,21 @@ const MANAGEMENT_AGENT_EXPENSE_CATEGORIES = new Set([
   "Marketing",
   "Anya",
 ]);
+const FIREBASE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GOOGLE_DATASTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
+const FIREBASE_CERTS_CACHE_MS = 55 * 60 * 1000;
+
+let firebaseCertCache = { certs: null, fetchedAt: 0 };
+let googleAccessTokenCache = { cacheKey: "", token: "", expiresAt: 0 };
 
 class HttpError extends Error {
-  constructor(status, message, errorCode = "INTERNAL_ERROR", detail = message) {
+  constructor(status, message, errorCode = "INTERNAL_ERROR", detail = message, upstreamStatus = null) {
     super(message);
     this.status = status;
     this.errorCode = errorCode;
     this.detail = detail;
+    this.upstreamStatus = upstreamStatus;
   }
 }
 
@@ -65,14 +75,7 @@ function parseServiceAccountJson(value) {
   throw parseError || new Error("Service-account value is not valid JSON.");
 }
 
-function sendError(response, status, message, errorCode, detail = message) {
-  return response.status(status).json({
-    errorCode,
-    detail: safeDiagnostic(detail),
-  });
-}
-
-function getFirebaseServices({ cert, getApps, initializeApp, getAuth, getFirestore }) {
+function getServiceAccount() {
   const serviceAccountValue = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!serviceAccountValue) {
     throw new HttpError(
@@ -116,25 +119,348 @@ function getFirebaseServices({ cert, getApps, initializeApp, getAuth, getFiresto
       "Service-account project_id, client_email, or private_key is missing or mismatched.",
     );
   }
+  return { serviceAccount, projectId };
+}
 
+function sendError(response, status, message, errorCode, detail = message) {
+  return response.status(status).json({
+    errorCode,
+    detail: safeDiagnostic(detail),
+  });
+}
+
+function encodeBase64Url(value) {
+  return Buffer.from(value).toString("base64url");
+}
+
+function signServiceAccountJwt(serviceAccount, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const header = encodeBase64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = encodeBase64Url(JSON.stringify({
+    iss: serviceAccount.client_email,
+    scope: GOOGLE_DATASTORE_SCOPE,
+    aud: GOOGLE_TOKEN_URL,
+    iat: nowSeconds,
+    exp: nowSeconds + 3600,
+  }));
+  const signingInput = `${header}.${claims}`;
+  const signer = createSign("RSA-SHA256");
+  signer.update(signingInput);
+  signer.end();
+  return `${signingInput}.${signer.sign(serviceAccount.private_key).toString("base64url")}`;
+}
+
+async function getGoogleAccessToken(serviceAccount) {
+  const cacheKey = `${serviceAccount.project_id}:${serviceAccount.client_email}:${serviceAccount.private_key_id || ""}`;
+  if (
+    googleAccessTokenCache.cacheKey === cacheKey &&
+    googleAccessTokenCache.token &&
+    googleAccessTokenCache.expiresAt > Date.now() + 60_000
+  ) {
+    return googleAccessTokenCache.token;
+  }
+
+  const assertion = signServiceAccountJwt(serviceAccount);
+  let response;
   try {
-    const appName = "management-assistant-api";
-    const app = getApps().find((candidate) => candidate.name === appName)
-      || initializeApp({ credential: cert(serviceAccount), projectId }, appName);
-    return {
-      auth: getAuth(app),
-      firestore: getFirestore(app),
-    };
+    response = await fetch(GOOGLE_TOKEN_URL, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
   } catch (error) {
-    const detail = safeDiagnostic(error, [serviceAccountValue, serviceAccount.private_key]);
-    console.error("Management assistant Firebase Admin initialization failed:", detail);
+    const detail = safeDiagnostic(error, [serviceAccount.private_key, assertion]);
+    console.error("Management assistant Google OAuth request failed:", detail);
+    throw new HttpError(503, "Firebase service authorization failed.", "GOOGLE_OAUTH_ERROR", detail);
+  }
+
+  let responseText;
+  try {
+    responseText = await response.text();
+  } catch (error) {
+    const detail = safeDiagnostic(error, [serviceAccount.private_key, assertion]);
+    console.error("Management assistant Google OAuth response read failed:", detail);
+    throw new HttpError(503, "Firebase service authorization failed.", "GOOGLE_OAUTH_ERROR", detail);
+  }
+  let data;
+  try {
+    data = JSON.parse(responseText);
+  } catch (error) {
+    if (response.ok) {
+      const detail = safeDiagnostic(error, [serviceAccount.private_key, assertion]);
+      console.error("Management assistant Google OAuth JSON parsing failed:", detail);
+      throw new HttpError(503, "Firebase service authorization failed.", "GOOGLE_OAUTH_ERROR", detail);
+    }
+    data = {};
+  }
+  if (!response.ok || typeof data.access_token !== "string") {
+    const detail = safeDiagnostic(data.error_description || data.error || responseText || `HTTP ${response.status}`, [
+      serviceAccount.private_key,
+      assertion,
+    ]);
+    console.error("Management assistant Google OAuth error:", `HTTP ${response.status}: ${detail}`);
     throw new HttpError(
-      500,
-      "Firebase Admin could not initialize.",
-      "FIREBASE_ADMIN_INIT",
-      detail || "Check the Firebase service-account private_key format.",
+      503,
+      "Firebase service authorization failed.",
+      "GOOGLE_OAUTH_ERROR",
+      `HTTP ${response.status}: ${detail || response.statusText}`,
     );
   }
+
+  const lifetimeMs = Math.max(60, Number(data.expires_in) || 3600) * 1000;
+  googleAccessTokenCache = {
+    cacheKey,
+    token: data.access_token,
+    expiresAt: Date.now() + lifetimeMs,
+  };
+  return data.access_token;
+}
+
+async function getFirebaseCertificates(force = false) {
+  if (
+    !force &&
+    firebaseCertCache.certs &&
+    Date.now() - firebaseCertCache.fetchedAt < FIREBASE_CERTS_CACHE_MS
+  ) {
+    return firebaseCertCache.certs;
+  }
+
+  const response = await fetch(FIREBASE_CERTS_URL, { signal: AbortSignal.timeout(5_000) });
+  if (!response.ok) throw new Error(`Firebase public certificates returned HTTP ${response.status}.`);
+  const certs = await response.json();
+  if (!certs || typeof certs !== "object" || Array.isArray(certs)) {
+    throw new Error("Firebase public certificates response was invalid.");
+  }
+  firebaseCertCache = { certs, fetchedAt: Date.now() };
+  return certs;
+}
+
+async function verifyFirebaseIdToken(idToken, projectId) {
+  if (typeof idToken !== "string" || idToken.split(".").length !== 3) {
+    throw new HttpError(401, "Your session has expired. Please sign in again.", "AUTH_TOKEN_INVALID", "Malformed Firebase ID token.");
+  }
+  const [encodedHeader, encodedPayload, encodedSignature] = idToken.split(".");
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8"));
+    payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8"));
+  } catch {
+    throw new HttpError(401, "Your session has expired. Please sign in again.", "AUTH_TOKEN_INVALID", "Firebase ID token payload is malformed.");
+  }
+
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (header.alg !== "RS256" || !header.kid) {
+    throw new HttpError(401, "Your session has expired. Please sign in again.", "AUTH_TOKEN_INVALID", "Firebase ID token has an unsupported signature.");
+  }
+  if (
+    payload.aud !== projectId ||
+    payload.iss !== `https://securetoken.google.com/${projectId}` ||
+    typeof payload.exp !== "number" ||
+    payload.exp <= nowSeconds ||
+    typeof payload.sub !== "string" ||
+    !payload.sub ||
+    (typeof payload.iat === "number" && payload.iat > nowSeconds + 60)
+  ) {
+    throw new HttpError(401, "Your session has expired. Please sign in again.", "AUTH_TOKEN_INVALID", "Firebase ID token claims are invalid or expired.");
+  }
+
+  let certs;
+  try {
+    certs = await getFirebaseCertificates();
+  } catch (error) {
+    const detail = safeDiagnostic(error);
+    console.error("Management assistant Firebase certificate lookup failed:", detail);
+    throw new HttpError(503, "Firebase token verification is temporarily unavailable.", "FIREBASE_CERTS_ERROR", detail);
+  }
+  let certificate = certs[header.kid];
+  if (!certificate) {
+    try {
+      certs = await getFirebaseCertificates(true);
+      certificate = certs[header.kid];
+    } catch (error) {
+      const detail = safeDiagnostic(error);
+      console.error("Management assistant Firebase certificate refresh failed:", detail);
+      throw new HttpError(503, "Firebase token verification is temporarily unavailable.", "FIREBASE_CERTS_ERROR", detail);
+    }
+  }
+  if (!certificate) {
+    throw new HttpError(401, "Your session has expired. Please sign in again.", "AUTH_TOKEN_INVALID", "Firebase ID token signing key was not found.");
+  }
+
+  let valid = false;
+  try {
+    valid = verifySignature(
+      "RSA-SHA256",
+      Buffer.from(`${encodedHeader}.${encodedPayload}`),
+      createPublicKey(certificate),
+      Buffer.from(encodedSignature, "base64url"),
+    );
+  } catch {
+    valid = false;
+  }
+  if (!valid) {
+    throw new HttpError(401, "Your session has expired. Please sign in again.", "AUTH_TOKEN_INVALID", "Firebase ID token signature is invalid.");
+  }
+  return { uid: payload.sub };
+}
+
+function firestoreDocumentsUrl(projectId) {
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents`;
+}
+
+async function firestoreRequest(url, accessToken, options = {}, secrets = [], allowNotFound = false) {
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        ...(options.body ? { "content-type": "application/json" } : {}),
+        ...options.headers,
+      },
+      signal: options.signal || AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    const detail = safeDiagnostic(error, [...secrets, accessToken]);
+    console.error("Management assistant Firestore REST request failed:", detail);
+    throw new HttpError(503, "Firestore is temporarily unavailable.", "FIRESTORE_NETWORK_ERROR", detail);
+  }
+
+  if (allowNotFound && response.status === 404) return { response, data: {}, notFound: true };
+  let responseText;
+  try {
+    responseText = await response.text();
+  } catch (error) {
+    const detail = safeDiagnostic(error, [...secrets, accessToken]);
+    console.error("Management assistant Firestore response read failed:", detail);
+    throw new HttpError(503, "Firestore response could not be read.", "FIRESTORE_INVALID_RESPONSE", detail);
+  }
+  let data = {};
+  if (responseText.trim()) {
+    try {
+      data = JSON.parse(responseText);
+    } catch (error) {
+      if (response.ok) {
+        const detail = safeDiagnostic(error, [...secrets, accessToken]);
+        console.error("Management assistant Firestore JSON parsing failed:", detail);
+        throw new HttpError(502, "Firestore returned an invalid response.", "FIRESTORE_INVALID_RESPONSE", detail);
+      }
+    }
+  } else if (response.ok && !url.endsWith(":rollback")) {
+    throw new HttpError(
+      502,
+      "Firestore returned an empty response.",
+      "FIRESTORE_INVALID_RESPONSE",
+      "Firestore returned an empty response body.",
+    );
+  }
+  if (!response.ok) {
+    const detail = safeDiagnostic(data.error?.message || responseText || `HTTP ${response.status}`, secrets.concat(accessToken));
+    console.error("Management assistant Firestore REST error:", `HTTP ${response.status}: ${detail}`);
+    throw new HttpError(
+      503,
+      "Firestore request failed.",
+      "FIRESTORE_API_ERROR",
+      detail || `Firestore returned HTTP ${response.status}.`,
+      response.status,
+    );
+  }
+  return { response, data, notFound: false };
+}
+
+async function getStaffProfile(projectId, accessToken, uid, secrets) {
+  const url = `${firestoreDocumentsUrl(projectId)}/staff/${encodeURIComponent(uid)}`;
+  const result = await firestoreRequest(url, accessToken, {}, secrets, true);
+  if (result.notFound) return null;
+  const fields = result.data.fields || {};
+  return {
+    role: fields.role?.stringValue || "",
+    active: fields.active?.booleanValue,
+  };
+}
+
+async function rollbackTransaction(projectId, accessToken, transaction, secrets) {
+  try {
+    await firestoreRequest(
+      `${firestoreDocumentsUrl(projectId)}:rollback`,
+      accessToken,
+      { method: "POST", body: JSON.stringify({ transaction }) },
+      secrets,
+    );
+  } catch (error) {
+    console.warn("Management assistant Firestore transaction rollback failed:", safeDiagnostic(error));
+  }
+}
+
+async function consumeDailyRequest(projectId, accessToken, uid, date, secrets) {
+  const documentsUrl = firestoreDocumentsUrl(projectId);
+  const documentId = `${uid}_${date}`;
+  const documentUrl = `${documentsUrl}/managementAgentUsage/${encodeURIComponent(documentId)}`;
+  const documentName = `projects/${projectId}/databases/(default)/documents/managementAgentUsage/${documentId}`;
+  const maxAttempts = 5;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    let transaction;
+    try {
+      const begin = await firestoreRequest(
+        `${documentsUrl}:beginTransaction`,
+        accessToken,
+        { method: "POST", body: JSON.stringify({ options: { readWrite: {} } }) },
+        secrets,
+      );
+      transaction = begin.data.transaction;
+      if (typeof transaction !== "string" || !transaction) {
+        throw new HttpError(503, "Firestore transaction could not start.", "FIRESTORE_TRANSACTION_ERROR", "Firestore did not return a transaction ID.");
+      }
+
+      const readUrl = new URL(documentUrl);
+      readUrl.searchParams.set("transaction", transaction);
+      const existing = await firestoreRequest(readUrl.toString(), accessToken, {}, secrets, true);
+      const storedValue = Number(existing.data.fields?.requestCount?.integerValue
+        ?? existing.data.fields?.requestCount?.doubleValue);
+      const requestCount = Number.isFinite(storedValue) ? Math.max(0, Math.floor(storedValue)) : 0;
+      if (requestCount >= 30) {
+        await rollbackTransaction(projectId, accessToken, transaction, secrets);
+        throw new HttpError(429, "Daily agent limit reached. Try again tomorrow.", "DAILY_LIMIT_REACHED", "This account has used all 30 requests for today.");
+      }
+
+      const now = Date.now();
+      const fields = {
+        uid: { stringValue: uid },
+        date: { stringValue: date },
+        requestCount: { integerValue: String(requestCount + 1) },
+        updatedAt: { integerValue: String(now) },
+      };
+      await firestoreRequest(
+        `${documentsUrl}:commit`,
+        accessToken,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            writes: [{
+              update: { name: documentName, fields },
+              updateMask: { fieldPaths: ["uid", "date", "requestCount", "updatedAt"] },
+            }],
+            transaction,
+          }),
+        },
+        secrets,
+      );
+      return;
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 429) throw error;
+      const isRetryable = error instanceof HttpError
+        && (error.upstreamStatus === 409 || error.upstreamStatus === 503);
+      if (transaction) await rollbackTransaction(projectId, accessToken, transaction, secrets);
+      if (!isRetryable || attempt === maxAttempts - 1) throw error;
+    }
+  }
+
+  throw new HttpError(503, "Could not update the daily request limit.", "FIRESTORE_TRANSACTION_ERROR", "Firestore transaction retry limit reached.");
 }
 
 function getTodayIndiaDate() {
@@ -223,24 +549,6 @@ function readBearerToken(request) {
   return match?.[1] || "";
 }
 
-async function consumeDailyRequest(firestore, uid, date) {
-  const usageRef = firestore.collection("managementAgentUsage").doc(`${uid}_${date}`);
-  await firestore.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(usageRef);
-    const storedCount = Number(snapshot.data()?.requestCount);
-    const requestCount = Number.isFinite(storedCount) ? Math.max(0, Math.floor(storedCount)) : 0;
-    if (requestCount >= 30) {
-      throw new HttpError(429, "Daily agent limit reached. Try again tomorrow.");
-    }
-    transaction.set(usageRef, {
-      uid,
-      date,
-      requestCount: requestCount + 1,
-      updatedAt: Date.now(),
-    }, { merge: true });
-  });
-}
-
 export const config = { maxDuration: 60 };
 
 export default async function handler(request, response) {
@@ -273,18 +581,8 @@ export default async function handler(request, response) {
       );
     }
 
-    diagnosticStage = "firebase-admin-import";
-    const [adminAppModule, adminAuthModule, adminFirestoreModule] = await Promise.all([
-      import("firebase-admin/app"),
-      import("firebase-admin/auth"),
-      import("firebase-admin/firestore"),
-    ]);
-    diagnosticStage = "firebase-admin-init";
-    const { auth, firestore } = getFirebaseServices({
-      ...adminAppModule,
-      getAuth: adminAuthModule.getAuth,
-      getFirestore: adminFirestoreModule.getFirestore,
-    });
+    diagnosticStage = "firebase-config";
+    const { serviceAccount, projectId } = getServiceAccount();
     const token = readBearerToken(request);
     if (!token) {
       throw new HttpError(
@@ -295,25 +593,14 @@ export default async function handler(request, response) {
       );
     }
 
-    let decodedToken;
-    try {
-      decodedToken = await auth.verifyIdToken(token);
-    } catch (error) {
-      if (String(error?.code || "").startsWith("auth/")) {
-        const detail = safeDiagnostic(error, [token, apiKey, process.env.FIREBASE_SERVICE_ACCOUNT_JSON]);
-        console.error("Management assistant Firebase auth verification failed:", detail);
-        throw new HttpError(
-          401,
-          "Your session has expired. Please sign in again.",
-          "AUTH_TOKEN_INVALID",
-          detail || "Firebase rejected the ID token.",
-        );
-      }
-      throw error;
-    }
+    diagnosticStage = "firebase-auth";
+    const decodedToken = await verifyFirebaseIdToken(token, projectId);
+    const secrets = [apiKey, token, process.env.FIREBASE_SERVICE_ACCOUNT_JSON, serviceAccount.private_key];
 
-    const profileSnapshot = await firestore.collection("staff").doc(decodedToken.uid).get();
-    const profile = profileSnapshot.exists ? profileSnapshot.data() : null;
+    diagnosticStage = "google-oauth";
+    const accessToken = await getGoogleAccessToken(serviceAccount);
+    diagnosticStage = "firestore";
+    const profile = await getStaffProfile(projectId, accessToken, decodedToken.uid, secrets);
     const role = String(profile?.role || "").toLowerCase();
     if (!profile || profile.active === false || !["admin", "owner"].includes(role)) {
       throw new HttpError(
@@ -325,7 +612,10 @@ export default async function handler(request, response) {
     }
 
     const today = getTodayIndiaDate();
-    await consumeDailyRequest(firestore, decodedToken.uid, today);
+    await consumeDailyRequest(projectId, accessToken, decodedToken.uid, today, [
+      ...secrets,
+      accessToken,
+    ]);
 
     const history = Array.isArray(body.history)
       ? body.history.slice(-6)
@@ -449,17 +739,18 @@ export default async function handler(request, response) {
       process.env.GEMINI_API_KEY,
       process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
       token,
+      googleAccessTokenCache.token,
     ]);
     console.error("Management assistant backend error:", safeCode || error?.name || "unknown-error", detail);
-    const errorCode = diagnosticStage === "firebase-admin-import"
-      ? "FIREBASE_ADMIN_IMPORT"
-      : diagnosticStage === "firebase-admin-init"
-        ? "FIREBASE_ADMIN_ERROR"
-        : diagnosticStage === "gemini"
-          ? "GEMINI_API_ERROR"
-          : safeCode.startsWith("auth/")
-            ? "FIREBASE_AUTH_ERROR"
-            : "MANAGEMENT_AGENT_ERROR";
+    const errorCodeByStage = {
+      "firebase-config": "FIREBASE_ADMIN_CONFIG",
+      "firebase-auth": "FIREBASE_AUTH_ERROR",
+      "google-oauth": "GOOGLE_OAUTH_ERROR",
+      firestore: "FIRESTORE_API_ERROR",
+      gemini: "GEMINI_API_ERROR",
+    };
+    const errorCode = errorCodeByStage[diagnosticStage]
+      || (safeCode.startsWith("auth/") ? "FIREBASE_AUTH_ERROR" : "MANAGEMENT_AGENT_ERROR");
     return sendError(
       response,
       500,
