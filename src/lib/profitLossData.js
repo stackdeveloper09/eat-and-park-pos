@@ -1,16 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { collection, doc, onSnapshot, runTransaction, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
-import { getConfirmedVendorPayments } from "./vendorLedger";
+import { calculateVendorDue, getConfirmedVendorPayments } from "./vendorLedger";
 
 export const PROFIT_LOSS_SETTINGS_KEY = "staff_profit_loss_settings";
 export const PROFIT_LOSS_SETTINGS_REF = doc(db, "settings", "profitLoss");
+export const OPERATING_EXPENSE_CATEGORIES = [
+  "Gas / Coyla",
+  "Bijli / Pani",
+  "Local Sabzi / Bazar (Cash)",
+  "Packing",
+  "Repair",
+  "Marketing",
+  "Anya",
+];
 export const DEFAULT_PROFIT_LOSS_SETTINGS = {
   restaurantRent: 28000,
   roomRent: 5000,
   miscellaneousCost: 0,
   foodCostPercent: 35,
   defaultFoodCostPercent: 35,
+  onlineCommissionPercent: 0,
   foodCostMode: "recipe",
   manualDailyTarget: 0,
   manualStaffSalaryEnabled: false,
@@ -50,6 +60,8 @@ const dateKeyFromTimestamp = (timestamp) => {
   const { year, month, day } = istDateParts(timestamp);
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 };
+
+export const getIndiaDateKey = dateKeyFromTimestamp;
 
 export function getAccountingCycle(now, offset = 0) {
   const today = istDateParts(now);
@@ -135,11 +147,90 @@ const requirementAmount = (entry) => {
   }, 0);
 };
 
-const orderFoodCost = (order, fallbackPercent) => {
+const firstAmount = (...values) => {
+  for (const value of values) {
+    if (value === null || value === undefined || value === "") continue;
+    const amount = Number(value);
+    if (Number.isFinite(amount) && amount >= 0) return amount;
+  }
+  return null;
+};
+
+const isOnlinePlatformOrder = (order) => {
+  if (order?.isOnlinePlatformOrder === true || order?.onlinePlatformOrder === true) return true;
+  const platform = [
+    order?.platform,
+    order?.onlinePlatform,
+    order?.deliveryPlatform,
+    order?.deliveryPartner,
+    order?.salesChannel,
+    order?.orderSource,
+    order?.channel,
+    order?.source,
+  ].filter(Boolean).join(" ").toLowerCase();
+  return /zomato|swiggy|uber\s*eats|foodpanda|third.?party|online.?platform/.test(platform);
+};
+
+export function getOrderSalesBreakdown(order, onlineCommissionPercent = 0) {
+  const finalTotal = firstAmount(order?.finalTotal, order?.grandTotal, order?.total) || 0;
+  const subtotal = firstAmount(order?.subtotal, order?.subTotal);
+  const cashDiscount = firstAmount(order?.cashDiscount) || 0;
+  const settleDiscount = firstAmount(order?.settleDiscount) || 0;
+  const storedBillDiscount = firstAmount(order?.billDiscount, order?.discountAmount);
+  const legacyDiscountPercent = Number(order?.discount);
+  const hasLegacyDiscountPercent = Number.isFinite(legacyDiscountPercent)
+    && legacyDiscountPercent > 0 && legacyDiscountPercent <= 100;
+  const taxRate = Number(order?.gstRate);
+  const inferredTaxable = Math.max(0, finalTotal + cashDiscount + settleDiscount)
+    / (Number.isFinite(taxRate) && taxRate > 0 ? 1 + taxRate / 100 : 1);
+  const inferredSubtotal = hasLegacyDiscountPercent && legacyDiscountPercent < 100
+    ? inferredTaxable / (1 - legacyDiscountPercent / 100)
+    : inferredTaxable;
+  const billDiscount = storedBillDiscount ?? (
+    hasLegacyDiscountPercent
+      ? (subtotal ?? inferredSubtotal) * legacyDiscountPercent / 100
+      : 0
+  );
+  const discounts = billDiscount + cashDiscount + settleDiscount;
+  const explicitTax = firstAmount(order?.gstAmount);
+  const splitTax = firstAmount(order?.cgst) !== null || firstAmount(order?.sgst) !== null
+    ? (firstAmount(order?.cgst) || 0) + (firstAmount(order?.sgst) || 0)
+    : null;
+  const rate = taxRate;
+  const gstCollected = explicitTax ?? splitTax ?? (
+    Number.isFinite(rate) && rate > 0
+      ? subtotal !== null
+        ? Math.max(0, subtotal - billDiscount) * rate / 100
+        : Math.max(0, finalTotal + cashDiscount + settleDiscount) * rate / (100 + rate)
+      : 0
+  );
+  const grossSales = subtotal !== null ? subtotal + gstCollected : finalTotal + discounts;
+  const storedCommission = firstAmount(
+    order?.onlineCommissionAmount,
+    order?.platformCommissionAmount,
+    order?.commissionAmount
+  );
+  const configuredRate = Math.min(100, Math.max(0, Number(onlineCommissionPercent) || 0));
+  const commissionRate = firstAmount(order?.onlineCommissionPercent, order?.platformCommissionPercent);
+  const onlineCommission = storedCommission ?? (
+    isOnlinePlatformOrder(order)
+      ? Math.max(0, grossSales - discounts - gstCollected) * (commissionRate ?? configuredRate) / 100
+      : 0
+  );
+  return {
+    grossSales,
+    discounts,
+    gstCollected,
+    onlineCommission,
+    netSales: Math.max(0, grossSales - discounts - gstCollected - onlineCommission),
+  };
+}
+
+const orderFoodCost = (order, fallbackPercent, onlineCommissionPercent = 0) => {
   const savedCost = Number(order.calculatedFoodCost);
   if (order.calculatedFoodCost !== null && order.calculatedFoodCost !== undefined
     && Number.isFinite(savedCost) && savedCost >= 0) return savedCost;
-  return Math.max(0, Number(order.finalTotal ?? order.grandTotal ?? order.total) || 0) * fallbackPercent / 100;
+  return getOrderSalesBreakdown(order, onlineCommissionPercent).netSales * fallbackPercent / 100;
 };
 
 const orderFoodCostAt = (order) => toMillis(order.calculatedFoodCostAt || order.createdAt);
@@ -151,6 +242,26 @@ const materialStock = (item) => {
     ? quantity * unitCost
     : 0;
 };
+
+const isUnpricedStockItem = (item) => {
+  const quantity = Number(item.currentStock ?? item.expectedQty ?? 0);
+  const unitCost = Number(item.unitCost);
+  return Number.isFinite(quantity) && quantity > 0
+    && (!Number.isFinite(unitCost) || unitCost <= 0);
+};
+
+const cycleExpensesFromSettings = (settings, cycle, throughKey) => {
+  const entries = settings.cycleOperatingExpenses?.[cycle.startKey];
+  if (!Array.isArray(entries)) return [];
+  return entries.filter((entry) => entryInCycle(entry, cycle, ["date"], throughKey));
+};
+
+const totalExpenseAmount = (entries) => entries.reduce(
+  (sum, entry) => sum + Math.max(0, Number(entry.amount) || 0),
+  0
+);
+
+const isLocalMarketExpense = (entry) => entry.category === "Local Sabzi / Bazar (Cash)";
 
 export function calculateProfitLossData(
   settings,
@@ -166,6 +277,9 @@ export function calculateProfitLossData(
   vendorPayments = [],
   vendorPaymentRequests = [],
   expenses = [],
+  vendors = [],
+  operatingExpenses = [],
+  samanItems = [],
 ) {
   const cycle = getAccountingCycle(now, cycleOffset);
   const throughKey = cycle.offset === 0 ? dateKeyFromTimestamp(now) : cycle.endKey;
@@ -182,6 +296,7 @@ export function calculateProfitLossData(
     monthlyStaffSalary +
     Math.max(0, Number(settings.miscellaneousCost) || 0);
   const foodCostPercent = Math.min(100, Math.max(0, Number(settings.foodCostPercent) || 0));
+  const onlineCommissionPercent = Math.min(100, Math.max(0, Number(settings.onlineCommissionPercent) || 0));
   const grossMarginRatio = 1 - foodCostPercent / 100;
   const monthlyBreakEvenSales = grossMarginRatio > 0 ? totalFixedCost / grossMarginRatio : null;
   const dailyBreakEvenTarget = monthlyBreakEvenSales === null ? null : Math.round(monthlyBreakEvenSales / 30);
@@ -199,21 +314,33 @@ export function calculateProfitLossData(
       && (cycle.offset !== 0 || createdAt <= now)
       && activeOrderForCost(order);
   });
-  const sumSales = (list) => list.reduce(
-    (sum, order) => sum + Math.max(0, Number(order.finalTotal ?? order.grandTotal ?? order.total) || 0),
+  const sumSales = (list, key) => list.reduce(
+    (sum, order) => sum + getOrderSalesBreakdown(order, onlineCommissionPercent)[key],
     0
   );
+  const todayOrders = orders.filter((order) => {
+    const createdAt = toMillis(order.createdAt);
+    return createdAt >= startOfToday && createdAt <= now && activeOrderForCost(order);
+  });
+  const orderSales = {
+    grossSales: sumSales(cycleOrders, "grossSales"),
+    discounts: sumSales(cycleOrders, "discounts"),
+    gstCollected: sumSales(cycleOrders, "gstCollected"),
+    onlineCommission: sumSales(cycleOrders, "onlineCommission"),
+    netSales: sumSales(cycleOrders, "netSales"),
+    grossSalesToday: sumSales(todayOrders, "grossSales"),
+    netSalesToday: sumSales(todayOrders, "netSales"),
+  };
   const sales = {
-    today: sumSales(orders.filter((order) => {
-      const createdAt = toMillis(order.createdAt);
-      return createdAt >= startOfToday && createdAt <= now && activeOrderForCost(order);
-    })),
-    cycleToDate: sumSales(cycleOrders),
+    today: orderSales.grossSalesToday,
+    netToday: orderSales.netSalesToday,
+    cycleToDate: orderSales.netSales,
+    grossCycleToDate: orderSales.grossSales,
   };
   sales.monthToDate = sales.cycleToDate;
   const defaultFoodCostPercent = Math.min(100, Math.max(0, Number(settings.defaultFoodCostPercent ?? settings.foodCostPercent) || 0));
   const theoreticalRecipeCostCycleToDate = cycleOrders.reduce(
-    (sum, order) => sum + orderFoodCost(order, defaultFoodCostPercent),
+    (sum, order) => sum + orderFoodCost(order, defaultFoodCostPercent, onlineCommissionPercent),
     0
   );
   const receivedRequirements = vendorRequirements.filter((entry) => {
@@ -228,24 +355,43 @@ export function calculateProfitLossData(
     : 0;
   const recipeCostSinceBaseline = baselineReady
     ? cycleOrders.filter((order) => orderFoodCostAt(order) >= baselineAt)
-      .reduce((sum, order) => sum + orderFoodCost(order, defaultFoodCostPercent), 0)
+      .reduce((sum, order) => sum + orderFoodCost(order, defaultFoodCostPercent, onlineCommissionPercent), 0)
     : 0;
-  const currentInventoryValue = inventoryItems.reduce((sum, item) => sum + materialStock(item), 0);
+  const inventoryValueItems = samanItems.length > 0 ? samanItems : inventoryItems;
+  const currentInventoryValue = inventoryValueItems.reduce((sum, item) => sum + materialStock(item), 0);
+  const unpricedSamanCount = samanItems.filter(isUnpricedStockItem).length;
   const periodEndingInventoryValue = cycleOffset < 0
     ? Number(cycleClosingSnapshot?.openingValue)
     : currentInventoryValue;
   const inventoryValueChange = baselineReady && Number.isFinite(periodEndingInventoryValue)
     ? periodEndingInventoryValue - (Number(stockSnapshot.openingValue) || 0)
     : 0;
-  const varianceSinceBaseline = vendorSpendSinceBaseline - (recipeCostSinceBaseline + inventoryValueChange);
-  const variancePercent = vendorSpendSinceBaseline > 0
-    ? varianceSinceBaseline / vendorSpendSinceBaseline * 100
+  const selectedOperatingExpenses = (operatingExpenses.length
+    ? operatingExpenses
+    : cycleExpensesFromSettings(settings, cycle, throughKey))
+    .filter((entry) => entryInCycle(entry, cycle, ["date"], throughKey));
+  const localMarketSpend = totalExpenseAmount(selectedOperatingExpenses.filter(isLocalMarketExpense));
+  const localMarketSpendSinceBaseline = baselineReady
+    ? totalExpenseAmount(selectedOperatingExpenses.filter((entry) => isLocalMarketExpense(entry)
+      && toMillis(entry.createdAt) >= baselineAt))
+    : 0;
+  const rawMaterialSpendCycleToDate = vendorSpendCycleToDate + localMarketSpend;
+  const rawMaterialSpendSinceBaseline = vendorSpendSinceBaseline + localMarketSpendSinceBaseline;
+  const varianceSinceBaseline = rawMaterialSpendSinceBaseline - (recipeCostSinceBaseline + inventoryValueChange);
+  const variancePercent = rawMaterialSpendSinceBaseline > 0
+    ? varianceSinceBaseline / rawMaterialSpendSinceBaseline * 100
     : null;
   const elapsedDays = cycle.daysElapsed;
   const remainingDays = cycle.remainingDays;
   const averageDailySales = sales.cycleToDate / Math.max(1, elapsedDays);
   const projectedCycleSales = averageDailySales * cycle.totalCycleDays;
+  const cycleFixedCost = totalFixedCost * cycle.totalCycleDays / 30;
   const foodCostMode = settings.foodCostMode === "vendor" ? "vendor" : "recipe";
+  const nonFoodOperatingExpenses = selectedOperatingExpenses.filter((entry) => !isLocalMarketExpense(entry));
+  const operatingExpensesCycleToDate = totalExpenseAmount(selectedOperatingExpenses);
+  const nonFoodOperatingExpensesCycleToDate = totalExpenseAmount(nonFoodOperatingExpenses);
+  const projectedOperatingExpenses = nonFoodOperatingExpensesCycleToDate
+    / Math.max(1, elapsedDays) * cycle.totalCycleDays;
   const vendorSpendCyclePayments = getConfirmedVendorPayments(vendorPayments, vendorPaymentRequests)
     .filter((payment) => entryInCycle(payment, cycle, ["date"], throughKey))
     .reduce((sum, payment) => sum + Math.max(0, Number(payment.amount) || 0), 0);
@@ -272,8 +418,9 @@ export function calculateProfitLossData(
     - vendorSpendCyclePayments
     - staffAdvancesPaid
     - fixedExpensesEstimated
-    - otherCashExpenses;
-  const vendorFoodSpendCycleToDate = vendorSpendCycleToDate;
+    - otherCashExpenses
+    - operatingExpensesCycleToDate;
+  const vendorFoodSpendCycleToDate = rawMaterialSpendCycleToDate;
   const actualFoodCostCycleToDate = foodCostMode === "vendor"
     ? vendorFoodSpendCycleToDate
     : theoreticalRecipeCostCycleToDate;
@@ -282,40 +429,72 @@ export function calculateProfitLossData(
     : sales.cycleToDate > 0
       ? theoreticalRecipeCostCycleToDate / sales.cycleToDate * projectedCycleSales
       : projectedCycleSales * defaultFoodCostPercent / 100;
-  const projectedNet = projectedCycleSales - projectedFoodCost - totalFixedCost;
-  const cycleBreakEvenSales = monthlyBreakEvenSales;
+  const projectedNet = projectedCycleSales - projectedFoodCost - cycleFixedCost - projectedOperatingExpenses;
+  const cycleBreakEvenSales = grossMarginRatio <= 0
+    ? null
+    : (cycleFixedCost + projectedOperatingExpenses) / grossMarginRatio;
   const remainingDailyTarget = cycleBreakEvenSales === null || remainingDays === 0
     ? null
     : Math.max(0, Math.round((cycleBreakEvenSales - sales.cycleToDate) / remainingDays));
+  const platformVendorIds = new Set([
+    ...vendors.map((vendor) => vendor.id),
+    ...expenses.map((entry) => entry.vendorId),
+    ...vendorRequirements.map((entry) => entry.vendorId),
+    ...vendorPayments.map((entry) => entry.vendorId),
+  ].filter(Boolean));
+  const pendingVendorUdhaari = [...platformVendorIds].reduce((total, vendorId) => {
+    const vendor = vendors.find((entry) => entry.id === vendorId) || {};
+    const vendorDue = calculateVendorDue({
+      openingDue: vendor.openingDue,
+      expenses: expenses.filter((entry) => entry.vendorId === vendorId),
+      requirements: vendorRequirements.filter((entry) => entry.vendorId === vendorId),
+      payments: vendorPayments.filter((entry) => entry.vendorId === vendorId),
+      paymentRequests: vendorPaymentRequests,
+    });
+    return total + Math.max(0, vendorDue);
+  }, 0);
+  const simulatorFoodCostRate = sales.cycleToDate > 0
+    && actualFoodCostCycleToDate > 0
+    ? actualFoodCostCycleToDate / sales.cycleToDate
+    : defaultFoodCostPercent / 100;
+  const simulatorFixedAndOperatingCost = cycleFixedCost + projectedOperatingExpenses;
 
   return {
     activeStaffCount: activeStaff.length,
     activeStaffSalary,
     monthlyStaffSalary,
     totalFixedCost,
+    cycleFixedCost,
     foodCostPercent,
     grossMarginRatio,
     monthlyBreakEvenSales,
     dailyBreakEvenTarget,
     manualDailyTarget,
     sales,
+    orderSales,
     cycle,
     cycleBreakEvenSales,
     defaultFoodCostPercent,
+    onlineCommissionPercent,
     foodCostMode,
     theoreticalRecipeCostCycleToDate,
     vendorSpendCycleToDate,
+    rawMaterialSpendCycleToDate,
+    localMarketSpend,
     actualFoodCostCycleToDate,
     actualFoodCostMonthToDate: actualFoodCostCycleToDate,
     theoreticalRecipeCostMonthToDate: theoreticalRecipeCostCycleToDate,
     vendorSpendMonthToDate: vendorSpendCycleToDate,
     projectedFoodCost,
     currentInventoryValue,
+    unpricedSamanCount,
     periodEndingInventoryValue: Number.isFinite(periodEndingInventoryValue) ? periodEndingInventoryValue : null,
     inventoryValueChange,
     baselineAt,
     baselineReady,
     vendorSpendSinceBaseline,
+    localMarketSpendSinceBaseline,
+    rawMaterialSpendSinceBaseline,
     recipeCostSinceBaseline,
     varianceSinceBaseline,
     variancePercent,
@@ -325,6 +504,13 @@ export function calculateProfitLossData(
     fixedExpensesEstimated,
     otherCashExpenses,
     actualCashBalance,
+    operatingExpenses: selectedOperatingExpenses,
+    operatingExpensesCycleToDate,
+    nonFoodOperatingExpensesCycleToDate,
+    projectedOperatingExpenses,
+    pendingVendorUdhaari,
+    simulatorFoodCostRate,
+    simulatorFixedAndOperatingCost,
     elapsedDays,
     remainingDays,
     averageDailySales,
@@ -347,16 +533,18 @@ export function useProfitLossData({ includeCashFlow = true } = {}) {
   const [legacyAdvances, setLegacyAdvances] = useState([]);
   const [vendorPayments, setVendorPayments] = useState([]);
   const [vendorPaymentRequests, setVendorPaymentRequests] = useState([]);
+  const [vendors, setVendors] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [cashFlowLoading, setCashFlowLoading] = useState(includeCashFlow);
   const [inventoryItems, setInventoryItems] = useState([]);
+  const [samanItems, setSamanItems] = useState([]);
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
   const [stockValueSnapshots, setStockValueSnapshots] = useState({});
   const baselineCaptureRef = useRef("");
 
   useEffect(() => {
     const pendingCashFlowSources = new Set(includeCashFlow
-      ? ["advances", "legacyAdvances", "vendorPayments", "vendorPaymentRequests", "expenses"]
+      ? ["advances", "legacyAdvances", "vendorPayments", "vendorPaymentRequests", "expenses", "vendors"]
       : []);
     const markCashFlowSourceLoaded = (source) => {
       pendingCashFlowSources.delete(source);
@@ -463,12 +651,31 @@ export function useProfitLossData({ includeCashFlow = true } = {}) {
         markCashFlowSourceLoaded("expenses");
       }
     ) : () => {};
+    const unsubscribeVendors = includeCashFlow ? onSnapshot(
+      collection(db, "vendors"),
+      (snapshot) => {
+        setVendors(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+        markCashFlowSourceLoaded("vendors");
+      },
+      (listenerError) => {
+        console.error("Profit & Loss vendors listener:", listenerError);
+        setError(`Vendor balance data could not be loaded: ${listenerError.message}`);
+        markCashFlowSourceLoaded("vendors");
+      }
+    ) : () => {};
     const unsubscribeInventory = onSnapshot(
       collection(db, "inventory"),
       (snapshot) => {
         const allItems = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
         const settingsDoc = allItems.find((item) => item.id === "_settings");
+        const samanDoc = allItems.find((item) => item.id === "items");
+        const stateDoc = allItems.find((item) => item.id === "state");
+        const stock = stateDoc?.stock || {};
         setInventoryItems(allItems.filter((item) => item.id !== "_settings" && item.id !== "items" && item.id !== "state" && !item.id.startsWith("day_")));
+        setSamanItems((Array.isArray(samanDoc?.list) ? samanDoc.list : []).map((item) => ({
+          ...item,
+          currentStock: stock[item.id] ?? item.currentStock ?? 0,
+        })));
         setStockValueSnapshots(settingsDoc?.stockValueSnapshots || {});
         setInventoryLoaded(true);
       },
@@ -488,6 +695,7 @@ export function useProfitLossData({ includeCashFlow = true } = {}) {
       unsubscribeVendorPayments();
       unsubscribeVendorPaymentRequests();
       unsubscribeExpenses();
+      unsubscribeVendors();
       unsubscribeInventory();
       window.clearInterval(timer);
     };
@@ -498,7 +706,8 @@ export function useProfitLossData({ includeCashFlow = true } = {}) {
 
   useEffect(() => {
     if (!inventoryLoaded || currentCycleSnapshot || error) return;
-    const currentValue = inventoryItems.reduce((sum, item) => sum + materialStock(item), 0);
+    const valueItems = samanItems.length > 0 ? samanItems : inventoryItems;
+    const currentValue = valueItems.reduce((sum, item) => sum + materialStock(item), 0);
     const cycleKey = currentCycle.startKey;
     if (baselineCaptureRef.current === cycleKey) return;
     baselineCaptureRef.current = cycleKey;
@@ -518,12 +727,12 @@ export function useProfitLossData({ includeCashFlow = true } = {}) {
       console.error("Profit & Loss inventory baseline capture failed:", snapshotError);
       setError(`Inventory baseline could not be captured: ${snapshotError.message}`);
     });
-  }, [inventoryItems, inventoryLoaded, currentCycleSnapshot, error, currentCycle.startKey]);
+  }, [inventoryItems, samanItems, inventoryLoaded, currentCycleSnapshot, error, currentCycle.startKey]);
 
   return {
     settings, setSettings, staff, staffLoading, settingsLoading, error, setError, now,
     vendorRequirements, advances, legacyAdvances, vendorPayments, vendorPaymentRequests,
-    expenses, cashFlowLoading, inventoryItems, stockValueSnapshots,
+    vendors, expenses, cashFlowLoading, inventoryItems, samanItems, stockValueSnapshots,
   };
 }
 
@@ -534,5 +743,73 @@ export async function saveProfitLossSettings(settings) {
     return null;
   } catch (error) {
     return error;
+  }
+}
+
+const saveLocalSettingsPatch = (patch) => {
+  const next = { ...readLocalSettings(), ...patch };
+  window.localStorage.setItem(PROFIT_LOSS_SETTINGS_KEY, JSON.stringify(next));
+  return next;
+};
+
+export async function saveProfitLossSettingField(field, value) {
+  const next = saveLocalSettingsPatch({ [field]: value });
+  try {
+    await setDoc(PROFIT_LOSS_SETTINGS_REF, { [field]: value, updatedAt: Date.now() }, { merge: true });
+    return { settings: next, error: null };
+  } catch (error) {
+    return { settings: next, error };
+  }
+}
+
+export async function saveCycleOperatingExpense(cycleKey, expense) {
+  const localMap = readLocalSettings().cycleOperatingExpenses || {};
+  const localExpenses = Array.isArray(localMap[cycleKey]) ? localMap[cycleKey] : [];
+  const localSettings = saveLocalSettingsPatch({
+    cycleOperatingExpenses: { ...localMap, [cycleKey]: [...localExpenses, expense] },
+  });
+  try {
+    const result = await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(PROFIT_LOSS_SETTINGS_REF);
+      const expensesByCycle = snapshot.data()?.cycleOperatingExpenses || {};
+      const cycleExpenses = Array.isArray(expensesByCycle[cycleKey]) ? expensesByCycle[cycleKey] : [];
+      const nextCycleExpenses = [...cycleExpenses, expense];
+      const nextExpensesByCycle = { ...expensesByCycle, [cycleKey]: nextCycleExpenses };
+      transaction.set(PROFIT_LOSS_SETTINGS_REF, {
+        cycleOperatingExpenses: nextExpensesByCycle,
+        updatedAt: Date.now(),
+      }, { merge: true });
+      return nextExpensesByCycle;
+    });
+    const settings = saveLocalSettingsPatch({ cycleOperatingExpenses: result });
+    return { settings, expenses: result[cycleKey] || [], error: null };
+  } catch (error) {
+    return { settings: localSettings, expenses: localSettings.cycleOperatingExpenses[cycleKey], error };
+  }
+}
+
+export async function deleteCycleOperatingExpense(cycleKey, expenseId) {
+  const localMap = readLocalSettings().cycleOperatingExpenses || {};
+  const localExpenses = Array.isArray(localMap[cycleKey]) ? localMap[cycleKey] : [];
+  const localSettings = saveLocalSettingsPatch({
+    cycleOperatingExpenses: { ...localMap, [cycleKey]: localExpenses.filter((entry) => entry.id !== expenseId) },
+  });
+  try {
+    const result = await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(PROFIT_LOSS_SETTINGS_REF);
+      const expensesByCycle = snapshot.data()?.cycleOperatingExpenses || {};
+      const cycleExpenses = Array.isArray(expensesByCycle[cycleKey]) ? expensesByCycle[cycleKey] : [];
+      const nextCycleExpenses = cycleExpenses.filter((entry) => entry.id !== expenseId);
+      const nextExpensesByCycle = { ...expensesByCycle, [cycleKey]: nextCycleExpenses };
+      transaction.set(PROFIT_LOSS_SETTINGS_REF, {
+        cycleOperatingExpenses: nextExpensesByCycle,
+        updatedAt: Date.now(),
+      }, { merge: true });
+      return nextExpensesByCycle;
+    });
+    const settings = saveLocalSettingsPatch({ cycleOperatingExpenses: result });
+    return { settings, expenses: result[cycleKey] || [], error: null };
+  } catch (error) {
+    return { settings: localSettings, expenses: localSettings.cycleOperatingExpenses[cycleKey], error };
   }
 }

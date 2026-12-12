@@ -3073,7 +3073,7 @@ function StaffAppInner() {
         {activeTab === "audit" && <AuditLogView C={C} isMobile={isMobile} />}
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} />}
-        {activeTab === "profit-loss" && <ProfitLossView C={C} isMobile={isMobile} orders={orders} />}
+        {activeTab === "profit-loss" && <ProfitLossView C={C} isMobile={isMobile} orders={orders} onOpenSaman={() => setActiveTab("stock")} />}
         {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} canManageVendorRates={["admin", "owner"].includes(roleKey)} />}
         {activeTab === "menu" && canManageMenu && (
           <>

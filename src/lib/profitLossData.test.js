@@ -9,7 +9,7 @@ vi.mock("firebase/firestore", () => ({
   setDoc: vi.fn(),
 }));
 
-import { calculateProfitLossData, getAccountingCycle } from "./profitLossData";
+import { calculateProfitLossData, getAccountingCycle, getOrderSalesBreakdown } from "./profitLossData";
 
 describe("Profit & Loss calculations", () => {
   const now = new Date("2026-12-12T12:00:00+05:30").getTime();
@@ -55,7 +55,13 @@ describe("Profit & Loss calculations", () => {
       daysElapsed: 30,
       remainingDays: 0,
     });
-    expect(result.sales).toEqual({ today: 3000, cycleToDate: 3000, monthToDate: 3000 });
+    expect(result.sales).toEqual({
+      today: 3000,
+      netToday: 3000,
+      cycleToDate: 3000,
+      grossCycleToDate: 3000,
+      monthToDate: 3000,
+    });
     expect(result.theoreticalRecipeCostCycleToDate).toBe(950);
     expect(result.actualFoodCostCycleToDate).toBe(950);
     expect(result.projectedCycleSales).toBe(3000);
@@ -163,5 +169,121 @@ describe("Profit & Loss calculations", () => {
     expect(result.otherCashExpenses).toBe(50);
     expect(result.actualCashBalance).toBe(-31950);
     expect(result.projectedNet).toBe(-51950);
+  });
+
+  test("calculates net sales after discounts, GST, and configurable platform commission", () => {
+    const breakdown = getOrderSalesBreakdown({
+      subtotal: 10000,
+      billDiscount: 500,
+      gstAmount: 475,
+      finalTotal: 9975,
+      source: "Swiggy",
+    }, 2);
+
+    expect(breakdown).toEqual({
+      grossSales: 10475,
+      discounts: 500,
+      gstCollected: 475,
+      onlineCommission: 190,
+      netSales: 9310,
+    });
+    expect(getOrderSalesBreakdown({ finalTotal: 1000 }, 10).netSales).toBe(1000);
+    expect(getOrderSalesBreakdown({
+      subtotal: 1000,
+      discount: 10,
+      gstRate: 5,
+      finalTotal: 945,
+    })).toMatchObject({
+      grossSales: 1045,
+      discounts: 100,
+      gstCollected: 45,
+      netSales: 900,
+    });
+    expect(getOrderSalesBreakdown({ finalTotal: 945, discount: 10, gstRate: 5 }).netSales).toBe(900);
+  });
+
+  test("uses net sales for projections and counts cycle operating costs and local market purchases", () => {
+    const cycleOperatingExpenses = [
+      { id: "gas", category: "Gas / Coyla", amount: 100, date: "2026-12-01", createdAt: now - 1000 },
+      { id: "market", category: "Local Sabzi / Bazar (Cash)", amount: 200, date: "2026-12-02", createdAt: now - 1000 },
+      { id: "future", category: "Repair", amount: 9999, date: "2026-12-13", createdAt: now + 1000 },
+    ];
+    const result = calculateProfitLossData(
+      { ...settings, onlineCommissionPercent: 2, foodCostMode: "vendor" },
+      staff,
+      [{
+        createdAt: now - 60000,
+        subtotal: 10000,
+        billDiscount: 500,
+        gstAmount: 475,
+        finalTotal: 9975,
+        source: "Swiggy",
+      }],
+      now,
+      [{ status: "Received", vendorId: "vendor-1", receivedAmount: 800, receivedAt: now - 50000 }],
+      [],
+      null,
+      0,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [{ id: "vendor-1", openingDue: 100 }],
+      cycleOperatingExpenses
+    );
+
+    expect(result.orderSales).toMatchObject({
+      grossSales: 10475,
+      discounts: 500,
+      gstCollected: 475,
+      onlineCommission: 190,
+      netSales: 9310,
+    });
+    expect(result.sales.cycleToDate).toBe(9310);
+    expect(result.vendorSpendCycleToDate).toBe(800);
+    expect(result.localMarketSpend).toBe(200);
+    expect(result.rawMaterialSpendCycleToDate).toBe(1000);
+    expect(result.actualFoodCostCycleToDate).toBe(1000);
+    expect(result.operatingExpensesCycleToDate).toBe(300);
+    expect(result.nonFoodOperatingExpensesCycleToDate).toBe(100);
+    expect(result.pendingVendorUdhaari).toBe(900);
+    expect(result.projectedNet).toBe(9310 - 1000 - 54000 - 100);
+  });
+
+  test("values Saman stock from unit cost and flags stocked items with missing rates", () => {
+    const result = calculateProfitLossData(
+      settings,
+      staff,
+      [],
+      now,
+      [],
+      [{ currentStock: 10, unitCost: 500 }],
+      null,
+      0,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [
+        { id: "priced", currentStock: 4, unitCost: 25 },
+        { id: "unpriced", currentStock: 3, unitCost: 0 },
+      ]
+    );
+
+    expect(result.currentInventoryValue).toBe(100);
+    expect(result.unpricedSamanCount).toBe(1);
+  });
+
+  test("scales fixed and operating costs to the selected cycle length", () => {
+    const cycleStart = new Date("2026-12-13T00:00:00+05:30").getTime();
+    const result = calculateProfitLossData(settings, staff, [], cycleStart);
+
+    expect(result.cycle.totalCycleDays).toBe(31);
+    expect(result.cycleFixedCost).toBe(54000 * 31 / 30);
+    expect(result.projectedNet).toBe(-54000 * 31 / 30);
   });
 });
