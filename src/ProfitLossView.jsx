@@ -272,7 +272,7 @@ function ProfitLossView({ C, isMobile, orders = [], onOpenSaman }) {
     <div style={{ maxWidth: 1180, margin: "0 auto", color: C.ink }}>
       <header style={{ ...surface, padding: isMobile ? 16 : 22, marginBottom: 14, background: isDark ? "radial-gradient(ellipse at top right, rgba(217,107,39,.14), transparent 55%), linear-gradient(135deg,#14161C,#0D0E12)" : C.card }}>
         <div style={{ color: isDark ? "#E5C158" : C.gold, textTransform: "uppercase", letterSpacing: 1.4, fontSize: 11, fontWeight: 900 }}>Finance · Planning</div>
-        <h1 style={{ margin: "5px 0 4px", fontFamily: "Georgia, serif", fontSize: isMobile ? 22 : 28 }}>Profit &amp; Loss / Break-Even</h1>
+        <h1 style={{ margin: "5px 0 4px", fontFamily: "Georgia, serif", fontSize: isMobile ? 22 : 28, color: isDark ? "#F5F1E8" : "#0f172a" }}>Profit &amp; Loss / Break-Even</h1>
         <div style={{ color: C.gray, fontSize: 13 }}>Custom 13th–12th accounting cycle, live sales pace, and break-even targets.</div>
         <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", marginTop: 13 }}>
           <label htmlFor="profit-loss-cycle" style={{ color: C.gray, fontSize: 12, fontWeight: 800 }}>Accounting Cycle</label>

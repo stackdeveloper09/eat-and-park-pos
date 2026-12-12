@@ -2205,7 +2205,7 @@ function EstimatePanel({ C, menu, orders, isMobile, items, setItems, persons, se
         <div style={{ padding: "14px 16px 10px", borderBottom: "1px solid " + C.line, flexShrink: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div style={{ fontSize: 19, fontWeight: 900 }}>📋 Estimate</div>
+              <div style={{ fontSize: 19, fontWeight: 900, color: "#F8FAFC", background: "#151B2B", borderRadius: 7, padding: "4px 8px" }}>📋 Estimate</div>
                           </div>
             <button onClick={onClose} style={{ background: C.cardAlt, border: "none", borderRadius: "50%", width: 34, height: 34, fontSize: 15, cursor: "pointer", color: C.ink }}>✕</button>
           </div>
@@ -2252,14 +2252,14 @@ function EstimatePanel({ C, menu, orders, isMobile, items, setItems, persons, se
             ))}
           </div>
 
-          <div style={{ border: "1px solid " + C.line, borderRadius: 12, overflow: "hidden" }}>
+          <div style={{ border: "1px solid #30394c", borderRadius: 12, overflow: "hidden", background: "#151B2B" }}>
             {filtered.map((m) => {
               const q = qtyOf(m.id);
               return (
-                <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderBottom: "1px solid " + C.line, background: q > 0 ? C.goldLight : "transparent" }}>
+                <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderBottom: "1px solid #30394c", background: q > 0 ? "#252B3A" : "#151B2B" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: C.ink, lineHeight: 1.25 }}>{m.name}</div>
-                    <div style={{ fontSize: 12, fontWeight: 800, color: C.goldText, fontFamily: "monospace", marginTop: 2 }}>{inr(m.price)}<span style={{ marginLeft: 8, fontSize: 10, color: C.gray, fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>{estTag(m)}</span></div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "#F8FAFC", lineHeight: 1.25 }}>{m.name}</div>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: "#E5C158", fontFamily: "monospace", marginTop: 2 }}>{inr(m.price)}<span style={{ marginLeft: 8, fontSize: 10, color: "#CBD5E1", fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>{estTag(m)}</span></div>
                   </div>
                   {q > 0
                     ? <EstStepper C={C} q={q} onChange={(v) => setQty(m, v)} />
@@ -2267,7 +2267,7 @@ function EstimatePanel({ C, menu, orders, isMobile, items, setItems, persons, se
                 </div>
               );
             })}
-            {filtered.length === 0 && <div style={{ padding: 24, textAlign: "center", color: C.gray, fontSize: 13 }}>Koi item nahi mila</div>}
+            {filtered.length === 0 && <div style={{ padding: 24, textAlign: "center", color: "#CBD5E1", fontSize: 13 }}>Koi item nahi mila</div>}
           </div>
         </div>
 

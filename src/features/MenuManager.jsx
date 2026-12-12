@@ -681,20 +681,20 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
         <section style={{ ...cardStyle, display: "grid", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
             <div>
-              <strong style={{ color: C.ink, fontSize: 14 }}>Parcel Pricing</strong>
-              <div style={{ color: C.gray, fontSize: 11, marginTop: 3 }}>Optional markup for Take Away orders only.</div>
+              <strong style={{ color: "#F8FAFC", fontSize: 14 }}>Parcel Pricing</strong>
+              <div style={{ color: "#CBD5E1", fontSize: 11, marginTop: 3 }}>Optional markup for Take Away orders only.</div>
             </div>
             <button type="button" aria-pressed={parcelMarkupDraftEnabled} onClick={() => setParcelMarkupDraftEnabled(value => !value)} style={{ ...buttonStyle, background: parcelMarkupDraftEnabled ? C.green : C.cardAlt, borderColor: parcelMarkupDraftEnabled ? C.green : C.line }}>
               Parcel / Take Away Markup · {parcelMarkupDraftEnabled ? "ON" : "OFF"}
             </button>
           </div>
           <div style={{ display: "flex", alignItems: "end", gap: 10, flexWrap: "wrap" }}>
-            <label style={{ ...labelStyle, width: 140 }}>
+            <label style={{ ...labelStyle, width: 140, color: "#CBD5E1" }}>
               Markup %
               <input aria-label="Parcel markup percent" type="number" min="0" max="100" step="0.1" value={parcelMarkupDraftPercent} onChange={event => setParcelMarkupDraftPercent(event.target.value)} style={inputStyle} />
             </label>
-            <div style={{ color: C.gray, fontSize: 12, padding: "9px 0" }}>
-              Live example: <strong style={{ color: C.ink }}>₹120 → ₹{Math.round(120 * (1 + (parcelMarkupDraftEnabled ? Number(parcelMarkupDraftPercent) || 0 : 0) / 100))}</strong>{parcelMarkupDraftEnabled && Number(parcelMarkupDraftPercent) > 0 ? " when ON" : " (markup off)"}
+            <div style={{ color: "#CBD5E1", fontSize: 12, padding: "9px 0" }}>
+              Live example: <strong style={{ color: "#F8FAFC" }}>₹120 → ₹{Math.round(120 * (1 + (parcelMarkupDraftEnabled ? Number(parcelMarkupDraftPercent) || 0 : 0) / 100))}</strong>{parcelMarkupDraftEnabled && Number(parcelMarkupDraftPercent) > 0 ? " when ON" : " (markup off)"}
             </div>
             <button type="button" disabled={busy !== ""} onClick={() => void saveParcelPricing()} style={{ ...buttonStyle, background: C.gold, color: "#fff", opacity: busy !== "" ? 0.6 : 1 }}>
               {busy === "parcel-pricing" ? "Saving…" : "Save"}
@@ -705,15 +705,15 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
         <section style={{ ...cardStyle, display: "grid", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
             <div>
-              <strong style={{ color: C.ink, fontSize: 14 }}>Cabin Pricing</strong>
-              <div style={{ color: C.gray, fontSize: 11, marginTop: 3 }}>Applies only to dine-in orders from the four selected cabin tables. Prices round to the nearest ₹5.</div>
+              <strong style={{ color: "#F8FAFC", fontSize: 14 }}>Cabin Pricing</strong>
+              <div style={{ color: "#CBD5E1", fontSize: 11, marginTop: 3 }}>Applies only to dine-in orders from the four selected cabin tables. Prices round to the nearest ₹5.</div>
             </div>
             <button type="button" aria-pressed={cabinPricingDraft.enabled} onClick={() => setCabinPricingDraft((current) => ({ ...current, enabled: !current.enabled }))} style={{ ...buttonStyle, background: cabinPricingDraft.enabled ? C.green : C.cardAlt, borderColor: cabinPricingDraft.enabled ? C.green : C.line }}>
               Cabin Pricing · {cabinPricingDraft.enabled ? "ON" : "OFF"}
             </button>
           </div>
           <div>
-            <div style={{ color: C.gray, fontSize: 11, fontWeight: 800, marginBottom: 7 }}>Select four cabin tables</div>
+            <div style={{ color: "#CBD5E1", fontSize: 11, fontWeight: 800, marginBottom: 7 }}>Select four cabin tables</div>
             <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
               {Array.from({ length: 20 }, (_, index) => index + 1).map((tableNumber) => {
                 const selected = cabinPricingDraft.cabinTables.includes(tableNumber);
@@ -724,24 +724,24 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                 );
               })}
             </div>
-            <div style={{ color: C.gray, fontSize: 10, marginTop: 5 }}>{cabinPricingDraft.cabinTables.length}/4 selected</div>
+            <div style={{ color: "#CBD5E1", fontSize: 10, marginTop: 5 }}>{cabinPricingDraft.cabinTables.length}/4 selected</div>
           </div>
           <div style={{ display: "flex", alignItems: "end", gap: 8, flexWrap: "wrap" }}>
-            <label style={{ ...labelStyle, width: 130 }}>
+            <label style={{ ...labelStyle, width: 130, color: "#CBD5E1" }}>
               Adjustment
               <select aria-label="Cabin pricing adjustment direction" value={cabinPricingDraft.adjustmentDirection} onChange={(event) => setCabinPricingDraft((current) => ({ ...current, adjustmentDirection: event.target.value }))} style={inputStyle}>
                 <option value="increase">Increase (+)</option>
                 <option value="decrease">Decrease (−)</option>
               </select>
             </label>
-            <label style={{ ...labelStyle, width: 140 }}>
+            <label style={{ ...labelStyle, width: 140, color: "#CBD5E1" }}>
               Adjustment type
               <select aria-label="Cabin pricing adjustment type" value={cabinPricingDraft.adjustmentType} onChange={(event) => setCabinPricingDraft((current) => ({ ...current, adjustmentType: event.target.value }))} style={inputStyle}>
                 <option value="percent">Percentage (%)</option>
                 <option value="flat">Flat amount (₹ per item)</option>
               </select>
             </label>
-            <label style={{ ...labelStyle, width: 130 }}>
+            <label style={{ ...labelStyle, width: 130, color: "#CBD5E1" }}>
               Value {cabinPricingDraft.adjustmentType === "percent" ? "(%)" : "(₹)"}
               <input aria-label="Cabin pricing adjustment value" type="number" min="0" max={cabinPricingDraft.adjustmentType === "percent" ? "100" : undefined} step="0.1" value={cabinPricingDraft.value} onChange={(event) => setCabinPricingDraft((current) => ({ ...current, value: event.target.value }))} style={inputStyle} />
             </label>
@@ -750,7 +750,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
               const adjustment = cabinPricingDraft.adjustmentType === "percent" ? 120 * value / 100 : value;
               const adjusted = cabinPricingDraft.adjustmentDirection === "decrease" ? 120 - adjustment : 120 + adjustment;
               const preview = cabinPricingDraft.enabled ? Math.max(0, Math.round(adjusted / 5) * 5) : 120;
-              return <div style={{ color: C.gray, fontSize: 12, padding: "9px 0" }}>Live example: <strong style={{ color: C.ink }}>₹120 → ₹{preview}</strong>{cabinPricingDraft.enabled ? " when ON" : " (pricing off)"}</div>;
+              return <div style={{ color: "#CBD5E1", fontSize: 12, padding: "9px 0" }}>Live example: <strong style={{ color: "#F8FAFC" }}>₹120 → ₹{preview}</strong>{cabinPricingDraft.enabled ? " when ON" : " (pricing off)"}</div>;
             })()}
             <button type="button" disabled={busy !== ""} onClick={() => void saveCabinPricing()} style={{ ...buttonStyle, background: C.gold, color: "#fff", opacity: busy !== "" ? 0.6 : 1 }}>
               {busy === "cabin-pricing" ? "Saving…" : "Save"}

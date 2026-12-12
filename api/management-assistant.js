@@ -18,23 +18,91 @@ const MANAGEMENT_AGENT_EXPENSE_CATEGORIES = new Set([
 ]);
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, errorCode = "INTERNAL_ERROR", detail = message) {
     super(message);
     this.status = status;
+    this.errorCode = errorCode;
+    this.detail = detail;
   }
+}
+
+function safeDiagnostic(value, secrets = []) {
+  let detail = typeof value === "string" ? value : value?.message || String(value || "");
+  for (const secret of secrets) {
+    if (typeof secret === "string" && secret.length > 0) detail = detail.replaceAll(secret, "[redacted]");
+  }
+  return detail
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
+    .replace(/-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/g, "[redacted private key]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180);
+}
+
+function parseServiceAccountJson(value) {
+  let candidate = String(value || "").trim();
+  let parseError;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (typeof parsed === "string") {
+        candidate = parsed.trim();
+        continue;
+      }
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    } catch (error) {
+      parseError = error;
+      const first = candidate[0];
+      const last = candidate[candidate.length - 1];
+      if ((first === "'" || first === '"') && last === first) {
+        candidate = candidate.slice(1, -1).trim();
+        continue;
+      }
+      const unescapedQuotes = candidate.replace(/\\"/g, '"');
+      if (unescapedQuotes !== candidate) {
+        candidate = unescapedQuotes;
+        continue;
+      }
+      break;
+    }
+  }
+  throw parseError || new Error("Service-account value is not valid JSON.");
+}
+
+function sendError(response, status, message, errorCode, detail = message) {
+  return response.status(status).json({
+    error: message,
+    errorCode,
+    detail: safeDiagnostic(detail),
+  });
 }
 
 function getFirebaseServices() {
   const serviceAccountValue = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!serviceAccountValue) {
-    throw new HttpError(503, "Management assistant backend is not fully configured.");
+    throw new HttpError(
+      503,
+      "Management assistant backend is not fully configured.",
+      "FIREBASE_ADMIN_CONFIG",
+      "FIREBASE_SERVICE_ACCOUNT_JSON is missing in Vercel.",
+    );
   }
 
   let serviceAccount;
   try {
-    serviceAccount = JSON.parse(serviceAccountValue);
-  } catch {
-    throw new HttpError(503, "Management assistant backend is not fully configured.");
+    serviceAccount = parseServiceAccountJson(serviceAccountValue);
+  } catch (error) {
+    const detail = safeDiagnostic(error, [serviceAccountValue]);
+    console.error("Management assistant service-account JSON parsing failed:", detail);
+    throw new HttpError(
+      503,
+      "Management assistant backend is not fully configured.",
+      "FIREBASE_ADMIN_CONFIG",
+      "FIREBASE_SERVICE_ACCOUNT_JSON is invalid; check its quoting and escaping.",
+    );
+  }
+  if (typeof serviceAccount.private_key === "string") {
+    serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
   }
   const projectId = process.env.FIREBASE_PROJECT_ID
     || process.env.VITE_FIREBASE_PROJECT_ID
@@ -46,16 +114,32 @@ function getFirebaseServices() {
     !serviceAccount.client_email ||
     !serviceAccount.private_key
   ) {
-    throw new HttpError(503, "Management assistant backend is not fully configured.");
+    throw new HttpError(
+      503,
+      "Management assistant backend is not fully configured.",
+      "FIREBASE_ADMIN_CONFIG",
+      "Service-account project_id, client_email, or private_key is missing or mismatched.",
+    );
   }
 
-  const appName = "management-assistant-api";
-  const app = getApps().find((candidate) => candidate.name === appName)
-    || initializeApp({ credential: cert(serviceAccount), projectId }, appName);
-  return {
-    auth: getAuth(app),
-    firestore: getFirestore(app),
-  };
+  try {
+    const appName = "management-assistant-api";
+    const app = getApps().find((candidate) => candidate.name === appName)
+      || initializeApp({ credential: cert(serviceAccount), projectId }, appName);
+    return {
+      auth: getAuth(app),
+      firestore: getFirestore(app),
+    };
+  } catch (error) {
+    const detail = safeDiagnostic(error, [serviceAccountValue, serviceAccount.private_key]);
+    console.error("Management assistant Firebase Admin initialization failed:", detail);
+    throw new HttpError(
+      500,
+      "Firebase Admin could not initialize.",
+      "FIREBASE_ADMIN_INIT",
+      detail || "Check the Firebase service-account private_key format.",
+    );
+  }
 }
 
 function getTodayIndiaDate() {
@@ -167,36 +251,57 @@ export const config = { maxDuration: 60 };
 export default async function handler(request, response) {
   if (request.method !== "POST") {
     response.setHeader("Allow", "POST");
-    return response.status(405).json({ error: "Method not allowed." });
+    return sendError(response, 405, "Method not allowed.", "METHOD_NOT_ALLOWED");
   }
 
   const body = request.body;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return response.status(400).json({ error: "Invalid request body." });
+    return sendError(response, 400, "Invalid request body.", "INVALID_REQUEST");
   }
   if (JSON.stringify(body).length > 12_000) {
-    return response.status(413).json({ error: "Request is too large." });
+    return sendError(response, 413, "Request is too large.", "REQUEST_TOO_LARGE");
   }
   const message = typeof body.message === "string" ? body.message.trim() : "";
   if (!message || message.length > 600) {
-    return response.status(400).json({ error: "Enter a message of 1–600 characters." });
+    return sendError(response, 400, "Enter a message of 1–600 characters.", "INVALID_MESSAGE");
   }
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return response.status(503).json({ error: "Gemini API key is not configured in Vercel." });
+    return sendError(
+      response,
+      503,
+      "Gemini API key is not configured in Vercel.",
+      "GEMINI_KEY_MISSING",
+      "GEMINI_API_KEY is missing from the Vercel server environment.",
+    );
   }
 
+  let token = "";
   try {
     const { auth, firestore } = getFirebaseServices();
-    const token = readBearerToken(request);
-    if (!token) throw new HttpError(401, "Please sign in to use the management assistant.");
+    token = readBearerToken(request);
+    if (!token) {
+      throw new HttpError(
+        401,
+        "Please sign in to use the management assistant.",
+        "AUTH_REQUIRED",
+        "No Firebase ID token was provided.",
+      );
+    }
 
     let decodedToken;
     try {
       decodedToken = await auth.verifyIdToken(token);
     } catch (error) {
       if (String(error?.code || "").startsWith("auth/")) {
-        throw new HttpError(401, "Your session has expired. Please sign in again.");
+        const detail = safeDiagnostic(error, [token, apiKey, process.env.FIREBASE_SERVICE_ACCOUNT_JSON]);
+        console.error("Management assistant Firebase auth verification failed:", detail);
+        throw new HttpError(
+          401,
+          "Your session has expired. Please sign in again.",
+          "AUTH_TOKEN_INVALID",
+          detail || "Firebase rejected the ID token.",
+        );
       }
       throw error;
     }
@@ -205,7 +310,12 @@ export default async function handler(request, response) {
     const profile = profileSnapshot.exists ? profileSnapshot.data() : null;
     const role = String(profile?.role || "").toLowerCase();
     if (!profile || profile.active === false || !["admin", "owner"].includes(role)) {
-      throw new HttpError(403, "Only an active admin or owner can use the management assistant.");
+      throw new HttpError(
+        403,
+        "Only an active admin or owner can use the management assistant.",
+        "ROLE_FORBIDDEN",
+        "The staff profile is missing, inactive, or is not an admin/owner.",
+      );
     }
 
     const today = getTodayIndiaDate();
@@ -253,42 +363,88 @@ export default async function handler(request, response) {
         },
       );
     } catch (error) {
-      console.error("Management assistant provider request failed:", error?.name || "provider-error");
-      throw new HttpError(502, "Gemini is temporarily unavailable. Please try again.");
+      const detail = safeDiagnostic(error, [apiKey, token, process.env.FIREBASE_SERVICE_ACCOUNT_JSON]);
+      console.error("Management assistant Gemini request failed:", detail);
+      throw new HttpError(
+        502,
+        "Gemini is temporarily unavailable. Please try again.",
+        "GEMINI_NETWORK_ERROR",
+        detail || "The Gemini request could not be completed.",
+      );
     }
     if (!geminiResponse.ok) {
-      console.error("Management assistant provider returned an error:", geminiResponse.status);
-      throw new HttpError(502, "Gemini did not complete the request. Please try again.");
+      const providerBody = await geminiResponse.text().catch(() => "");
+      let providerMessage = providerBody;
+      try {
+        const parsedProviderBody = JSON.parse(providerBody);
+        providerMessage = parsedProviderBody.error?.message || providerMessage;
+      } catch {
+        // Keep the provider's plain-text diagnostic.
+      }
+      const detail = safeDiagnostic(providerMessage, [apiKey, token, process.env.FIREBASE_SERVICE_ACCOUNT_JSON]);
+      console.error("Management assistant Gemini API error:", `HTTP ${geminiResponse.status}: ${detail}`);
+      throw new HttpError(
+        502,
+        "Gemini did not complete the request. Please try again.",
+        "GEMINI_API_ERROR",
+        `HTTP ${geminiResponse.status}: ${detail || geminiResponse.statusText}`,
+      );
     }
 
     let responseData;
     try {
       responseData = await geminiResponse.json();
-    } catch {
-      throw new HttpError(502, "Assistant response could not be read.");
+    } catch (error) {
+      const detail = safeDiagnostic(error, [apiKey, token, process.env.FIREBASE_SERVICE_ACCOUNT_JSON]);
+      console.error("Management assistant Gemini response parsing failed:", detail);
+      throw new HttpError(502, "Assistant response could not be read.", "GEMINI_INVALID_RESPONSE", detail);
     }
     const generatedText = responseData.candidates?.[0]?.content?.parts
       ?.map((part) => part.text || "")
       .join("")
       .trim();
     if (!generatedText) {
-      throw new HttpError(502, "Gemini returned an empty response.");
+      throw new HttpError(
+        502,
+        "Gemini returned an empty response.",
+        "GEMINI_EMPTY_RESPONSE",
+        "Gemini returned no generated content.",
+      );
     }
     let generated;
     try {
       generated = JSON.parse(generatedText);
-    } catch {
-      throw new HttpError(502, "Assistant returned an invalid response.");
+    } catch (error) {
+      const detail = safeDiagnostic(error, [apiKey, token, process.env.FIREBASE_SERVICE_ACCOUNT_JSON]);
+      console.error("Management assistant generated JSON parsing failed:", detail);
+      throw new HttpError(502, "Assistant returned an invalid response.", "GEMINI_INVALID_RESPONSE", detail);
     }
     const reply = typeof generated.reply === "string" ? generated.reply.trim().slice(0, 1600) : "";
-    if (!reply) throw new HttpError(502, "Assistant response did not contain a reply.");
+    if (!reply) {
+      throw new HttpError(
+        502,
+        "Assistant response did not contain a reply.",
+        "GEMINI_INVALID_RESPONSE",
+        "Generated JSON is missing its reply field.",
+      );
+    }
 
     return response.status(200).json({ reply, action: sanitizeAction(generated.action) });
   } catch (error) {
     if (error instanceof HttpError) {
-      return response.status(error.status).json({ error: error.message });
+      return sendError(response, error.status, error.message, error.errorCode, error.detail);
     }
-    console.error("Management assistant request failed:", error?.code || error?.name || "unknown-error");
-    return response.status(500).json({ error: "Management assistant request failed. Please try again." });
+    const rawCode = typeof error?.code === "string" ? error.code : "";
+    const safeCode = /^[a-zA-Z0-9_/-]{1,60}$/.test(rawCode) ? rawCode : "";
+    const detail = safeDiagnostic(error, [apiKey, token, process.env.FIREBASE_SERVICE_ACCOUNT_JSON]);
+    console.error("Management assistant backend error:", safeCode || error?.name || "unknown-error", detail);
+    const errorCode = safeCode.startsWith("auth/") ? "FIREBASE_AUTH_ERROR" : "FIREBASE_ADMIN_ERROR";
+    return sendError(
+      response,
+      500,
+      "Management assistant request failed. Please try again.",
+      errorCode,
+      detail || "An unexpected backend error occurred.",
+    );
   }
 }

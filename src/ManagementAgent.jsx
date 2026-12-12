@@ -132,7 +132,10 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
       });
       const response = await result.json().catch(() => ({}));
       if (!result.ok) {
-        throw new Error(response.error || "Assistant abhi jawab nahi de paaya. Thodi der baad phir try karein.");
+        const requestError = new Error(response.error || "Assistant request failed.");
+        requestError.errorCode = response.errorCode || `HTTP_${result.status}`;
+        requestError.detail = response.detail || response.error || "No diagnostic detail was returned.";
+        throw requestError;
       }
       const action = validateAction(response.action);
       setMessages((current) => [...current, {
@@ -142,9 +145,14 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
       if (action) setPendingAction(action);
     } catch (error) {
       console.error("Management assistant request failed:", error);
+      const diagnostic = [error?.errorCode, error?.detail || (!error?.errorCode ? error?.message : "")]
+        .filter(Boolean)
+        .join(": ")
+        .slice(0, 240);
       setMessages((current) => [...current, {
         role: "assistant",
-        text: error?.message || "Assistant abhi jawab nahi de paaya. Thodi der baad phir try karein.",
+        text: "Assistant abhi jawab nahi de paaya",
+        detail: diagnostic || "Check the connection and try again.",
       }]);
     } finally {
       setBusy(false);
@@ -205,7 +213,7 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
               <strong style={{ display: "block", color: "#E5C158", fontSize: 14 }}>Eat &amp; Park Agent</strong>
               <span style={{ color: C.gray, fontSize: 10 }}>Business helper · changes need your confirmation</span>
             </div>
-            <button type="button" aria-label="Close management agent" onClick={() => setIsOpen(false)} style={{ width: 34, height: 34, borderRadius: 8, border: `1px solid ${C.line}`, background: "transparent", color: C.ink, fontSize: 20, cursor: "pointer" }}>×</button>
+            <button type="button" aria-label="Close management agent" onClick={() => setIsOpen(false)} style={{ width: 34, height: 34, borderRadius: 8, border: "1px solid rgba(255,255,255,.3)", background: "rgba(255,255,255,.06)", color: "#F8FAFC", fontSize: 20, cursor: "pointer" }}>×</button>
           </header>
           <div style={{ padding: "8px 12px", background: C.bg, color: C.gray, fontSize: 10, lineHeight: 1.4 }}>
             Selected summaries and your message are sent to Gemini. Customer/staff personal details are not included automatically.
@@ -214,6 +222,7 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
             {messages.map((message, index) => (
               <div key={`${message.role}-${index}`} style={{ alignSelf: message.role === "user" ? "flex-end" : "flex-start", maxWidth: "90%", padding: "9px 11px", borderRadius: 12, background: message.role === "user" ? "#D96B27" : C.bg, color: message.role === "user" ? "#fff" : C.ink, border: message.role === "user" ? "none" : `1px solid ${C.line}`, fontSize: 12, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                 {message.text}
+                {message.detail && <div style={{ marginTop: 4, color: C.ink, fontSize: 10, fontWeight: 700, lineHeight: 1.4 }}>{message.detail}</div>}
               </div>
             ))}
             {busy && <div style={{ color: C.gray, fontSize: 12, padding: 5 }}>Soch raha hoon…</div>}
