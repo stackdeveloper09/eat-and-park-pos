@@ -142,9 +142,11 @@ export function calculateSalaryBalance(payable, paid) {
   if (!Number.isFinite(payable) || payable < 0 || !Number.isFinite(paid) || paid < 0) {
     throw new RangeError("Payable and paid salary amounts must be valid non-negative values.");
   }
+  const roundedPayable = Math.round(payable);
+  const difference = Math.round((roundedPayable - paid) * 100) / 100;
   return {
     paid,
-    balanceDue: Math.max(0, payable - paid),
+    balanceDue: difference <= 0.01 || difference < 0.5 ? 0 : difference,
   };
 }
 
@@ -169,7 +171,7 @@ export function calculateStaffSalary({
   const perDaySalary = monthlySalary / 30;
   const totalPaidDays = presentDays + paidLeaveDays + earnedLeaves;
   const grossSalary = totalPaidDays * (monthlySalary / 30);
-  const finalPayable = Math.max(0, grossSalary - totalApprovedAdvance);
+  const finalPayable = Math.round(Math.max(0, grossSalary - totalApprovedAdvance));
 
   return {
     perDaySalary,

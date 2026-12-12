@@ -101,6 +101,14 @@ describe("staff salary", () => {
     });
   });
 
+  test("rounds calculated payable salary to the nearest whole rupee", () => {
+    expect(calculateStaffSalary({
+      monthlySalary: 10000,
+      presentDays: 2,
+      totalApprovedAdvance: 0,
+    }).finalPayable).toBe(667);
+  });
+
   test("uses actual month length, supports half days and paid leave, and carries excess advance", () => {
     expect(daysInMonth("2026-02")).toBe(28);
     expect(daysInMonth("2024-02")).toBe(29);
@@ -142,6 +150,15 @@ describe("staff salary", () => {
     [5000, 5000, { paid: 5000, balanceDue: 0 }],
     [5000, 5500, { paid: 5500, balanceDue: 0 }],
   ])("calculates a partial salary balance for payable %i and paid %i", (payable, paid, expected) => {
+    expect(calculateSalaryBalance(payable, paid)).toEqual(expected);
+  });
+
+  test.each([
+    [1000.33, 1000.33, { paid: 1000.33, balanceDue: 0 }],
+    [1000, 999.67, { paid: 999.67, balanceDue: 0 }],
+    [1000, 999.5, { paid: 999.5, balanceDue: 0.5 }],
+    [1000.33, 999, { paid: 999, balanceDue: 1 }],
+  ])("treats a sub-₹0.50 payroll difference as settled (%s payable, %s paid)", (payable, paid, expected) => {
     expect(calculateSalaryBalance(payable, paid)).toEqual(expected);
   });
 });

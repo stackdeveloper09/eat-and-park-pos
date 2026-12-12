@@ -930,7 +930,7 @@ export default function Staff({ C, isMobile }) {
         && payment.month === month
         && String(payment.status || "paid").toLowerCase() !== "cancelled")
       .reduce((total, payment) => total + Number(payment.amount || 0), 0);
-    const payable = salary.finalPayable + carryForwardIn;
+    const payable = Math.round(salary.finalPayable + carryForwardIn);
     const { balanceDue } = calculateSalaryBalance(payable, paid);
     return {
       member,
@@ -1474,7 +1474,7 @@ export default function Staff({ C, isMobile }) {
       setActionError("Payment amount valid balance se zyada nahi ho sakta; zero payment ke liye carry-forward select karein.");
       return;
     }
-    const remaining = Math.max(0, row.balanceDue - amount);
+    const remaining = calculateSalaryBalance(row.payable, row.paid + amount).balanceDue;
     const carryRef = doc(db, "salaryCarryForwards", `${row.member.id}_${month}`);
     const existingCarry = salaryCarryForwards.find((entry) => entry.id === carryRef.id);
     setActionError("");
@@ -1560,7 +1560,7 @@ export default function Staff({ C, isMobile }) {
             && entry.id !== payment.id
             && String(entry.status || "paid").toLowerCase() !== "cancelled")
           .reduce((total, entry) => total + Number(entry.amount || 0), 0);
-        const updatedBalance = Math.max(0, row.payable - paidAfterCancellation);
+        const updatedBalance = calculateSalaryBalance(row.payable, paidAfterCancellation).balanceDue;
         batch.update(doc(db, "salaryCarryForwards", outgoingCarry.id), updatedBalance > 0
           ? { amount: updatedBalance, updatedAt: Date.now(), updatedBy: adminUid }
           : { status: "cancelled", cancelledAt: Date.now(), cancelledBy: adminUid, updatedAt: Date.now(), updatedBy: adminUid });
@@ -3293,8 +3293,13 @@ export default function Staff({ C, isMobile }) {
               totalApprovedAdvance: approvedAdvance,
               daysInPayPeriod: daysInMonth(month),
             });
-            const payable = payrollRow?.payable ?? salary.finalPayable;
-            const balanceDue = payrollRow?.balanceDue ?? payable;
+            const payable = Math.round(payrollRow?.payable ?? salary.finalPayable);
+            const paid = payrollRow?.paid ?? salaryPayments
+              .filter((payment) => payment.staffId === selectedMember.id
+                && payment.month === month
+                && String(payment.status || "paid").toLowerCase() !== "cancelled")
+              .reduce((total, payment) => total + Number(payment.amount || 0), 0);
+            const balanceDue = payrollRow?.balanceDue ?? calculateSalaryBalance(payable, paid).balanceDue;
             const paymentHistory = salaryPayments
               .filter((payment) => payment.staffId === selectedMember.id && payment.month === month)
               .sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -3453,7 +3458,9 @@ export default function Staff({ C, isMobile }) {
             const paymentRow = payrollRows.find((entry) => entry.member.id === paymentMemberId);
             if (!paymentRow) return null;
             const amount = Number(paymentForm.amount);
-            const remaining = Number.isFinite(amount) ? Math.max(0, paymentRow.balanceDue - amount) : paymentRow.balanceDue;
+            const remaining = Number.isFinite(amount)
+              ? calculateSalaryBalance(paymentRow.payable, paymentRow.paid + amount).balanceDue
+              : paymentRow.balanceDue;
             return (
               <div
                 role="presentation"
