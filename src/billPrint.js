@@ -2,7 +2,7 @@ export const BILL_CFG = {
   name: "Eat & Park",
   address: "Girja More, Ara - Buxar Main Road, Pakri, Ara",
   phone: "7303267750 / 8271918062",
-  gstin: import.meta.env.VITE_GSTIN || "GSTIN not configured",
+  gstin: "",
   footer: "Thank you! Visit again",
 };
 
@@ -125,6 +125,7 @@ export function buildBillHTML(order = {}, opts = {}) {
   </tr>`;
   }).join("");
   const cfg = { ...BILL_CFG, ...(opts.billConfig || {}) };
+  const gstin = String(cfg.gstin || "").trim();
   const customerRows = customerName || customerPhone
     ? `<tr><td colspan="2">${customerName ? `Customer: ${escapeHtml(customerName)}` : ""}${customerPhone ? `<br>Phone: ${escapeHtml(customerPhone)}` : ""}</td></tr>`
     : "";
@@ -141,6 +142,8 @@ export function buildBillHTML(order = {}, opts = {}) {
   h2{font-size:14px;text-align:center;letter-spacing:1px;margin:7px 0}
   .center{text-align:center}
   .muted{font-size:9px;line-height:1.35;overflow-wrap:anywhere}
+  .gstin{display:block;margin-top:1px;font-size:9px;font-weight:700;line-height:1.3;overflow-wrap:anywhere;word-break:break-word}
+  @media print{.gstin{display:block!important;visibility:visible!important;color:#000!important;overflow-wrap:anywhere;word-break:break-word}}
   .rule{border-top:1px dashed #333;margin:6px 0}
   .meta,.totals{width:100%;border-collapse:collapse}
   .meta td,.totals td{padding:2px 0;vertical-align:top}
@@ -156,8 +159,8 @@ export function buildBillHTML(order = {}, opts = {}) {
 </style></head><body>
 <h1>${escapeHtml(cfg.name)}</h1>
 <div class="center muted">${escapeHtml(cfg.address)}</div>
+${gstin ? `<div class="center gstin">GSTIN: ${escapeHtml(gstin)}</div>` : ""}
 <div class="center muted">Phone: ${escapeHtml(cfg.phone)}</div>
-<div class="center muted">GSTIN: ${escapeHtml(cfg.gstin)}</div>
 <div class="rule"></div>
 <h2>TAX INVOICE</h2>
 <table class="meta">

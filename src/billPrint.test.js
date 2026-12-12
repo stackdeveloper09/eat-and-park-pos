@@ -68,4 +68,18 @@ describe("calcBillTotals", () => {
     const exactBill = buildBillHTML({}, { items: [{ price: 977, qty: 1 }], gstPct: 0 });
     expect(exactBill).not.toContain("<td>Round Off</td>");
   });
+
+  test("prints the configured restaurant GSTIN and omits the line when empty", () => {
+    const configuredBill = buildBillHTML({}, {
+      items: [{ price: 100, qty: 1 }],
+      billConfig: { gstin: "10ABCDE1234F1Z5" },
+    });
+    expect(configuredBill).toContain('<div class="center gstin">GSTIN: 10ABCDE1234F1Z5</div>');
+
+    const withoutGstin = buildBillHTML({}, {
+      items: [{ price: 100, qty: 1 }],
+      billConfig: { gstin: "" },
+    });
+    expect(withoutGstin).not.toContain("GSTIN:");
+  });
 });

@@ -39,6 +39,8 @@ import {
   collection, doc, setDoc, onSnapshot, getDoc, updateDoc, addDoc,
   query, where, runTransaction, deleteDoc, getDocs, orderBy, limit, startAfter, writeBatch
 } from "firebase/firestore";
+let activeBillGstin = "";
+
 const csvCellSafe = (c) => {
   const s = String(c ?? "");
   return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
@@ -2394,6 +2396,7 @@ function StaffAppInner() {
   const [parcelMarkupEnabled, setParcelMarkupEnabled] = useState(true);
   const [parcelMarkupPercent, setParcelMarkupPercent] = useState(10);
   const [cabinPricing, setCabinPricing] = useState({ enabled: false, cabinTables: [1, 2, 3, 4], adjustmentDirection: "increase", adjustmentType: "percent", value: 10 });
+  const [billGstin, setBillGstin] = useState("");
   const [tableLayout, setTableLayout] = useState(null);
   const [activeTab, setActiveTab] = useState("tables");
   const [lastVisitedNavTab, setLastVisitedNavTab] = useState({});
@@ -2616,6 +2619,25 @@ function StaffAppInner() {
     await setDoc(doc(db, "settings", "menu"), { cabinPricing: next }, { merge: true });
     setCabinPricing(next);
   };
+  const saveBillGstin = async gstNumber => {
+    const normalizedGstin = String(gstNumber || "").trim().toUpperCase().slice(0, 15);
+    await setDoc(doc(db, "settings", "billSettings"), {
+      gstNumber: normalizedGstin,
+      updatedAt: Date.now(),
+      updatedBy: auth.currentUser?.uid || "",
+    }, { merge: true });
+    activeBillGstin = normalizedGstin;
+    setBillGstin(normalizedGstin);
+  };
+  const removeBillGstin = async () => {
+    await setDoc(doc(db, "settings", "billSettings"), {
+      gstNumber: "",
+      updatedAt: Date.now(),
+      updatedBy: auth.currentUser?.uid || "",
+    }, { merge: true });
+    activeBillGstin = "";
+    setBillGstin("");
+  };
   // Data
   useEffect(() => {
     if (!user || passwordChangeRequired) return;
@@ -2657,6 +2679,14 @@ function StaffAppInner() {
       console.error("table layout listener:", err);
       toast(`Table layout load nahi hua: ${getErrorMessage(err)}`, "error");
     });
+    const unsubBillSettings = onSnapshot(doc(db, "settings", "billSettings"), snap => {
+      const gstNumber = snap.exists() ? String(snap.data().gstNumber || "").trim().toUpperCase().slice(0, 15) : "";
+      activeBillGstin = gstNumber;
+      setBillGstin(gstNumber);
+    }, error => {
+      console.error("Bill settings listener:", error);
+      toast(`Bill GST settings load nahi hue: ${getErrorMessage(error)}`, "error");
+    });
     const startRange = new Date(); startRange.setDate(startRange.getDate() - 30); startRange.setHours(0,0,0,0);
     const unsubOrders = onSnapshot(query(collection(db, "orders"), where("createdAt", ">=", startRange.getTime())), (snap) => {
       const newOrders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -2676,7 +2706,7 @@ function StaffAppInner() {
         }
       }
     );
-    return () => { unsubMenu(); unsubTableLayout(); unsubOrders(); unsubDue(); };
+    return () => { unsubMenu(); unsubTableLayout(); unsubBillSettings(); unsubOrders(); unsubDue(); };
   }, [passwordChangeRequired, user]);
 
   useEffect(() => {
@@ -3043,13 +3073,16 @@ function StaffAppInner() {
         {activeTab === "import" && <ImportView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDone={() => {}} />}
         {activeTab === "customers" && <CustomersView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} orders={orders} loyaltyUsers={loyaltyUsers} />}
         {activeTab === "dashboard" && (
-          <DashboardView C={C} isMobile={isMobile} orders={orders} dueOrders={dueOrders} menu={menu} lowItems={lowItems}
-            onStatusClick={(status, bounds) => { setOrdersFilter(status); setOrdersRange(bounds || null); setActiveTab("orders"); }}
-            onInventoryClick={() => setActiveTab("inventory")}
-            onOrderClick={(order) => {
-              if (order.orderType === "dine_in" && order.table) { setBillOrder(order); setSelectedTable(Number(order.table)); setCart({}); setAddMoreMode(false); }
-              else { setBillOrder(order); setSelectedTable("parcel"); setCart({}); setAddMoreMode(false); }
-            }} />
+          <>
+            <BillGstSettings C={C} isMobile={isMobile} gstNumber={billGstin} onSave={saveBillGstin} onDelete={removeBillGstin} />
+            <DashboardView C={C} isMobile={isMobile} orders={orders} dueOrders={dueOrders} menu={menu} lowItems={lowItems}
+              onStatusClick={(status, bounds) => { setOrdersFilter(status); setOrdersRange(bounds || null); setActiveTab("orders"); }}
+              onInventoryClick={() => setActiveTab("inventory")}
+              onOrderClick={(order) => {
+                if (order.orderType === "dine_in" && order.table) { setBillOrder(order); setSelectedTable(Number(order.table)); setCart({}); setAddMoreMode(false); }
+                else { setBillOrder(order); setSelectedTable("parcel"); setCart({}); setAddMoreMode(false); }
+              }} />
+          </>
         )}
       </div>
 
@@ -4944,6 +4977,91 @@ function KOTView({ C, isMobile, orders, setOrders, readOnly = false }) {
 // ===========================================================================
 // DASHBOARD VIEW (with animated numbers)
 // ===========================================================================
+function BillGstSettings({ C, isMobile, gstNumber, onSave, onDelete }) {
+  const [draft, setDraft] = useState(gstNumber || "");
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState(null);
+
+  useEffect(() => {
+    setDraft(gstNumber || "");
+  }, [gstNumber]);
+
+  const save = async () => {
+    if (!draft.trim() || saving) return;
+    setSaving(true);
+    setStatus(null);
+    try {
+      await onSave(draft);
+      setStatus({ type: "success", text: "GSTIN saved and synced across devices." });
+    } catch (error) {
+      setStatus({ type: "error", text: `Could not save GSTIN: ${getErrorMessage(error)}` });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (saving || !gstNumber) return;
+    setSaving(true);
+    setStatus(null);
+    try {
+      await onDelete();
+      setDraft("");
+      setStatus({ type: "success", text: "GSTIN removed. It will no longer print on bills." });
+    } catch (error) {
+      setStatus({ type: "error", text: `Could not remove GSTIN: ${getErrorMessage(error)}` });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby="bill-gst-settings-title" style={{ maxWidth: 720, margin: "0 0 16px", padding: isMobile ? 13 : 16, border: `1px solid ${C.line}`, borderRadius: 12, background: C.card, color: C.ink, boxShadow: "0 2px 8px rgba(15,23,42,.05)" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 10 }}>
+        <div>
+          <h2 id="bill-gst-settings-title" style={{ margin: 0, fontSize: 15, fontWeight: 850, color: C.ink }}>Bill GST Settings</h2>
+          <p style={{ margin: "3px 0 0", color: C.gray, fontSize: 11 }}>GSTIN appears below the restaurant address on printed bills.</p>
+        </div>
+        <span style={{ flex: "0 0 auto", padding: "4px 8px", borderRadius: 999, background: gstNumber ? C.greenLight : C.cardAlt, color: gstNumber ? C.green : C.gray, fontSize: 10, fontWeight: 800 }}>
+          {gstNumber ? "ACTIVE" : "NOT SET"}
+        </span>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        <label htmlFor="bill-gstin-input" style={{ flex: "1 1 240px", minWidth: 0 }}>
+          <span style={{ display: "block", marginBottom: 4, color: C.gray, fontSize: 10, fontWeight: 800, letterSpacing: ".04em", textTransform: "uppercase" }}>GST Number (GSTIN)</span>
+          <input
+            id="bill-gstin-input"
+            type="text"
+            value={draft}
+            maxLength={15}
+            autoCapitalize="characters"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="e.g. 10ABCDE1234F1Z5"
+            aria-describedby="bill-gstin-status"
+            onChange={event => { setDraft(event.target.value.toUpperCase().slice(0, 15)); setStatus(null); }}
+            style={{ boxSizing: "border-box", width: "100%", minWidth: 0, height: 38, padding: "8px 10px", border: `1px solid ${C.line}`, borderRadius: 8, background: C.bg, color: C.ink, fontSize: 13, fontWeight: 750, letterSpacing: ".04em", textTransform: "uppercase" }}
+          />
+        </label>
+        <div style={{ display: "flex", flex: "0 0 auto", alignSelf: "flex-end", gap: 7 }}>
+          <button type="button" onClick={save} disabled={saving || !draft.trim() || draft.trim().toUpperCase() === gstNumber} style={{ minHeight: 38, padding: "7px 12px", border: "none", borderRadius: 8, background: C.gold, color: "#fff", fontSize: 11, fontWeight: 850, cursor: saving || !draft.trim() || draft.trim().toUpperCase() === gstNumber ? "not-allowed" : "pointer", opacity: saving || !draft.trim() || draft.trim().toUpperCase() === gstNumber ? .55 : 1 }}>
+            {saving ? "Saving…" : gstNumber ? "Update" : "Save"}
+          </button>
+          <button type="button" onClick={remove} disabled={saving || !gstNumber} style={{ minHeight: 38, padding: "7px 11px", border: `1px solid ${C.red}`, borderRadius: 8, background: "transparent", color: C.red, fontSize: 11, fontWeight: 800, cursor: saving || !gstNumber ? "not-allowed" : "pointer", opacity: saving || !gstNumber ? .5 : 1 }}>
+            Remove
+          </button>
+        </div>
+      </div>
+      <div style={{ marginTop: 9, color: C.gray, fontSize: 11 }}>
+        Active GSTIN: <strong style={{ color: gstNumber ? C.ink : C.gray, letterSpacing: ".04em" }}>{gstNumber || "None — GSTIN will not print"}</strong>
+      </div>
+      <div id="bill-gstin-status" role={status?.type === "error" ? "alert" : "status"} aria-live="polite" style={{ minHeight: 16, marginTop: 4, color: status?.type === "error" ? C.red : C.green, fontSize: 11, fontWeight: 700 }}>
+        {status?.text || ""}
+      </div>
+    </section>
+  );
+}
+
 function DashboardView({ C, isMobile, orders, dueOrders, menu, lowItems = [], onStatusClick, onOrderClick, onInventoryClick }) {
   const todayStr = invDateKey();
   const [range, setRange] = useState("today");
@@ -5154,7 +5272,13 @@ const openUpiApp = (total, billNo) => {
 };
 
 function printBill(order, options = {}) {
-  return printReceipt(order, options);
+  return printReceipt(order, {
+    ...options,
+    billConfig: {
+      ...(options.billConfig || {}),
+      gstin: activeBillGstin,
+    },
+  });
 }
 
 function whatsappBill(order) {
