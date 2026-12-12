@@ -5,6 +5,7 @@ import { QRCodeCanvas } from "qrcode.react";
 import { db, auth, functions } from "./firebase";
 import { httpsCallable } from "firebase/functions";
 import StaffPayroll from "./Staff";
+import ProfitLossView from "./ProfitLossView";
 import StaffPasswordChange from "./StaffPasswordChange";
 import VendorManagement from "./VendorManagement";
 import MenuManager from "./features/MenuManager";
@@ -2349,6 +2350,7 @@ const NAV_GROUPS = [
       { id: "expenses", label: "Kharcha", primary: true },
       { id: "reports", label: "Reports", primary: true },
       { id: "audit", label: "Audit", primary: true },
+      { id: "profit-loss", label: "Profit & Loss" },
     ],
   },
   {
@@ -3060,6 +3062,7 @@ function StaffAppInner() {
         {activeTab === "audit" && <AuditLogView C={C} isMobile={isMobile} />}
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} />}
+        {activeTab === "profit-loss" && <ProfitLossView C={C} isMobile={isMobile} orders={orders} />}
         {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} canManageVendorRates={["admin", "owner"].includes(roleKey)} />}
         {activeTab === "menu" && canManageMenu && (
           <>
