@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+const firestore = vi.hoisted(() => ({ documents: new Map() }));
+
+vi.mock("firebase/firestore", () => ({
+  collection: vi.fn((_db, name) => ({ path: name })),
+  doc: vi.fn((_db, collectionName, id) => ({ path: `${collectionName}/${id}`, id })),
+  getDocs: vi.fn(async () => ({
+    docs: [...firestore.documents.entries()]
+      .filter(([path]) => path.startsWith("inventory/"))
+      .map(([path, value]) => ({
+        id: path.slice("inventory/".length),
+        data: () => value,
+      })),
+  })),
+  runTransaction: vi.fn(async (_db, callback) => {
+    const writes = [];
+    const result = await callback({
+      get: async (reference) => ({
+        exists: () => firestore.documents.has(reference.path),
+        data: () => firestore.documents.get(reference.path),
+      }),
+      set: (reference, value, options = {}) => writes.push({
+        path: reference.path, value, merge: options.merge === true, type: "set",
+      }),
+      update: (reference, value) => writes.push({
+        path: reference.path, value, merge: true, type: "update",
+      }),
+    });
+    writes.forEach(({ path, value, merge, type }) => {
+      if (type === "update" && !firestore.documents.has(path)) throw new Error(`Missing document: ${path}`);
+      firestore.documents.set(path, merge
+        ? { ...(firestore.documents.get(path) || {}), ...value }
+        : value);
+    });
+    return result;
+  }),
+}));
+
+import { saveVendorReceiptAndSyncInventory } from "./vendorInventorySync";
+
+const receipt = {
+  db: {},
+  requirementId: "req-1",
+  receivedItems: [{ name: "Flour", quantity: 2, unit: "kg", total: 120 }],
+  receivedAmount: 120,
+  receivedNote: "",
+  receivedAt: 1760000000000,
+  receivedBy: "staff-1",
+  receivedDate: "2025-10-09",
+  status: "Received",
+};
+
+describe("vendor receipt inventory sync", () => {
+  beforeEach(() => {
+    firestore.documents.clear();
+    firestore.documents.set("vendorRequirements/req-1", {
+      status: "Approved",
+      category: "Grocery & Dry Goods",
+    });
+    firestore.documents.set("inventory/flour", {
+      name: "Flour",
+      unit: "kg",
+      expectedQty: 2,
+      currentStock: 2,
+      unitCost: 40,
+    });
+    firestore.documents.set("inventory/items", {
+      list: [{ id: "flour", name: "Flour", unit: "kg", currentStock: 2, unitCost: 40 }],
+    });
+    firestore.documents.set("inventory/state", { stock: { flour: 2 } });
+    firestore.documents.set("inventory/day_2025-10-09", { entries: { flour: { open: 2, inn: 0 } } });
+  });
+
+  test("adds received stock to recipe inventory and Saman with weighted unit cost", async () => {
+    await expect(saveVendorReceiptAndSyncInventory(receipt)).resolves.toBe("synced");
+
+    expect(firestore.documents.get("inventory/flour")).toMatchObject({
+      expectedQty: 4,
+      currentStock: 4,
+      unitCost: 50,
+    });
+    expect(firestore.documents.get("inventory/items").list[0]).toMatchObject({
+      currentStock: 4,
+      unitCost: 50,
+    });
+    expect(firestore.documents.get("inventory/state").stock.flour).toBe(4);
+    expect(firestore.documents.get("inventory/day_2025-10-09").entries.flour).toEqual({ open: 2, inn: 2 });
+    expect(firestore.documents.get("vendorRequirements/req-1").syncedToInventory).toBe(true);
+  });
+
+  test("does not add stock again when the receipt is retried", async () => {
+    await saveVendorReceiptAndSyncInventory(receipt);
+
+    await expect(saveVendorReceiptAndSyncInventory(receipt)).resolves.toBe("already-synced");
+
+    expect(firestore.documents.get("inventory/flour").currentStock).toBe(4);
+    expect(firestore.documents.get("inventory/state").stock.flour).toBe(4);
+  });
+});

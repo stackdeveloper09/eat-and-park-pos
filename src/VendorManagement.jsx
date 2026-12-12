@@ -19,6 +19,7 @@ import {
   collectVendorCategories, DEFAULT_VENDOR_CATEGORIES, vendorCategory, VENDOR_ITEM_TEMPLATES,
 } from "./lib/vendorCategories";
 import { vendorPaymentExpenseData, vendorPaymentExpenseId } from "./lib/vendorPaymentExpenses";
+import { saveVendorReceiptAndSyncInventory } from "./lib/vendorInventorySync";
 import { compressVendorPhoto } from "./lib/vendorMedia";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { formatVendorName } from "./lib/vendorDisplay";
@@ -1160,7 +1161,8 @@ export default function VendorManagement({
   };
 
   const openReceiptEditor = (entry) => {
-    if (!canManageVendorAccess || entry.status !== "Approved" || entry.receiptRequired !== true) return;
+    if (!canManageVendorAccess || entry.status !== "Approved" || entry.receiptRequired !== true
+      || entry.syncedToInventory === true) return;
     setReceiptEditor(entry);
     setReceiptDraft({
       items: (entry.items || []).map((item) => ({
@@ -1215,18 +1217,25 @@ export default function VendorManagement({
       item.quantity >= (Number(receiptEditor.items?.[index]?.quantity) || 0));
     setReceiptSaving(true);
     try {
-      await updateDoc(doc(db, "vendorRequirements", receiptEditor.id), {
-        status: isComplete ? "Received" : "Partial",
+      const result = await saveVendorReceiptAndSyncInventory({
+        db,
+        requirementId: receiptEditor.id,
         receivedItems,
         receivedAmount,
         receivedNote: String(receiptDraft.note || "").trim(),
         receivedAt: Date.now(),
         receivedBy: auth.currentUser?.uid || "",
         receivedDate: todayKey(),
+        status: isComplete ? "Received" : "Partial",
       });
+      if (result === "already-synced") {
+        setReceiptEditor(null);
+        showNotice("This receipt was already synced to Saman; stock was not added again.");
+        return;
+      }
       setReceiptEditor(null);
       setReceiptDraft({ items: [], billAmount: "", note: "" });
-      showNotice(`${isComplete ? "Stock received" : "Partial stock received"}; vendor due recalculated.`);
+      showNotice(`${isComplete ? "Stock received" : "Partial stock received"} and synced to Saman; vendor due recalculated.`);
     } catch (error) {
       showNotice(`Could not save received stock: ${error.message}`, "error");
     } finally {
@@ -2244,6 +2253,7 @@ export default function VendorManagement({
                 {entry.photo?.dataUrl && <img className="vendor-message-photo" src={entry.photo.dataUrl} alt="Stock requirement bill or slip" />}
                 {entry.vendorRemark && <div className="vendor-requirement-remark">Vendor: {entry.vendorRemark}</div>}
                 {entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
+                {entry.syncedToInventory === true && <span className="vendor-status">Synced to Saman</span>}
                 {entry.status === "Approved" && entry.receiptRequired === true && <>
                   <div>Expected due: {money(entry.amount)} · not included in current due</div>
                 </>}

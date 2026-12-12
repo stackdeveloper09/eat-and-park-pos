@@ -198,14 +198,27 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
             if (!Number.isFinite(expected)) throw new Error(`Expected quantity is invalid for ${snapshot.data().name || "inventory item"}.`);
           });
           const consumed = [];
+          let calculatedFoodCost = 0;
+          let hasCompleteFoodCost = true;
           stockSnapshots.forEach((snapshot, index) => {
             const { name, unit, quantity } = [...usage.values()][index];
             if (normalized(snapshot.data().unit) !== normalized(unit)) {
               throw new Error(`Unit mismatch for ${name}: recipe uses ${unit}, inventory uses ${snapshot.data().unit}.`);
             }
             const expectedQty = Number(snapshot.data().expectedQty) - quantity;
-            transaction.update(stockRefs[index], { expectedQty, updatedAt: Date.now() });
+            const rawCurrentStock = Number(snapshot.data().currentStock ?? snapshot.data().expectedQty);
+            const currentStock = (Number.isFinite(rawCurrentStock) ? rawCurrentStock : Number(snapshot.data().expectedQty)) - quantity;
+            const unitCost = Number(snapshot.data().unitCost);
+            if (snapshot.data().unitCost !== null && snapshot.data().unitCost !== undefined
+              && snapshot.data().unitCost !== "" && Number.isFinite(unitCost) && unitCost >= 0) calculatedFoodCost += quantity * unitCost;
+            else hasCompleteFoodCost = false;
+            transaction.update(stockRefs[index], { expectedQty, currentStock, updatedAt: Date.now() });
             consumed.push({ material: name, quantity, unit });
+          });
+          transaction.update(orderRef, {
+            calculatedFoodCost: hasCompleteFoodCost ? calculatedFoodCost : null,
+            calculatedFoodCostAt: Date.now(),
+            calculatedFoodCostStatus: hasCompleteFoodCost ? "calculated" : "missing_unit_cost",
           });
           transaction.set(markerRef, {
             orderId: order.id,

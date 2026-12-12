@@ -5,17 +5,24 @@ const formatRupees = (value) => `₹${Math.round(Number(value) || 0).toLocaleStr
 
 function ProfitLossView({ C, isMobile, orders = [] }) {
   const [saveMessage, setSaveMessage] = useState("");
-  const { settings, setSettings, staff, staffLoading, settingsLoading, error, setError, now } = useProfitLossData();
+  const {
+    settings, setSettings, staff, staffLoading, settingsLoading, error, setError, now,
+    vendorRequirements, inventoryItems, stockSnapshot,
+  } = useProfitLossData();
   const isDark = C.bg === "#0B0F17" || C.bg === "#0b0f17";
 
   const calculations = useMemo(
-    () => calculateProfitLossData(settings, staff, orders, now),
-    [settings, staff, orders, now]
+    () => calculateProfitLossData(settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshot),
+    [settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshot]
   );
   const {
     activeStaffCount, monthlyStaffSalary, totalFixedCost, grossMarginRatio,
-    monthlyBreakEvenSales, dailyBreakEvenTarget, sales, remainingDays,
+    monthlyBreakEvenSales, dailyBreakEvenTarget, manualDailyTarget, sales, remainingDays,
     averageDailySales, projectedMonthEndSales, projectedNet, remainingDailyTarget,
+    foodCostMode, defaultFoodCostPercent, actualFoodCostMonthToDate, projectedFoodCost,
+    theoreticalRecipeCostMonthToDate, vendorSpendMonthToDate, currentInventoryValue,
+    inventoryValueChange, baselineAt, baselineReady, vendorSpendSinceBaseline,
+    recipeCostSinceBaseline, varianceSinceBaseline, variancePercent,
   } = calculations;
   const dailyDifference = dailyBreakEvenTarget === null ? null : Math.round(sales.today - dailyBreakEvenTarget);
 
@@ -26,13 +33,17 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
 
   const saveSettings = async (event) => {
     event.preventDefault();
-    const numericFields = ["restaurantRent", "roomRent", "miscellaneousCost", "manualStaffSalary", "foodCostPercent"];
+    const numericFields = [
+      "restaurantRent", "roomRent", "miscellaneousCost", "manualStaffSalary",
+      "foodCostPercent", "defaultFoodCostPercent", "manualDailyTarget",
+    ];
     const nextSettings = { ...settings };
     for (const field of numericFields) {
       const value = Number(settings[field]);
-      if (!Number.isFinite(value) || value < 0 || (field === "foodCostPercent" && value > 100)) {
-        setSaveMessage(field === "foodCostPercent"
-          ? "Food Cost Percentage must be between 0 and 100."
+      if (!Number.isFinite(value) || value < 0
+        || (["foodCostPercent", "defaultFoodCostPercent"].includes(field) && value > 100)) {
+        setSaveMessage(["foodCostPercent", "defaultFoodCostPercent"].includes(field)
+          ? "Food cost percentages must be between 0 and 100."
           : "Enter valid non-negative monthly costs.");
         return;
       }
@@ -56,8 +67,6 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
     } else {
       setError("");
       setSaveMessage("Settings saved and synced across devices.");
-      setError(`Cloud sync failed: ${saveError.message}`);
-      setSaveMessage("Saved on this device only; cloud sync failed.");
     }
   };
 
@@ -99,8 +108,8 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
           aria-label={label}
           type="number"
           min="0"
-          max={field === "foodCostPercent" ? "100" : undefined}
-          step={field === "foodCostPercent" ? "0.1" : "1"}
+          max={["foodCostPercent", "defaultFoodCostPercent"].includes(field) ? "100" : undefined}
+          step={["foodCostPercent", "defaultFoodCostPercent"].includes(field) ? "0.1" : "1"}
           value={settings[field]}
           onChange={(event) => updateSetting(field, event.target.value)}
           style={{ ...inputStyle, paddingRight: suffix ? 34 : 12 }}
@@ -120,7 +129,7 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
 
       {error && <div role="alert" style={{ ...surface, marginBottom: 12, padding: 12, borderColor: C.red, color: C.red, fontSize: 12 }}>{error}</div>}
 
-      <section aria-label="Profit and loss summary" style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,minmax(0,1fr))" : "repeat(4,minmax(0,1fr))", gap: 10, marginBottom: 14 }}>
+      <section aria-label="Profit and loss summary" style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,minmax(0,1fr))" : "repeat(5,minmax(0,1fr))", gap: 10, marginBottom: 14 }}>
         <div style={kpiStyle}>
           <div style={labelStyle}>Total Monthly Fixed Cost</div>
           <div style={{ ...moneyStyle, fontSize: isMobile ? 19 : 23 }}>{formatRupees(totalFixedCost)}</div>
@@ -141,6 +150,11 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
           <div style={{ ...moneyStyle, fontSize: isMobile ? 19 : 23 }}>{dailyBreakEvenTarget === null ? "—" : formatRupees(dailyBreakEvenTarget)}</div>
           <div style={{ color: C.gray, fontSize: 11, marginTop: 5 }}>Monthly target ÷ 30 days</div>
         </div>
+        <div style={kpiStyle}>
+          <div style={labelStyle}>Staff Daily Target</div>
+          <div style={{ ...moneyStyle, fontSize: isMobile ? 19 : 23 }}>{manualDailyTarget === null ? "Not set" : formatRupees(manualDailyTarget)}</div>
+          <div style={{ color: C.gray, fontSize: 11, marginTop: 5 }}>Optional owner-set goal</div>
+        </div>
       </section>
 
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0,1.05fr) minmax(0,.95fr)", gap: 12 }}>
@@ -156,8 +170,22 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
             {costInput("Restaurant Rent", "restaurantRent")}
             {costInput("Room Rent", "roomRent")}
             {costInput("Miscellaneous Cost", "miscellaneousCost")}
-            {costInput("Food Cost Percentage", "foodCostPercent", "%")}
+            {costInput("Break-Even Food Cost %", "foodCostPercent", "%")}
+            {costInput("Recipe Fallback Food Cost %", "defaultFoodCostPercent", "%")}
+            {costInput("Manual Staff Daily Target (0 = off)", "manualDailyTarget")}
           </div>
+          <label style={{ display: "block", marginTop: 12 }}>
+            <span style={labelStyle}>Food Cost Mode</span>
+            <select
+              aria-label="Food Cost Mode"
+              value={settings.foodCostMode === "vendor" ? "vendor" : "recipe"}
+              onChange={(event) => updateSetting("foodCostMode", event.target.value)}
+              style={inputStyle}
+            >
+              <option value="recipe">Mode A — Auto Recipe Cost (Recommended)</option>
+              <option value="vendor">Mode B — Actual Vendor Spend</option>
+            </select>
+          </label>
           <div style={{ marginTop: 15, padding: 13, borderRadius: 12, background: C.bg, border: `1px solid ${C.line}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <div>
@@ -221,6 +249,9 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
             <div style={{ color: C.gray, fontSize: 12, marginTop: 8 }}>
               MTD sales {formatRupees(sales.monthToDate)} · Average {formatRupees(averageDailySales)}/day · projected sales {formatRupees(projectedMonthEndSales)}
             </div>
+            <div style={{ color: C.gray, fontSize: 12, marginTop: 5 }}>
+              {foodCostMode === "vendor" ? "Actual Vendor Spend" : "Auto Recipe Cost"} · MTD food cost {formatRupees(actualFoodCostMonthToDate)} · projected food cost {formatRupees(projectedFoodCost)} · recipe fallback {defaultFoodCostPercent}%
+            </div>
             <div style={{ marginTop: 10, fontFamily: "Georgia,serif", fontSize: isMobile ? 18 : 20, fontWeight: 800, color: projectedNet >= 0 ? C.green : C.red }}>
               Is average ke hisaab se Month-End mein {formatRupees(Math.abs(projectedNet))} {projectedNet >= 0 ? "Profit" : "Loss"} bachega.
             </div>
@@ -229,6 +260,34 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
                 ? `Break-even ke liye remaining ${remainingDays} days mein ${formatRupees(remainingDailyTarget || 0)} per day sales chahiye.`
                 : "Month-end: no remaining days for a recovery target."}
             </div>
+          </section>
+
+          <section aria-label="Kitchen variance and wastage alert" style={{ ...cardStyle, borderColor: baselineReady ? (varianceSinceBaseline > 0 ? C.red : C.green) : C.amber }}>
+            <div style={{ color: C.gray, fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: .7 }}>Kitchen Variance / Wastage</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 5, marginTop: 9, fontSize: 12 }}>
+              <span style={{ color: C.gray }}>MTD vendor raw-material purchases</span>
+              <strong style={moneyStyle}>{formatRupees(vendorSpendMonthToDate)}</strong>
+              <span style={{ color: C.gray }}>MTD theoretical recipe cost</span>
+              <strong style={moneyStyle}>{formatRupees(theoreticalRecipeCostMonthToDate)}</strong>
+              <span style={{ color: C.gray }}>Current inventory stock value</span>
+              <strong style={moneyStyle}>{formatRupees(currentInventoryValue)}</strong>
+              <span style={{ color: C.gray }}>Inventory value change since baseline</span>
+              <strong style={moneyStyle}>{baselineReady ? `${inventoryValueChange < 0 ? "−" : "+"}${formatRupees(Math.abs(inventoryValueChange))}` : "—"}</strong>
+            </div>
+            {baselineReady ? (
+              <>
+                <div style={{ marginTop: 10, fontWeight: 900, color: varianceSinceBaseline > 0 ? C.red : C.green }}>
+                  Tracked-period variance {formatRupees(Math.abs(varianceSinceBaseline))} {varianceSinceBaseline > 0 ? "unexplained spend" : "favorable"}{variancePercent === null ? "" : ` · ${Math.round(variancePercent)}%`}
+                </div>
+                <div style={{ marginTop: 4, color: C.gray, fontSize: 11 }}>
+                  Compared: vendor spend {formatRupees(vendorSpendSinceBaseline)} vs recipe cost {formatRupees(recipeCostSinceBaseline)} + stock value change. Baseline {new Date(baselineAt).toLocaleDateString("en-IN")}.
+                </div>
+              </>
+            ) : (
+              <div style={{ marginTop: 9, color: C.amber, fontSize: 11 }}>
+                Capturing the opening inventory value; variance will appear after the baseline is saved.
+              </div>
+            )}
           </section>
         </div>
       </div>

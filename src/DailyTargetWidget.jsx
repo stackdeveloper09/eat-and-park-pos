@@ -4,18 +4,23 @@ import { calculateProfitLossData, useProfitLossData } from "./lib/profitLossData
 const formatRupees = (value) => `₹${Math.round(Number(value) || 0).toLocaleString("en-IN")}`;
 
 function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
-  const { settings, staff, staffLoading, settingsLoading, now, error } = useProfitLossData();
+  const {
+    settings, staff, staffLoading, settingsLoading, now, error,
+    vendorRequirements, inventoryItems, stockSnapshot,
+  } = useProfitLossData();
   const calculations = useMemo(
-    () => calculateProfitLossData(settings, staff, orders, now),
-    [settings, staff, orders, now]
+    () => calculateProfitLossData(settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshot),
+    [settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshot]
   );
-  const { dailyBreakEvenTarget, sales } = calculations;
-  const targetAvailable = dailyBreakEvenTarget !== null;
-  const metTarget = targetAvailable && sales.today >= dailyBreakEvenTarget;
-  const progress = targetAvailable && dailyBreakEvenTarget > 0
-    ? Math.min(100, (sales.today / dailyBreakEvenTarget) * 100)
+  const { dailyBreakEvenTarget, manualDailyTarget, sales } = calculations;
+  const target = manualDailyTarget ?? dailyBreakEvenTarget;
+  const targetLabel = manualDailyTarget === null ? "BREAK-EVEN" : "STAFF TARGET";
+  const targetAvailable = target !== null;
+  const metTarget = targetAvailable && sales.today >= target;
+  const progress = targetAvailable && target > 0
+    ? Math.min(100, (sales.today / target) * 100)
     : targetAvailable && sales.today > 0 ? 100 : 0;
-  const gap = targetAvailable ? Math.round(Math.abs(sales.today - dailyBreakEvenTarget)) : 0;
+  const gap = targetAvailable ? Math.round(Math.abs(sales.today - target)) : 0;
   const isDark = C.bg === "#0B0F17" || C.bg === "#0b0f17";
   const syncing = staffLoading || settingsLoading;
   const statusColor = error ? C.amber : metTarget ? C.green : C.red;
@@ -31,7 +36,7 @@ function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`Open Profit and Loss calculator. Today's sale ${formatRupees(sales.today)}; daily target ${targetAvailable ? formatRupees(dailyBreakEvenTarget) : "unavailable"}.`}
+      aria-label={`Open Profit and Loss calculator. Today's sale ${formatRupees(sales.today)}; ${targetLabel.toLowerCase()} ${targetAvailable ? formatRupees(target) : "unavailable"}.`}
       title={error || "Open the full Profit & Loss / Break-Even Calculator"}
       style={{
         display: "grid",
@@ -55,10 +60,10 @@ function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
       }}
     >
       <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, whiteSpace: "nowrap", gridColumn: isMobile ? "1 / -1" : undefined }}>
-        <span style={{ color: isDark ? "#E5C158" : C.gold, fontSize: 10, fontWeight: 900, letterSpacing: ".07em" }}>DAILY TARGET</span>
+        <span style={{ color: isDark ? "#E5C158" : C.gold, fontSize: 10, fontWeight: 900, letterSpacing: ".07em" }}>{targetLabel}</span>
         <span style={{ width: 1, height: 16, background: C.line, flexShrink: 0 }} />
         <span style={{ fontSize: isMobile ? 11 : 12, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
-          {syncing ? "Syncing…" : `${formatRupees(sales.today)} / ${targetAvailable ? formatRupees(dailyBreakEvenTarget) : "—"}`}
+          {syncing ? "Syncing…" : `${formatRupees(sales.today)} / ${targetAvailable ? formatRupees(target) : "—"}`}
         </span>
       </span>
 
@@ -92,7 +97,7 @@ function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
         gridColumn: isMobile ? "2" : undefined,
         whiteSpace: "nowrap",
         color: targetAvailable ? statusColor : C.gray,
-        background: targetAvailable ? (metTarget ? C.greenLight : C.redLight) : C.light,
+        background: error ? C.amberLight : targetAvailable ? (metTarget ? C.greenLight : C.redLight) : C.light,
         borderRadius: 99,
         padding: "5px 9px",
         fontSize: isMobile ? 10 : 11,
