@@ -7,6 +7,7 @@ import { httpsCallable } from "firebase/functions";
 import StaffPayroll from "./Staff";
 import ProfitLossView from "./ProfitLossView";
 import DailyTargetWidget from "./DailyTargetWidget";
+import ManagementAgent from "./ManagementAgent";
 import StaffPasswordChange from "./StaffPasswordChange";
 import VendorManagement from "./VendorManagement";
 import MenuManager from "./features/MenuManager";
@@ -3193,6 +3194,18 @@ function StaffAppInner() {
         tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
         onClose={() => setTableMove(null)} />}
       <ConnectionBadge C={C} />
+      {user && ["admin", "owner"].includes(roleKey) && (
+        <ManagementAgent
+          C={C}
+          isMobile={isMobile}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          todaySales={todayRevenue}
+          orders={orders}
+          bookings={bookings || []}
+          lowStockItems={lowItems || []}
+        />
+      )}
 
       {selectedTable && (
         <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} cabinPricing={cabinPricing}
