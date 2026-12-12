@@ -1,30 +1,56 @@
 import React, { useMemo, useState } from "react";
-import { calculateProfitLossData, saveProfitLossSettings, useProfitLossData } from "./lib/profitLossData";
+import { calculateProfitLossData, getAccountingCycle, saveProfitLossSettings, useProfitLossData } from "./lib/profitLossData";
 
 const formatRupees = (value) => `₹${Math.round(Number(value) || 0).toLocaleString("en-IN")}`;
 
 function ProfitLossView({ C, isMobile, orders = [] }) {
   const [saveMessage, setSaveMessage] = useState("");
+  const [cycleOffset, setCycleOffset] = useState(0);
   const {
     settings, setSettings, staff, staffLoading, settingsLoading, error, setError, now,
-    vendorRequirements, inventoryItems, stockSnapshot,
+    vendorRequirements, advances, legacyAdvances, vendorPayments, vendorPaymentRequests,
+    expenses, cashFlowLoading, inventoryItems, stockValueSnapshots,
   } = useProfitLossData();
   const isDark = C.bg === "#0B0F17" || C.bg === "#0b0f17";
 
   const calculations = useMemo(
-    () => calculateProfitLossData(settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshot),
-    [settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshot]
+    () => calculateProfitLossData(
+      settings,
+      staff,
+      orders,
+      now,
+      vendorRequirements,
+      inventoryItems,
+      stockValueSnapshots,
+      cycleOffset,
+      advances,
+      legacyAdvances,
+      vendorPayments,
+      vendorPaymentRequests,
+      expenses
+    ),
+    [
+      settings, staff, orders, now, vendorRequirements, inventoryItems, stockValueSnapshots,
+      cycleOffset, advances, legacyAdvances, vendorPayments, vendorPaymentRequests, expenses,
+    ]
   );
   const {
     activeStaffCount, monthlyStaffSalary, totalFixedCost, grossMarginRatio,
     monthlyBreakEvenSales, dailyBreakEvenTarget, manualDailyTarget, sales, remainingDays,
-    averageDailySales, projectedMonthEndSales, projectedNet, remainingDailyTarget,
-    foodCostMode, defaultFoodCostPercent, actualFoodCostMonthToDate, projectedFoodCost,
-    theoreticalRecipeCostMonthToDate, vendorSpendMonthToDate, currentInventoryValue,
+    averageDailySales, projectedCycleSales, projectedNet, remainingDailyTarget,
+    foodCostMode, defaultFoodCostPercent, actualFoodCostCycleToDate, projectedFoodCost,
+    theoreticalRecipeCostCycleToDate, vendorSpendCycleToDate, currentInventoryValue,
+    periodEndingInventoryValue,
     inventoryValueChange, baselineAt, baselineReady, vendorSpendSinceBaseline,
-    recipeCostSinceBaseline, varianceSinceBaseline, variancePercent,
+    recipeCostSinceBaseline, varianceSinceBaseline, variancePercent, cycle,
+    staffAdvancesPaid, remainingStaffSalaryPayable, vendorSpendCyclePayments,
+    fixedExpensesEstimated, otherCashExpenses, actualCashBalance,
   } = calculations;
   const dailyDifference = dailyBreakEvenTarget === null ? null : Math.round(sales.today - dailyBreakEvenTarget);
+  const cycleOptions = useMemo(
+    () => Array.from({ length: 13 }, (_, index) => getAccountingCycle(now, -index)),
+    [now]
+  );
 
   const updateSetting = (key, value) => {
     setSettings((current) => ({ ...current, [key]: value }));
@@ -124,12 +150,32 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
       <header style={{ ...surface, padding: isMobile ? 16 : 22, marginBottom: 14, background: isDark ? "radial-gradient(ellipse at top right, rgba(217,107,39,.14), transparent 55%), linear-gradient(135deg,#14161C,#0D0E12)" : C.card }}>
         <div style={{ color: isDark ? "#E5C158" : C.gold, textTransform: "uppercase", letterSpacing: 1.4, fontSize: 11, fontWeight: 900 }}>Finance · Planning</div>
         <h1 style={{ margin: "5px 0 4px", fontFamily: "Georgia, serif", fontSize: isMobile ? 22 : 28 }}>Profit &amp; Loss / Break-Even</h1>
-        <div style={{ color: C.gray, fontSize: 13 }}>Monthly cost planning, live sales pace, and break-even targets.</div>
+        <div style={{ color: C.gray, fontSize: 13 }}>Custom 13th–12th accounting cycle, live sales pace, and break-even targets.</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", marginTop: 13 }}>
+          <label htmlFor="profit-loss-cycle" style={{ color: C.gray, fontSize: 12, fontWeight: 800 }}>Accounting Cycle</label>
+          <select
+            id="profit-loss-cycle"
+            aria-label="Accounting cycle"
+            value={cycleOffset}
+            onChange={(event) => setCycleOffset(Number(event.target.value))}
+            style={{ ...inputStyle, width: "auto", minWidth: 180, maxWidth: "100%", padding: "8px 10px" }}
+          >
+            {cycleOptions.map((option) => (
+              <option key={option.startKey} value={option.offset}>
+                {option.offset === 0 ? "Current · " : option.offset === -1 ? "Previous · " : "Closed · "}
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <span style={{ color: C.gray, fontSize: 11 }}>
+            {cycle.daysElapsed} / {cycle.totalCycleDays} days elapsed
+          </span>
+        </div>
       </header>
 
       {error && <div role="alert" style={{ ...surface, marginBottom: 12, padding: 12, borderColor: C.red, color: C.red, fontSize: 12 }}>{error}</div>}
 
-      <section aria-label="Profit and loss summary" style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,minmax(0,1fr))" : "repeat(5,minmax(0,1fr))", gap: 10, marginBottom: 14 }}>
+      <section aria-label="Profit and loss summary" style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,minmax(0,1fr))" : "repeat(6,minmax(0,1fr))", gap: 10, marginBottom: 14 }}>
         <div style={kpiStyle}>
           <div style={labelStyle}>Total Monthly Fixed Cost</div>
           <div style={{ ...moneyStyle, fontSize: isMobile ? 19 : 23 }}>{formatRupees(totalFixedCost)}</div>
@@ -144,6 +190,11 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
           <div style={labelStyle}>Today's Sales</div>
           <div style={{ ...moneyStyle, fontSize: isMobile ? 19 : 23 }}>{formatRupees(sales.today)}</div>
           <div style={{ color: C.gray, fontSize: 11, marginTop: 5 }}>Live non-cancelled POS orders</div>
+        </div>
+        <div style={kpiStyle}>
+          <div style={labelStyle}>Cycle-to-Date Sales</div>
+          <div style={{ ...moneyStyle, fontSize: isMobile ? 19 : 23 }}>{formatRupees(sales.cycleToDate)}</div>
+          <div style={{ color: C.gray, fontSize: 11, marginTop: 5 }}>{cycle.label}</div>
         </div>
         <div style={kpiStyle}>
           <div style={labelStyle}>Daily Break-Even Target</div>
@@ -244,34 +295,62 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
             </div>
           </section>
 
-          <section aria-label="Month-end projection" style={{ ...cardStyle, background: isDark ? "linear-gradient(145deg,#171920,#1B1E26)" : C.card }}>
-            <div style={{ color: C.gray, fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: .7 }}>Rolling Month-End Projection</div>
+          <section aria-label="Accounting cycle projection" style={{ ...cardStyle, background: isDark ? "linear-gradient(145deg,#171920,#1B1E26)" : C.card }}>
+            <div style={{ color: C.gray, fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: .7 }}>Rolling Cycle Projection · {cycle.label}</div>
             <div style={{ color: C.gray, fontSize: 12, marginTop: 8 }}>
-              MTD sales {formatRupees(sales.monthToDate)} · Average {formatRupees(averageDailySales)}/day · projected sales {formatRupees(projectedMonthEndSales)}
+              CTD sales {formatRupees(sales.cycleToDate)} · Average {formatRupees(averageDailySales)}/day · projected cycle sales {formatRupees(projectedCycleSales)}
             </div>
             <div style={{ color: C.gray, fontSize: 12, marginTop: 5 }}>
-              {foodCostMode === "vendor" ? "Actual Vendor Spend" : "Auto Recipe Cost"} · MTD food cost {formatRupees(actualFoodCostMonthToDate)} · projected food cost {formatRupees(projectedFoodCost)} · recipe fallback {defaultFoodCostPercent}%
+              {foodCostMode === "vendor" ? "Actual Vendor Spend" : "Auto Recipe Cost"} · CTD food cost {formatRupees(actualFoodCostCycleToDate)} · projected food cost {formatRupees(projectedFoodCost)} · recipe fallback {defaultFoodCostPercent}%
             </div>
             <div style={{ marginTop: 10, fontFamily: "Georgia,serif", fontSize: isMobile ? 18 : 20, fontWeight: 800, color: projectedNet >= 0 ? C.green : C.red }}>
-              Is average ke hisaab se Month-End mein {formatRupees(Math.abs(projectedNet))} {projectedNet >= 0 ? "Profit" : "Loss"} bachega.
+              Is average ke hisaab se cycle-end par {formatRupees(Math.abs(projectedNet))} {projectedNet >= 0 ? "Profit" : "Loss"} bachega.
             </div>
             <div style={{ color: C.gray, fontSize: 12, marginTop: 9 }}>
               {remainingDays > 0
                 ? `Break-even ke liye remaining ${remainingDays} days mein ${formatRupees(remainingDailyTarget || 0)} per day sales chahiye.`
-                : "Month-end: no remaining days for a recovery target."}
+                : "Cycle closed: no remaining days for a recovery target."}
+            </div>
+          </section>
+
+          <section aria-label="Actual cash flow and advances" style={{ ...cardStyle, borderColor: isDark ? "rgba(212,175,55,.28)" : C.line }}>
+            <div style={{ color: isDark ? "#E5C158" : C.gold, fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: .7 }}>Actual Cash Flow &amp; Advances</div>
+            {cashFlowLoading && <div style={{ color: C.gray, fontSize: 11, marginTop: 6 }}>Syncing advance, vendor payment, and expense records…</div>}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 7, marginTop: 10, fontSize: 12 }}>
+              <span style={{ color: C.gray }}>Total cycle sales (inflow)</span>
+              <strong style={moneyStyle}>{formatRupees(sales.cycleToDate)}</strong>
+              <span style={{ color: C.gray }}>Staff advances paid in this cycle</span>
+              <strong style={moneyStyle}>{formatRupees(staffAdvancesPaid)}</strong>
+              <span style={{ color: C.gray }}>Remaining staff salary payable</span>
+              <strong style={moneyStyle}>{formatRupees(remainingStaffSalaryPayable)}</strong>
+              <span style={{ color: C.gray }}>Vendor payments / advances paid</span>
+              <strong style={moneyStyle}>{formatRupees(vendorSpendCyclePayments)}</strong>
+              <span style={{ color: C.gray }}>Fixed expenses (estimated)</span>
+              <strong style={moneyStyle}>{formatRupees(fixedExpensesEstimated)}</strong>
+              <span style={{ color: C.gray }}>Other cash expenses</span>
+              <strong style={moneyStyle}>{formatRupees(otherCashExpenses)}</strong>
+            </div>
+            <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 10, background: C.bg, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <span style={{ color: C.gray, fontSize: 12, fontWeight: 800 }}>Actual Cash Balance (Haath mein Cash)</span>
+              <strong style={{ ...moneyStyle, color: actualCashBalance >= 0 ? C.green : C.red, fontSize: 17 }}>{formatRupees(actualCashBalance)}</strong>
+            </div>
+            <div style={{ color: C.gray, fontSize: 11, lineHeight: 1.5, marginTop: 9 }}>
+              Advances aapke Cash in Hand se kam hote hain, par P&amp;L Profit mein double minus nahi hote (kyunki full salary pehle se fixed cost mein shamil hai).
             </div>
           </section>
 
           <section aria-label="Kitchen variance and wastage alert" style={{ ...cardStyle, borderColor: baselineReady ? (varianceSinceBaseline > 0 ? C.red : C.green) : C.amber }}>
             <div style={{ color: C.gray, fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: .7 }}>Kitchen Variance / Wastage</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 5, marginTop: 9, fontSize: 12 }}>
-              <span style={{ color: C.gray }}>MTD vendor raw-material purchases</span>
-              <strong style={moneyStyle}>{formatRupees(vendorSpendMonthToDate)}</strong>
-              <span style={{ color: C.gray }}>MTD theoretical recipe cost</span>
-              <strong style={moneyStyle}>{formatRupees(theoreticalRecipeCostMonthToDate)}</strong>
+              <span style={{ color: C.gray }}>CTD vendor raw-material purchases</span>
+              <strong style={moneyStyle}>{formatRupees(vendorSpendCycleToDate)}</strong>
+              <span style={{ color: C.gray }}>CTD theoretical recipe cost</span>
+              <strong style={moneyStyle}>{formatRupees(theoreticalRecipeCostCycleToDate)}</strong>
               <span style={{ color: C.gray }}>Current inventory stock value</span>
               <strong style={moneyStyle}>{formatRupees(currentInventoryValue)}</strong>
-              <span style={{ color: C.gray }}>Inventory value change since baseline</span>
+              <span style={{ color: C.gray }}>Cycle ending / current stock value</span>
+              <strong style={moneyStyle}>{periodEndingInventoryValue === null ? "—" : formatRupees(periodEndingInventoryValue)}</strong>
+              <span style={{ color: C.gray }}>Tracked-period inventory value change</span>
               <strong style={moneyStyle}>{baselineReady ? `${inventoryValueChange < 0 ? "−" : "+"}${formatRupees(Math.abs(inventoryValueChange))}` : "—"}</strong>
             </div>
             {baselineReady ? (
@@ -280,12 +359,14 @@ function ProfitLossView({ C, isMobile, orders = [] }) {
                   Tracked-period variance {formatRupees(Math.abs(varianceSinceBaseline))} {varianceSinceBaseline > 0 ? "unexplained spend" : "favorable"}{variancePercent === null ? "" : ` · ${Math.round(variancePercent)}%`}
                 </div>
                 <div style={{ marginTop: 4, color: C.gray, fontSize: 11 }}>
-                  Compared: vendor spend {formatRupees(vendorSpendSinceBaseline)} vs recipe cost {formatRupees(recipeCostSinceBaseline)} + stock value change. Baseline {new Date(baselineAt).toLocaleDateString("en-IN")}.
+                  Compared: cycle vendor spend {formatRupees(vendorSpendSinceBaseline)} vs cycle recipe cost {formatRupees(recipeCostSinceBaseline)} + stock value change. Baseline {new Date(baselineAt).toLocaleDateString("en-IN")}.
                 </div>
               </>
             ) : (
               <div style={{ marginTop: 9, color: C.amber, fontSize: 11 }}>
-                Capturing the opening inventory value; variance will appear after the baseline is saved.
+                {cycle.offset === 0
+                  ? "Capturing the opening inventory value; variance will appear after the baseline is saved."
+                  : "Opening or closing stock snapshots are unavailable for this closed cycle; variance is not shown."}
               </div>
             )}
           </section>

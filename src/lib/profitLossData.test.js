@@ -9,10 +9,10 @@ vi.mock("firebase/firestore", () => ({
   setDoc: vi.fn(),
 }));
 
-import { calculateProfitLossData } from "./profitLossData";
+import { calculateProfitLossData, getAccountingCycle } from "./profitLossData";
 
 describe("Profit & Loss calculations", () => {
-  const now = new Date(2026, 11, 12, 12).getTime();
+  const now = new Date("2026-12-12T12:00:00+05:30").getTime();
   const settings = {
     restaurantRent: 28000,
     roomRent: 5000,
@@ -37,24 +37,34 @@ describe("Profit & Loss calculations", () => {
     { status: "Approved", receiptRequired: true, amount: 900, receivedAt: now - 40000 },
   ];
   const inventoryItems = [{ currentStock: 10, unitCost: 100 }];
-  const stockSnapshot = { openingValue: 400, capturedAt: now - 100000 };
+  const stockSnapshots = {
+    "2026-11-13": { openingValue: 400, capturedAt: now - 100000 },
+  };
 
-  test("uses staff override target and recipe costs with the configured per-order fallback", () => {
-    const result = calculateProfitLossData(settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshot);
+  test("uses the current 13th-to-12th cycle for sales, targets, and recipe costs", () => {
+    const result = calculateProfitLossData(settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshots);
 
     expect(result.totalFixedCost).toBe(54000);
     expect(result.monthlyStaffSalary).toBe(20000);
     expect(result.dailyBreakEvenTarget).toBe(Math.round((54000 / 0.65) / 30));
     expect(result.manualDailyTarget).toBe(5000);
-    expect(result.sales).toEqual({ today: 3000, monthToDate: 3000 });
-    expect(result.theoreticalRecipeCostMonthToDate).toBe(950);
-    expect(result.actualFoodCostMonthToDate).toBe(950);
-    expect(result.projectedFoodCost).toBe(2375);
-    expect(result.projectedNet).toBe(-48875);
+    expect(result.cycle).toMatchObject({
+      startKey: "2026-11-13",
+      endKey: "2026-12-12",
+      totalCycleDays: 30,
+      daysElapsed: 30,
+      remainingDays: 0,
+    });
+    expect(result.sales).toEqual({ today: 3000, cycleToDate: 3000, monthToDate: 3000 });
+    expect(result.theoreticalRecipeCostCycleToDate).toBe(950);
+    expect(result.actualFoodCostCycleToDate).toBe(950);
+    expect(result.projectedCycleSales).toBe(3000);
+    expect(result.projectedFoodCost).toBe(950);
+    expect(result.projectedNet).toBe(-51950);
     expect(result.varianceSinceBaseline).toBe(-350);
   });
 
-  test("uses actual vendor purchases in vendor mode without adding recipe cost again", () => {
+  test("uses cycle vendor purchases in vendor mode without adding recipe cost again", () => {
     const result = calculateProfitLossData(
       { ...settings, foodCostMode: "vendor" },
       staff,
@@ -62,12 +72,96 @@ describe("Profit & Loss calculations", () => {
       now,
       vendorRequirements,
       inventoryItems,
-      stockSnapshot
+      stockSnapshots
     );
 
-    expect(result.vendorSpendMonthToDate).toBe(1200);
-    expect(result.actualFoodCostMonthToDate).toBe(1200);
-    expect(result.projectedFoodCost).toBe(3000);
-    expect(result.projectedNet).toBe(-49500);
+    expect(result.vendorSpendCycleToDate).toBe(1200);
+    expect(result.actualFoodCostCycleToDate).toBe(1200);
+    expect(result.projectedFoodCost).toBe(1200);
+    expect(result.projectedNet).toBe(-52200);
+  });
+
+  test("selects the correct cycle boundaries and inclusive elapsed days", () => {
+    const beforeCycle = getAccountingCycle(new Date("2026-12-12T10:00:00+05:30").getTime());
+    const onCycleStart = getAccountingCycle(new Date("2026-12-13T00:00:00+05:30").getTime());
+    const previous = getAccountingCycle(new Date("2026-12-13T00:00:00+05:30").getTime(), -1);
+
+    expect(beforeCycle).toMatchObject({
+      startKey: "2026-11-13",
+      endKey: "2026-12-12",
+      totalCycleDays: 30,
+      daysElapsed: 30,
+      remainingDays: 0,
+    });
+    expect(onCycleStart).toMatchObject({
+      startKey: "2026-12-13",
+      endKey: "2027-01-12",
+      totalCycleDays: 31,
+      daysElapsed: 1,
+      remainingDays: 30,
+    });
+    expect(previous).toMatchObject({
+      startKey: "2026-11-13",
+      endKey: "2026-12-12",
+      daysElapsed: 30,
+      remainingDays: 0,
+    });
+  });
+
+  test("includes orders on the cycle start but excludes the next cycle and future orders", () => {
+    const cycle = getAccountingCycle(now);
+    const result = calculateProfitLossData(
+      settings,
+      staff,
+      [
+        { createdAt: cycle.startAt, finalTotal: 111 },
+        { createdAt: cycle.startAt - 1, finalTotal: 222 },
+        { createdAt: now + 1000, finalTotal: 333 },
+        { createdAt: cycle.endAtExclusive, finalTotal: 444 },
+      ],
+      now
+    );
+
+    expect(result.sales.cycleToDate).toBe(111);
+  });
+
+  test("tracks approved staff advances, confirmed vendor payments, and other cash outflows", () => {
+    const result = calculateProfitLossData(
+      settings,
+      staff,
+      orders,
+      now,
+      vendorRequirements,
+      inventoryItems,
+      stockSnapshots,
+      0,
+      [
+        { status: "Approved", amount: 300, date: "2026-11-20" },
+        { status: "Pending", amount: 800, date: "2026-11-21" },
+        { status: "Approved", amount: 999, date: "2026-12-13" },
+      ],
+      [{ status: "approved", amount: 100, date: "2026-12-02" }],
+      [
+        { id: "confirmed", amount: 500, date: "2026-11-25" },
+        { id: "awaiting", amount: 700, date: "2026-12-01", status: "Awaiting Vendor Confirmation", paymentRequestId: "req" },
+        { id: "next-cycle", amount: 1000, date: "2026-12-13" },
+      ],
+      [{ id: "req", confirmationRequired: true, status: "Pending" }],
+      [
+        { category: "Groceries", amount: 50, date: "2026-11-27", mode: "cash" },
+        { category: "Vendor Payment", amount: 500, date: "2026-11-25", sourceId: "vendor-payment-confirmed" },
+        { category: "Rent", amount: 10000, date: "2026-11-25", mode: "cash" },
+        { category: "Groceries", amount: 200, date: "2026-11-26", mode: "credit" },
+        { category: "Groceries", amount: 70, date: "2026-12-13", mode: "cash" },
+      ]
+    );
+
+    expect(result.staffAdvancesPaid).toBe(400);
+    expect(result.remainingStaffSalaryPayable).toBe(19600);
+    expect(result.vendorSpendCyclePayments).toBe(500);
+    expect(result.fixedExpensesEstimated).toBe(34000);
+    expect(result.otherCashExpenses).toBe(50);
+    expect(result.actualCashBalance).toBe(-31950);
+    expect(result.projectedNet).toBe(-51950);
   });
 });

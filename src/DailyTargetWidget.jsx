@@ -6,11 +6,11 @@ const formatRupees = (value) => `₹${Math.round(Number(value) || 0).toLocaleStr
 function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
   const {
     settings, staff, staffLoading, settingsLoading, now, error,
-    vendorRequirements, inventoryItems, stockSnapshot,
-  } = useProfitLossData();
+    vendorRequirements, inventoryItems, stockValueSnapshots,
+  } = useProfitLossData({ includeCashFlow: false });
   const calculations = useMemo(
-    () => calculateProfitLossData(settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshot),
-    [settings, staff, orders, now, vendorRequirements, inventoryItems, stockSnapshot]
+    () => calculateProfitLossData(settings, staff, orders, now, vendorRequirements, inventoryItems, stockValueSnapshots),
+    [settings, staff, orders, now, vendorRequirements, inventoryItems, stockValueSnapshots]
   );
   const { dailyBreakEvenTarget, manualDailyTarget, sales } = calculations;
   const target = manualDailyTarget ?? dailyBreakEvenTarget;
