@@ -202,13 +202,22 @@ input:focus, textarea:focus { border-color: #B8860B !important; box-shadow: 0 0 
 button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline-offset: 2px; }
 ::selection { background: rgba(184,134,11,0.28); }
 .ep-pos-root {
-  color: #332f2a !important;
-  background: #fff8ec !important;
+  --staff-page: #0b0f17;
+  --staff-card: #131822;
+  --staff-subtle: #182030;
+  --staff-border: #263042;
+  --staff-text: #f8fafc;
+  --staff-muted: #94a3b8;
+  --staff-input: #0f141e;
+  --staff-input-border: #334155;
+  --staff-accent: #f97316;
+  color: #f8fafc !important;
+  background: #0b0f17 !important;
   font-family: "Poppins", Inter, ui-sans-serif, system-ui, sans-serif !important;
   font-size: 15px;
 }
-.ep-pos-root .ep-billing-layout { flex: 1 1 0; min-height: 0; gap: 12px; background: #fff8ec; }
-.ep-pos-root .ep-pos-menu-column { gap: 6px; padding: 8px; border-radius: 14px; background: #fff8ec; }
+.ep-pos-root .ep-billing-layout { flex: 1 1 0; min-height: 0; gap: 12px; background: #0b0f17; }
+.ep-pos-root .ep-pos-menu-column { gap: 6px; padding: 8px; border-radius: 14px; background: #131822; }
 .ep-pos-root .ep-pos-topbar { min-height: 60px; }
 .ep-pos-root .ep-pos-topbar__title strong { font-size: 19px; }
 .ep-pos-root .ep-pos-topbar__total { font-variant-numeric: tabular-nums; font-weight: 800; }
@@ -221,7 +230,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   align-items: center;
   gap: 7px;
   padding: 2px 0;
-  background: #fff8ec;
+  background: #0b0f17;
 }
 .ep-pos-root .ep-pos-mode-row { align-items: center; gap: 6px; }
 .ep-pos-root .ep-pos-mode-chips .ep-ds-chip { min-height: 35px; padding: 5px 8px; font-size: 13px; }
@@ -241,22 +250,22 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   position: relative;
   display: flex;
   min-width: 0;
-  height: 90px;
-  min-height: 86px;
+  height: 100px;
+  min-height: 96px;
   overflow: hidden;
-  border: 1.5px solid #d9c9b0;
+  border: 1px solid #263042;
   border-radius: 11px;
-  background: #fff;
-  box-shadow: 0 2px 6px rgba(49,37,22,.05);
+  background: #131822;
+  box-shadow: 0 2px 6px rgba(0,0,0,.18);
   cursor: pointer;
   transition: background .12s ease, border-color .12s ease, transform .12s ease, box-shadow .12s ease;
 }
 .ep-pos-root .ep-pos-menu-card.is-selected {
-  border-color: #f28a24;
-  background: #fff8ed;
-  box-shadow: 0 0 0 1px rgba(242,138,36,.2), 0 2px 6px rgba(49,37,22,.05);
+  border-color: #f97316;
+  background: #182030;
+  box-shadow: 0 0 0 1px rgba(249,115,22,.25), 0 2px 6px rgba(0,0,0,.18);
 }
-.ep-pos-root .ep-pos-menu-card:hover { border-color: #ec8b28; box-shadow: 0 4px 10px rgba(49,37,22,.1); }
+.ep-pos-root .ep-pos-menu-card:hover { border-color: #f97316; box-shadow: 0 4px 10px rgba(0,0,0,.3); }
 .ep-pos-root .ep-pos-menu-card:active { transform: scale(.985); }
 .ep-pos-root .ep-pos-menu-card__content {
   display: flex;
@@ -295,10 +304,12 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   padding: 0;
   padding-left: 0;
   padding-right: 0;
-  color: #1f1f1f;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.2;
+  color: #f8fafc;
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.375;
   text-align: left;
   text-overflow: ellipsis;
   white-space: normal;
@@ -308,8 +319,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 }
 .ep-pos-root .ep-pos-menu-card__bottom { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
 .ep-pos-root .ep-pos-menu-card__price {
-  color: #a54700;
-  font-family: "Poppins", Inter, sans-serif;
+  color: #f97316;
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
   font-size: 14px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -339,9 +350,24 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-collect-pay.is-paid-settle { background: #16845b; color: #fff; box-shadow: 0 5px 14px rgba(22,132,91,.24); }
 .ep-pos-root .ep-pos-collect-pay.is-paid-settle:disabled { background: #16845b !important; color: #fff !important; }
 .ep-pos-root .ep-pos-place-order.is-paid-settle { background: #16845b; box-shadow: 0 5px 14px rgba(22,132,91,.24); }
-.ep-pos-root .ep-pos-menu-card__stepper { width: 68px; height: 24px; flex: 0 0 68px; }
-.ep-pos-root .ep-pos-menu-card__stepper button { width: 22px; min-width: 22px; min-height: 22px !important; height: 22px; }
-.ep-pos-root .ep-pos-menu-card__stepper span { width: 24px; min-height: 22px; height: 22px; font-size: 11px !important; }
+.ep-pos-root .ep-pos-menu-card__stepper {
+  display: flex;
+  width: 76px;
+  height: 28px;
+  min-height: 28px;
+  flex: 0 0 76px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 2px 5px;
+  border: 1px solid rgba(249,115,22,.5);
+  border-radius: 8px;
+  background: #1e2636;
+}
+.ep-pos-root .ep-pos-menu-card__stepper button { width: 22px; min-width: 22px; min-height: 22px !important; height: 22px; padding: 0; border: 0; background: transparent; color: #fff; font-size: 15px; font-weight: 800; line-height: 1; cursor: pointer; }
+.ep-pos-root .ep-pos-menu-card__stepper button:last-child { color: #fb923c; }
+.ep-pos-root .ep-pos-menu-card__stepper span { width: 22px; min-width: 22px; min-height: 22px; height: 22px; color: #fff; font-size: 12px !important; font-weight: 900; line-height: 22px; text-align: center; }
 .ep-pos-root .ep-pos-stepper { width: 78px; height: 28px; flex: 0 0 78px; }
 .ep-pos-root .ep-pos-stepper button { width: 24px; min-width: 24px; min-height: 26px !important; height: 26px; font-size: 15px; }
 .ep-pos-root .ep-pos-stepper span,
@@ -352,7 +378,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-fav-button { min-height: 38px; font-size: 13px; }
 .ep-pos-root .ep-pos-diet-chips { flex-wrap: nowrap; gap: 4px; }
 .ep-pos-root .ep-pos-diet-chips .ep-ds-chip { min-height: 34px; padding: 4px 7px; font-size: 12px; }
-.ep-pos-root .ep-pos-category-card { color: #332f2a; }
+.ep-pos-root .ep-pos-category-card { color: #f8fafc; }
 .ep-pos-root .ep-pos-category-card { min-height: 38px; height: 38px; padding: 3px 8px; gap: 5px; font-size: 12px; }
 .ep-pos-root .ep-pos-category-card small { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: auto; min-width: fit-content; height: 17px; padding: 0 8px; border-radius: 999px; box-sizing: border-box; font-size: 9px; }
 .ep-pos-root .ep-pos-category-icon { font-size: 14px; }
@@ -745,11 +771,9 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-menu-card__stepper button { width: 20px; min-width: 20px; min-height: 21px !important; height: 21px; }
 .ep-pos-root .ep-pos-menu-card__stepper span { width: 22px; min-height: 21px; height: 21px; }
 .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
-.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card { height: 98px; min-height: 94px; }
-.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name { font-size: 12px; }
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card { height: 108px; min-height: 104px; }
 .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
-.ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: 106px; min-height: 102px; }
-.ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card__name { font-size: 13px; }
+.ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: 112px; min-height: 108px; }
 .ep-pos-root .ep-pos-order-header { background: var(--staff-card) !important; color: var(--staff-text) !important; }
 .ep-pos-root .ep-pos-order-header strong { color: var(--staff-text) !important; }
 .ep-pos-root .ep-pos-items-heading { background: var(--staff-subtle) !important; color: var(--staff-muted) !important; }
@@ -759,6 +783,15 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-order-footer { background: var(--staff-card) !important; border-color: var(--staff-border) !important; color: var(--staff-text) !important; }
 .ep-pos-root .ep-pos-amount-bar { background: #0F172A !important; color: #F8FAFC !important; }
 .ep-pos-root .ep-pos-amount-bar strong { color: #F97316 !important; }
+.ep-pos-root .ep-pos-payment-controls,
+.ep-pos-root .ep-payment-bar { background: #131822 !important; color: #f8fafc !important; border-color: #263042 !important; }
+.ep-pos-root .ep-pos-advance-control { border-color: #263042; background: #131822; color: #f8fafc; }
+.ep-pos-root .ep-pos-payment-controls .ep-payment-options button { border-color: #263042 !important; background: #1e2636 !important; color: #f8fafc !important; }
+.ep-pos-root .ep-pos-payment-controls .ep-payment-options button[aria-pressed="true"] { border-color: #f97316 !important; background: #392116 !important; color: #fb923c !important; }
+.ep-pos-root .ep-pos-payment-inputs input,
+.ep-pos-root .ep-pos-advance-control input { border-color: #334155 !important; background: #0f141e !important; color: #f8fafc !important; }
+.ep-pos-root .ep-pos-collect-pay { color: #fff; }
+.ep-pos-root .ep-pos-collect-pay.is-paid-settle { color: #fff; }
 .ep-pos-root .ep-pos-detail-overlay { backdrop-filter: blur(6px); background: rgba(0,0,0,.58); }
 .ep-pos-root .ep-pos-detail-dialog { border-color: rgba(212,175,55,.25); border-radius: 16px; }
 .ep-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
@@ -1723,6 +1756,73 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-shell .ep-tabs .ep-nav-group { font-size: 8px !important; }
   .ep-subtabs { gap: 4px; padding-right: 5px; padding-left: 5px; }
   .ep-subtab { flex: 1 1 0; padding-right: 5px; padding-left: 5px; overflow: hidden; text-overflow: ellipsis; }
+}
+.ep-pos-root .ep-pos-menu-card__name,
+.ep-pos-root .ep-pos-card-size-s .ep-pos-menu-card__name {
+  min-height: 2.4rem;
+  color: #f8fafc !important;
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  line-height: 1.375 !important;
+  -webkit-line-clamp: 2 !important;
+}
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name {
+  min-height: 2.4rem;
+  color: #f8fafc !important;
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  line-height: 1.375 !important;
+  -webkit-line-clamp: 2 !important;
+}
+.ep-pos-root .ep-pos-card-size-s .ep-pos-menu-card { height: auto; min-height: 100px; overflow: visible; }
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card { height: auto; min-height: 108px; overflow: visible; }
+.ep-pos-root .ep-pos-card-size-s .ep-pos-menu-card__content,
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__content { min-height: 100px; padding: 5px 7px 8px; box-sizing: border-box; }
+.ep-pos-root .ep-pos-menu-card__bottom { min-height: 28px; }
+.ep-pos-root .ep-pos-menu-card .ep-pos-menu-card__stepper {
+  display: flex;
+  width: 76px;
+  height: 28px;
+  min-height: 28px;
+  flex: 0 0 76px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 2px 4px;
+  overflow: visible;
+  border: 1px solid rgba(249,115,22,.5);
+  border-radius: 8px;
+  background: #1e2636;
+}
+.ep-pos-root .ep-pos-menu-card .ep-pos-menu-card__stepper button {
+  width: 19px;
+  min-width: 19px;
+  height: 22px;
+  min-height: 22px !important;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+}
+.ep-pos-root .ep-pos-menu-card .ep-pos-menu-card__stepper button:last-child { color: #fb923c; }
+.ep-pos-root .ep-pos-menu-card .ep-pos-menu-card__stepper span {
+  width: 16px;
+  min-width: 16px;
+  height: 22px;
+  min-height: 22px;
+  color: #fff;
+  font-size: 12px !important;
+  font-weight: 900;
+  line-height: 22px;
+  text-align: center;
 }
 `;
 
@@ -5779,21 +5879,6 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const visibleTableOptions = tableOptions.some(option => Number(option.id) === tableNumber)
     ? tableOptions
     : [...tableOptions, { id: tableNumber, name: `Table ${tableNumber}` }];
-  const desktopTableTiles = useMemo(() => Array.from({ length: 20 }, (_, index) => {
-    const tableNo = index + 1;
-    const runningOrders = orders.filter(order => Number(order.table) === tableNo && isOpenDineIn(order));
-    const cabinIndex = Array.isArray(cabinPricing?.cabinTables)
-      ? cabinPricing.cabinTables.findIndex(cabinTable => Number(cabinTable) === tableNo)
-      : -1;
-    const tableOption = tableOptions.find(option => Number(option.id) === tableNo);
-    return {
-      tableNo,
-      label: tableOption?.name || `Table ${tableNo}`,
-      cabinIndex,
-      runningOrders,
-      total: runningOrders.reduce((sum, order) => sum + (Number(order.finalTotal) || Number(order.total) || Number(order.subtotal) || 0), 0),
-    };
-  }), [orders, tableOptions, cabinPricing?.cabinTables]);
   const quickCabinTables = [
     { label: "Cabin 1 · T1", tableNo: 1 },
     { label: "Cabin 2 · T3", tableNo: 3 },
@@ -5808,7 +5893,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   };
   const renderDesktopTableTile = (tile, showTotals = false) => {
     const active = orderMode === "dine_in" && tableNumber === tile.tableNo;
-    const occupied = tile.runningOrders.length > 0;
+    const occupied = tile.runningOrders.length > 0 || tile.cartOccupied;
     return (
       <button
         key={`desktop-table-${tile.tableNo}`}
@@ -5822,7 +5907,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       >
         {tile.cabinIndex >= 0 && <small>CABIN</small>}
         <strong>T{tile.tableNo}</strong>
-        <span>{occupied ? "Occupied" : "Available"}</span>
+        <span>{showTotals ? (occupied ? "Occupied" : "Available") : `${occupied ? "Occupied" : "Available"} · ${inr(tile.total)}`}</span>
         {showTotals && <span>{inr(tile.total)}</span>}
       </button>
     );
@@ -6326,6 +6411,25 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     return { price: Number(item?.price) || 0, qty: Number(qty) || 0 };
   });
   const cartSubtotal = calcBillTotals({ items: billItems }).subTotal;
+  const desktopTableTiles = useMemo(() => Array.from({ length: 20 }, (_, index) => {
+    const tableNo = index + 1;
+    const runningOrders = orders.filter(order => Number(order.table) === tableNo && isOpenDineIn(order));
+    const cabinIndex = Array.isArray(cabinPricing?.cabinTables)
+      ? cabinPricing.cabinTables.findIndex(cabinTable => Number(cabinTable) === tableNo)
+      : -1;
+    const tableOption = tableOptions.find(option => Number(option.id) === tableNo);
+    const orderTotal = runningOrders.reduce((sum, order) => sum + (Number(order.finalTotal) || Number(order.total) || Number(order.subtotal) || 0), 0);
+    const cartTotal = orderMode === "dine_in" && tableNo === Number(tableNumber) ? cartSubtotal : 0;
+    return {
+      tableNo,
+      label: tableOption?.name || `Table ${tableNo}`,
+      cabinIndex,
+      runningOrders,
+      cartTotal,
+      cartOccupied: orderMode === "dine_in" && tableNo === Number(tableNumber) && cartItems.length > 0,
+      total: orderTotal + cartTotal,
+    };
+  }), [orders, tableOptions, cabinPricing?.cabinTables, orderMode, tableNumber, cartSubtotal, cartItems.length]);
   const grossSub = cartSubtotal;
   const discAmt = Math.round(grossSub * discount / 100);
   const billAdvance = !addMoreMode ? advanceReceived : 0;
