@@ -6473,6 +6473,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [riderName, setRiderName] = useState(existingOrder?.riderName || "");
   const [customerProfile, setCustomerProfile] = useState(null);
   const [customerHistoryOrders, setCustomerHistoryOrders] = useState([]);
+  const [custName, setCustName] = useState("");
+  const [custPhone, setCustPhone] = useState("");
   const custNameRef = useRef(custName);
   useEffect(() => { custNameRef.current = custName; }, [custName]);
   const customerPhone = normalizeCustomerPhone(custPhone);
@@ -6651,8 +6653,6 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [partialOnline, setPartialOnline] = useState("");
   const [cashReceived, setCashReceived] = useState("");
   const [advanceReceived, setAdvanceReceived] = useState("0");
-  const [custName, setCustName] = useState("");
-  const [custPhone, setCustPhone] = useState("");
   const [collectOpen, setCollectOpen] = useState(false);
   const [collectMode, setCollectMode] = useState("cash");
   const [dueCustomerName, setDueCustomerName] = useState("");
