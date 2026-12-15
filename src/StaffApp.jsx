@@ -27,7 +27,13 @@ import {
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
-import { paymentBreakdown, partialPayment, splitPayment, outstandingDue, collectedAmount, partyCreditSalesMovement, partyLedgerTenderMovement } from "./lib/billing";
+import { paymentBreakdown, partialPayment, splitPayment, roundBillAmount, outstandingDue, collectedAmount, partyCreditSalesMovement, partyLedgerTenderMovement } from "./lib/billing";
+import {
+  customerDueOrdersByPhone,
+  customerDueSettlementPatch,
+  isCustomerDueOrder,
+  normalizeCustomerPhone,
+} from "./lib/customerFeatures";
 import { calcBillTotals, printBill as printReceipt } from "./billPrint";
 import {
   applyPartyDueInTransaction,
@@ -119,6 +125,7 @@ const VELOX_LIGHT = {
   gold: "#F97316", goldDark: "#EA580C", goldLight: "#FFF1E8", goldText: "#C2410C",
 };
 const SHOW_MENU_IMAGES = false;
+const PARCEL_DELIVERY_ZONES = ["Self-Pickup", "Girja More", "Chandwa More", "Behea / Jagdishpur Road", "Other"];
 // ===========================================================================
 // GLOBAL CSS (animations, press states, shimmer)
 // ===========================================================================
@@ -3410,7 +3417,7 @@ function StaffAppInner() {
         {activeTab === "parties" && canManagePartyDue && <PartiesView C={C} isMobile={isMobile} waiterName={waiterName} roleKey={roleKey} dueOrders={dueOrders} />}
         {activeTab === "attendance" && <AttendanceView C={C} isMobile={isMobile} isOwner={isOwner} />}
         {activeTab === "import" && <ImportView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDone={() => {}} />}
-        {activeTab === "customers" && <CustomersView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} orders={orders} loyaltyUsers={loyaltyUsers} />}
+        {activeTab === "customers" && <CustomersView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} orders={orders} dueOrders={dueOrders} loyaltyUsers={loyaltyUsers} />}
         {activeTab === "dashboard" && (
           <>
             <BillGstSettings C={C} isMobile={isMobile} gstNumber={billGstin} onSave={saveBillGstin} onDelete={removeBillGstin} />
@@ -4317,9 +4324,11 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
   );
 }
 
-function OrderDetailDrawer({ C, isMobile, order, isOwner, isAdmin = false, menu = [], openStatusOnOpen, onClose, onAdvance, onCancel, onPay, onAddMore, onEditBill, onEditPayment, onSaveDetails, onSaveAdminOrder }) {
+function OrderDetailDrawer({ C, isMobile, order, isOwner, isAdmin = false, menu = [], openStatusOnOpen, onClose, onAdvance, onCancel, onPay, onAddMore, onEditBill, onEditPayment, onSaveDetails, onSaveAdminOrder, onUpdateDelivery }) {
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deliverySaving, setDeliverySaving] = useState(false);
+  const [riderDraft, setRiderDraft] = useState(String(order.riderName || ""));
   const [draft, setDraft] = useState({ name: "", phone: "", payment: "cash" });
   const [adminEditing, setAdminEditing] = useState(false);
   const [adminDraft, setAdminDraft] = useState({ items: [], discountPct: 0, payment: "cash", dueName: "", duePhone: "" });
@@ -4358,7 +4367,14 @@ function OrderDetailDrawer({ C, isMobile, order, isOwner, isAdmin = false, menu 
     });
     setAdminEditing(false);
     setStatusMenuOpen(Boolean(openStatusOnOpen));
+    setRiderDraft(String(order.riderName || ""));
   }, [order.id, order.customer?.name, order.customer?.phone, order.payment, openStatusOnOpen]);
+  const saveDeliveryPatch = async patch => {
+    if (!onUpdateDelivery || deliverySaving) return;
+    setDeliverySaving(true);
+    try { await onUpdateDelivery(order, patch); }
+    finally { setDeliverySaving(false); }
+  };
 
   const save = async () => {
     if (!editable || saving) return;
@@ -4452,6 +4468,30 @@ function OrderDetailDrawer({ C, isMobile, order, isOwner, isAdmin = false, menu 
             </div>
             <span className="ep-order-drawer__status-label">{statusName}</span>
           </div>
+
+          {order.orderType === "parcel" && (
+            <div className="ep-order-drawer__section">
+              <h3>Parcel delivery</h3>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 9 }}>
+                <strong style={{ color: C.gray, fontSize: 11 }}>Zone</strong>
+                {PARCEL_DELIVERY_ZONES.map(zone => (
+                  <button key={zone} type="button" disabled={deliverySaving || order.status === "cancelled"} onClick={() => saveDeliveryPatch({ deliveryZone: zone })} style={{ padding: "5px 8px", border: `1px solid ${(order.deliveryZone === zone || (zone === "Other" && order.deliveryZone && !PARCEL_DELIVERY_ZONES.includes(order.deliveryZone))) ? C.gold : C.line}`, borderRadius: 14, background: C.cardAlt, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer" }}>{zone}</button>
+                ))}
+                {order.deliveryZone && !PARCEL_DELIVERY_ZONES.includes(order.deliveryZone) && <span style={{ color: C.gray, fontSize: 10 }}>{order.deliveryZone}</span>}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 9 }}>
+                <strong style={{ color: C.gray, fontSize: 11 }}>Delivery status</strong>
+                {["Preparing", "Out for Delivery", "Delivered"].map(status => (
+                  <button key={status} type="button" disabled={deliverySaving || order.status === "cancelled"} aria-pressed={(order.deliveryStatus || "Preparing") === status} onClick={() => saveDeliveryPatch({ deliveryStatus: status })} style={{ padding: "5px 8px", border: `1px solid ${(order.deliveryStatus || "Preparing") === status ? C.blue : C.line}`, borderRadius: 14, background: C.cardAlt, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer" }}>{status}</button>
+                ))}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                <input aria-label="Rider name" value={riderDraft} maxLength={60} onChange={event => setRiderDraft(event.target.value)} placeholder="Rider name (optional)" style={{ flex: 1, minWidth: 0 }} />
+                <SecondaryButton disabled={deliverySaving || order.status === "cancelled" || riderDraft === String(order.riderName || "")} onClick={() => saveDeliveryPatch({ riderName: riderDraft.trim() })}>{deliverySaving ? "Saving…" : "Save rider"}</SecondaryButton>
+              </div>
+              {(order.paymentStatus === "due" || order.paymentStatus === "partial") && !order.paid && <div style={{ color: C.amber, fontSize: 11, fontWeight: 800, marginTop: 8 }}>Pending parcel collection · {inr(outstandingDue(order))}</div>}
+            </div>
+          )}
 
           <div className="ep-order-drawer__section">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
@@ -4658,6 +4698,20 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
     catch (e) {
       setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: order.status } : o));
       toast(e.message, "error");
+    }
+  };
+
+  const updateDeliveryDetails = async (order, patch) => {
+    if (order.status === "cancelled") return;
+    const updatedAt = Date.now();
+    try {
+      await updateDoc(doc(db, "orders", order.id), { ...patch, deliveryUpdatedAt: updatedAt, deliveryUpdatedBy: auth.currentUser?.uid || "" });
+      const updatedOrder = { ...order, ...patch, deliveryUpdatedAt: updatedAt };
+      setOrders(previous => previous.map(item => item.id === order.id ? updatedOrder : item));
+      onOrderUpdated?.(updatedOrder);
+      toast("Parcel details updated", "success");
+    } catch (error) {
+      toast(`Parcel details update nahi hue: ${getErrorMessage(error)}`, "error");
     }
   };
 
@@ -5323,7 +5377,13 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
                         <strong>{name}</strong>
                       </div>
                     </td>
-                    <td><TypeBadge type={orderType} /></td>
+                    <td>
+                      <TypeBadge type={orderType} />
+                      {isParcel && <small style={{ display: "block", maxWidth: 140, marginTop: 4, color: C.gray, fontSize: 9 }}>
+                        {order.deliveryZone || "Zone not set"} · {order.deliveryStatus || "Preparing"}
+                        {order.riderName ? ` · ${order.riderName}` : ""}
+                      </small>}
+                    </td>
                     <td>{(order.items || []).length}</td>
                     <td>{createdAt ? new Date(createdAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—"}</td>
                     <td>
@@ -5332,7 +5392,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
                     </td>
                     <td>
                       <strong className="ep-orders__amount">{inr(displayAmount)}</strong>
-                      {(order.paymentStatus === "due" || order.paymentStatus === "partial") && !order.paid && <small style={{ display: "block", color: C.gray, fontSize: 9 }}>due balance</small>}
+                      {(order.paymentStatus === "due" || order.paymentStatus === "partial") && !order.paid && <small style={{ display: "block", color: C.amber, fontSize: 9 }}>cash due</small>}
                     </td>
                     <td><button type="button" className="ep-orders__status-button" onClick={event => { event.stopPropagation(); onOpenOrder(order, true); }} aria-label={`Change status for order ${order.id}`}><OrderStatusBadge C={C} status={order.status} /></button></td>
                     <td>
@@ -5349,6 +5409,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
                           <span><strong>Waiter:</strong> {order.waiter || "—"}</span>
                           <span><strong>Duration:</strong> {rangeMetrics.durationMinutes(order)}m</span>
                           <span><strong>Customer:</strong> {custLabel(order) || "Walk-in"}</span>
+                          {order.orderType === "parcel" && <span><strong>Zone:</strong> {order.deliveryZone || "—"} · <strong>Delivery:</strong> {order.deliveryStatus || "Preparing"}{order.riderName ? ` · Rider ${order.riderName}` : ""}</span>}
                         </div>
                       </td>
                     </tr>
@@ -5520,6 +5581,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
       onEditPayment={openPaymentEditor}
       onSaveDetails={saveOrderDetails}
       onSaveAdminOrder={saveAdminOrder}
+      onUpdateDelivery={updateDeliveryDetails}
     />}
     </>
   );
@@ -6342,6 +6404,72 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [showDesktopFastMoving, setShowDesktopFastMoving] = useState(true);
   const [mobileBillingTab, setMobileBillingTab] = useState("menu");
   const [orderMode, setOrderMode] = useState(() => table === "parcel" ? (existingOrder && isDeliveryOrder(existingOrder) ? "delivery" : "takeaway") : "dine_in");
+  const [deliveryZone, setDeliveryZone] = useState(PARCEL_DELIVERY_ZONES.includes(existingOrder?.deliveryZone) ? existingOrder.deliveryZone : existingOrder?.deliveryZone ? "Other" : "");
+  const [deliveryZoneOther, setDeliveryZoneOther] = useState(existingOrder?.deliveryZone && !PARCEL_DELIVERY_ZONES.includes(existingOrder.deliveryZone) ? existingOrder.deliveryZone : "");
+  const [deliveryStatus, setDeliveryStatus] = useState(existingOrder?.deliveryStatus || "Preparing");
+  const [riderName, setRiderName] = useState(existingOrder?.riderName || "");
+  const [customerProfile, setCustomerProfile] = useState(null);
+  const [customerHistoryOrders, setCustomerHistoryOrders] = useState([]);
+  const custNameRef = useRef(custName);
+  useEffect(() => { custNameRef.current = custName; }, [custName]);
+  const customerPhone = normalizeCustomerPhone(custPhone);
+  useEffect(() => {
+    let active = true;
+    if (!customerPhone) {
+      setCustomerProfile(null);
+      setCustomerHistoryOrders([]);
+      return () => { active = false; };
+    }
+    setCustomerProfile(null);
+    setCustomerHistoryOrders([]);
+    const loadCustomer = async () => {
+      try {
+        const [profileSnapshot, historySnapshot] = await Promise.all([
+          getDoc(doc(db, "customers", customerPhone)),
+          getDocs(query(collection(db, "orders"), where("customer.phone", "==", customerPhone))),
+        ]);
+        if (!active) return;
+        const profile = profileSnapshot.exists() ? profileSnapshot.data() : null;
+        setCustomerProfile(profile);
+        setCustomerHistoryOrders(historySnapshot.docs.map(entry => ({ id: entry.id, ...entry.data() })));
+        if (profile?.name && !custNameRef.current.trim()) setCustName(String(profile.name));
+      } catch (error) {
+        if (active) toast(`Customer details load nahi hue: ${getErrorMessage(error)}`, "error");
+      }
+    };
+    loadCustomer();
+    return () => { active = false; };
+  }, [customerPhone]);
+  const customerRecognition = useMemo(() => {
+    if (!customerPhone) return null;
+    const matchedOrders = new Map();
+    [...orders, ...customerHistoryOrders].forEach(order => {
+      if (normalizeCustomerPhone(order.customer?.phone || order.duePhone || order.phone) === customerPhone) {
+        matchedOrders.set(order.id, order);
+      }
+    });
+    const visits = [...matchedOrders.values()].filter(order => (
+      order.status !== "cancelled" && (order.paid || order.paymentStatus === "paid")
+    ));
+    const spend = visits.reduce((sum, order) => sum + (Number(order.finalTotal) || 0), 0);
+    const visitCount = visits.length || Number(customerProfile?.totalOrders) || 0;
+    const totalSpend = visits.length ? spend : Number(customerProfile?.totalSpent) || 0;
+    const dishCounts = new Map();
+    visits.forEach(order => (order.items || []).forEach(item => {
+      const name = String(item.name || "").trim();
+      if (name) dishCounts.set(name, (dishCounts.get(name) || 0) + (Number(item.qty) || 0));
+    }));
+    const favoriteDish = [...dishCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+    const celebrationDays = [daysToBirthday(customerProfile?.dob), daysToBirthday(customerProfile?.anniversary)]
+      .filter(days => days !== null && days <= 7);
+    return {
+      found: Boolean(customerProfile || matchedOrders.size),
+      visitCount,
+      avgSpend: visitCount ? totalSpend / visitCount : 0,
+      favoriteDish,
+      celebration: celebrationDays.length > 0,
+    };
+  }, [customerPhone, customerProfile, customerHistoryOrders, orders]);
   const [tableNumber, setTableNumber] = useState(() => table === "parcel" ? (Number(existingOrder?.table) || 1) : Number(table));
   const cabinRateApplies = orderMode === "dine_in"
     && cabinPricing?.enabled === true
@@ -6410,11 +6538,16 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   useEffect(() => {
     const initialMode = table === "parcel" ? (existingOrder && isDeliveryOrder(existingOrder) ? "delivery" : "takeaway") : "dine_in";
     setOrderMode(initialMode);
+    const savedZone = String(existingOrder?.deliveryZone || "");
+    setDeliveryZone(PARCEL_DELIVERY_ZONES.includes(savedZone) ? savedZone : savedZone ? "Other" : (initialMode === "delivery" ? "" : "Self-Pickup"));
+    setDeliveryZoneOther(PARCEL_DELIVERY_ZONES.includes(savedZone) ? "" : savedZone);
+    setDeliveryStatus(existingOrder?.deliveryStatus || "Preparing");
+    setRiderName(existingOrder?.riderName || "");
     setTableNumber(table === "parcel" ? (Number(existingOrder?.table) || 1) : Number(table));
     setSelectedWaiter(existingOrder?.waiter || waiterName || "Staff");
     setGuestCount(getOrderGuests(existingOrder) || 1);
     setGuestInput(String(getOrderGuests(existingOrder) || 1));
-  }, [table, existingOrder?.id, existingOrder?.fulfillmentMode, existingOrder?.customer?.address, existingOrder?.waiter, waiterName]);
+  }, [table, existingOrder?.id, existingOrder?.fulfillmentMode, existingOrder?.customer?.address, existingOrder?.deliveryZone, existingOrder?.deliveryStatus, existingOrder?.riderName, existingOrder?.waiter, waiterName]);
   useEffect(() => {
     const nextNotes = {};
     (existingOrder?.items || []).forEach(item => {
@@ -6860,20 +6993,25 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       score: [...cartItemIds].reduce((sum, itemId) => sum + (upsellLearning.coOccurrence.get(itemId)?.get(String(item.id)) || 0), 0),
     })).sort((a, b) => b.score - a.score || String(a.item.name || "").localeCompare(String(b.item.name || "")));
     const strongMatches = scores.filter(entry => entry.score >= 2).slice(0, 4);
-    if (strongMatches.length) return strongMatches.map(entry => entry.item);
-
     const cartGroups = new Set([...cartItemIds]
       .map(itemId => menu.find(item => String(item.id) === itemId))
       .filter(Boolean)
       .map(upsellComplementGroup)
       .filter(Boolean));
-    return candidates
+    const learnedMatches = strongMatches.length
+      ? strongMatches.map(entry => entry.item)
+      : candidates
       .filter(item => {
         const group = upsellComplementGroup(item);
         return group && !cartGroups.has(group) && (upsellLearning.popularity.get(String(item.id)) || 0) > 0;
       })
       .sort((a, b) => (upsellLearning.popularity.get(String(b.id)) || 0) - (upsellLearning.popularity.get(String(a.id)) || 0))
-      .slice(0, 3);
+      .slice(0, 4);
+    const preferredNames = ["tandoori butter roti", "mineral water", "cold drink", "raita"];
+    const preferred = preferredNames
+      .map(name => candidates.find(item => String(item.name || "").trim().toLowerCase() === name))
+      .filter(Boolean);
+    return [...preferred, ...learnedMatches.filter(item => !preferred.includes(item))].slice(0, 4);
   }, [cart, cartItems.length, menu, upsellLearning]);
   const buildOrderItem = (lineId, qty, kotNumber) => {
     const line = readBillingLineKey(lineId);
@@ -6978,7 +7116,22 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const gstPreviewTaxable = gstPreviewTotals.taxable;
   const gstPreviewAmount = gstPreviewTotals.cgst + gstPreviewTotals.sgst;
   const gstPreviewTotal = gstPreviewTotals.total;
-  const splitAmounts = splitPayment(balanceDue, splitCash === "" ? balanceDue : splitCash);
+  const rawSplitAmounts = splitPayment(balanceDue, splitCash === "" ? balanceDue : splitCash);
+  const splitAmounts = {
+    cash: roundBillAmount(rawSplitAmounts.cash),
+    online: roundBillAmount(balanceDue - roundBillAmount(rawSplitAmounts.cash)),
+  };
+  const collectSplitInvalid = collectMode === "split" && (
+    String(splitCash).trim() === ""
+    || !Number.isFinite(Number(splitCash))
+    || Number(splitCash) < 0
+    || Number(splitCash) > amountToBePaid
+    || String(partialOnline).trim() === ""
+    || !Number.isFinite(Number(partialOnline))
+    || Number(partialOnline) < 0
+    || Number(partialOnline) > amountToBePaid
+    || Math.abs((Number(splitCash) || 0) + (Number(partialOnline) || 0) - amountToBePaid) > 0.01
+  );
   const partialAmounts = partialPayment(balanceDue, splitCash, partialOnline);
   const cashBalance = Number.isFinite(enteredCash) && enteredCash > baseBalanceDue ? enteredCash - baseBalanceDue : null;
   const parsedPaidNow = paidNow.trim() === "" ? 0 : Number(paidNow);
@@ -7288,8 +7441,20 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           ? partySettlement.dueAmount > 0 ? (partyPaymentTotals.advance > 0 ? "partial" : "due") : "paid"
           : paymentStatus,
         paid: partySettlement ? partySettlement.dueAmount === 0 : totals.balance === 0,
-        paymentSplit: partySettlement ? null : payMode === "due" ? existingOrder.paymentSplit || null : payMode === "split" ? splitPayment(totals.balance, splitCash === "" ? totals.balance : splitCash) : null,
+        paymentSplit: partySettlement ? null : payMode === "due" ? existingOrder.paymentSplit || null : payMode === "split" ? {
+          cash: Math.min(finalTotal, totals.advance + splitAmounts.cash),
+          online: splitAmounts.online,
+        } : null,
+        ...(!partySettlement && payMode !== "due" ? {
+          cashAmount: payMode === "split" ? Math.min(finalTotal, totals.advance + splitAmounts.cash) : null,
+          upiAmount: payMode === "split" ? splitAmounts.online : null,
+        } : {}),
         customer: { ...(liveOrder.customer || {}), name: custName || "Walk-in", phone: custPhone || "", address: custAddress || "" },
+        ...(orderMode !== "dine_in" ? {
+          deliveryZone: deliveryZone === "Other" ? deliveryZoneOther.trim() || "Other" : deliveryZone || (orderMode === "takeaway" ? "Self-Pickup" : ""),
+          deliveryStatus,
+          riderName: riderName.trim(),
+        } : {}),
         partyId: partyId || "",
         partyName: partyId ? (selectedParty?.name || custName.trim()) : "",
         waiter: selectedWaiter || waiterName || "Staff",
@@ -7458,6 +7623,11 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         } : {}),
         ...(isDineIn ? { guests: guestCount } : {}),
         ...(isDineIn ? {} : { fulfillmentMode: orderMode }),
+        ...(isDineIn ? {} : {
+          deliveryZone: deliveryZone === "Other" ? deliveryZoneOther.trim() || "Other" : deliveryZone || (orderMode === "takeaway" ? "Self-Pickup" : ""),
+          deliveryStatus,
+          riderName: riderName.trim(),
+        }),
         customer: {
           name: custName || "Walk-in",
           phone: custPhone || "",
@@ -7465,7 +7635,14 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         },
         ...(partyId ? { partyId, partyName: selectedParty?.name || custName.trim() } : {}),
         cashDiscount: Number(cashDiscount || 0),
-        paymentSplit: mode === "split" ? splitAmounts : null,
+        paymentSplit: mode === "split" ? {
+          cash: Math.min(finalTotal, newPartyTotals.advance + splitAmounts.cash),
+          online: splitAmounts.online,
+        } : null,
+        ...(mode === "split" ? {
+          cashAmount: Math.min(finalTotal, newPartyTotals.advance + splitAmounts.cash),
+          upiAmount: splitAmounts.online,
+        } : {}),
         items,
         waiter: selectedWaiter || waiterName || "Staff",
         kots: [{ id: uid("kot"), kotNumber: 1, items, createdAt: Date.now(), status: "new", isRunning: false }],
@@ -7813,10 +7990,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         amountPaid: finalTotals.total,
         amountDue: 0,
         paymentStatus: "paid",
-        paymentSplit: settleDiscount > 0 ? settledTenders : mode === "split" ? {
-          cash: Math.min(applied.finalTotal, applied.totals.advance + splitAmounts.cash),
-          online: splitAmounts.online,
-        } : null,
+        paymentSplit: settleDiscount > 0 || mode === "split" ? settledTenders : null,
+        cashAmount: mode === "split" ? settledTenders.cash : null,
+        upiAmount: mode === "split" ? settledTenders.online : null,
       });
       printAppliedBill(
         applied,
@@ -7995,6 +8171,11 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     setCollectMode(mode);
     setPayMode(mode);
     if (mode === "cash") setCashReceived("");
+    if (mode === "split") {
+      const initialCash = Math.round(amountToBePaid * 50) / 100;
+      setSplitCash(String(initialCash));
+      setPartialOnline(String(Math.max(0, amountToBePaid - initialCash)));
+    }
     if (mode === "due") {
       setSplitCash("0");
       setPartialOnline("0");
@@ -8002,12 +8183,20 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     }
   };
   const openCollect = () => {
-    setCollectMode(["cash", "upi", "card", "due"].includes(payMode) ? payMode : "cash");
+    setCollectMode(["cash", "upi", "card", "due", "split"].includes(payMode) ? payMode : "cash");
+    if (payMode === "split") {
+      setSplitCash(String(splitAmounts.cash));
+      setPartialOnline(String(splitAmounts.online));
+    }
     setDueCustomerName(String(existingOrder?.dueName || selectedParty?.name || custName || ""));
     setDueCustomerPhone(String(existingOrder?.duePhone || selectedParty?.phone || custPhone || ""));
     setCollectOpen(true);
   };
   const confirmCollect = () => {
+    if (collectSplitInvalid) {
+      toast("Cash amount total bill se zyada ya invalid hai", "warning");
+      return;
+    }
     if (collectMode === "due") {
       if (!dueCustomerName.trim() || dueCustomerPhone.replace(/\D/g, "").length < 10) {
         toast("Due ke liye customer/party name aur valid phone zaroori hai", "warning");
@@ -8227,16 +8416,6 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               ))}
             </div>
           )}
-          {!(isMobile && mobileBillingTab === "payment") && cartItems.length >= 1 && suggestedUpsellItems.length > 0 && (
-            <div className="ep-pos-often-together" aria-label="Often ordered together" style={{ height: 34, minHeight: 34, maxHeight: 34, width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", gap: 6, overflowX: "auto", overflowY: "hidden", flexWrap: "nowrap", whiteSpace: "nowrap", flex: "0 0 34px" }}>
-              <strong style={{ flex: "0 0 auto", color: C.gold, fontSize: 10, whiteSpace: "nowrap" }}>💡 Often together:</strong>
-              {suggestedUpsellItems.map(item => (
-                <button key={`upsell-${item.id}`} type="button" className="ep-pos-often-together-chip" onClick={() => addUpsellSuggestion(item)} style={{ height: 27, flex: "0 0 auto", padding: "0 9px", border: `1px solid ${C.line}`, borderRadius: 16, background: C.card, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
-                  + {item.name} · {inr(activeMenuPrice(upsellBasePrice(item)))}
-                </button>
-              ))}
-            </div>
-          )}
           {!(isMobile && mobileBillingTab === "payment") && showFav && favItems.length > 0 && !search.trim() && (
             <div className="ep-pos-favourites">
               {favItems.map(m => (
@@ -8401,7 +8580,19 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             ) : (
               <input aria-label="Customer name" placeholder="Customer name" value={custName} onChange={e => setCustName(e.target.value)} />
             )}
-            <input aria-label="Customer phone number" placeholder="Phone number" value={custPhone} onChange={e => setCustPhone(e.target.value)} type="tel" />
+            <input aria-label="Customer phone number" placeholder="Phone number" value={custPhone} onChange={e => setCustPhone(e.target.value)} type="tel" inputMode="tel" maxLength={20} />
+            {customerRecognition?.found && (
+              <div style={{ gridColumn: "1 / -1", padding: "6px 9px", borderRadius: 8, background: "rgba(245,158,11,.12)", border: "1px solid rgba(245,158,11,.35)", color: "#b7791f", fontSize: 10, fontWeight: 800 }}>
+                ★ Regular ({customerRecognition.visitCount} Visits · Avg {inr(customerRecognition.avgSpend)})
+                {customerProfile?.isVip ? " · VIP" : ""}
+                {customerRecognition.favoriteDish ? ` · Most ordered: ${customerRecognition.favoriteDish}` : ""}
+                {customerRecognition.celebration && (
+                  <button type="button" onClick={() => { setDiscount(10); setDiscountReason("Celebration Treat"); toast("10% Celebration Treat applied", "success"); }} style={{ marginLeft: 8, padding: "4px 7px", border: 0, borderRadius: 6, background: "#b7791f", color: "#fff", fontSize: 10, fontWeight: 900, cursor: "pointer" }}>
+                    Apply 10% Celebration Treat
+                  </button>
+                )}
+              </div>
+            )}
             <label>
               <span>Waiter</span>
               <select aria-label="Waiter" value={selectedWaiter} onChange={event => setSelectedWaiter(event.target.value)}>
@@ -8410,6 +8601,24 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </select>
             </label>
             {orderMode === "delivery" && <div className="ep-pos-address"><input aria-label="Delivery address" placeholder="Delivery address" value={custAddress} onChange={e => setCustAddress(e.target.value)} /></div>}
+            {orderMode !== "dine_in" && (
+              <div style={{ gridColumn: "1 / -1", display: "grid", gap: 6, padding: "6px 0" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
+                  <strong style={{ color: C.gray, fontSize: 10 }}>Delivery zone</strong>
+                  {PARCEL_DELIVERY_ZONES.map(zone => (
+                    <button key={zone} type="button" aria-pressed={deliveryZone === zone} onClick={() => setDeliveryZone(zone)} style={{ padding: "4px 7px", border: `1px solid ${deliveryZone === zone ? C.gold : C.line}`, borderRadius: 12, background: deliveryZone === zone ? C.goldLight : C.cardAlt, color: deliveryZone === zone ? C.goldText : C.gray, fontSize: 9, fontWeight: 800, cursor: "pointer" }}>{zone}</button>
+                  ))}
+                </div>
+                {deliveryZone === "Other" && <input aria-label="Other delivery zone" placeholder="Enter delivery zone" value={deliveryZoneOther} onChange={event => setDeliveryZoneOther(event.target.value)} />}
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
+                  <strong style={{ color: C.gray, fontSize: 10 }}>Delivery status</strong>
+                  {["Preparing", "Out for Delivery", "Delivered"].map(status => (
+                    <button key={status} type="button" aria-pressed={deliveryStatus === status} onClick={() => setDeliveryStatus(status)} style={{ padding: "4px 7px", border: `1px solid ${deliveryStatus === status ? C.blue : C.line}`, borderRadius: 12, background: deliveryStatus === status ? C.blueLight : C.cardAlt, color: deliveryStatus === status ? C.blue : C.gray, fontSize: 9, fontWeight: 800, cursor: "pointer" }}>{status}</button>
+                  ))}
+                  <input aria-label="Rider name" placeholder="Rider name (optional)" value={riderName} onChange={event => setRiderName(event.target.value)} style={{ flex: "1 1 100px", minWidth: 100 }} />
+                </div>
+              </div>
+            )}
             {orderMode === "dine_in" && (
               <div className="ep-pos-guest-control">
                 <span>Guests</span>
@@ -8477,6 +8686,16 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 </div>
               );
             })}
+            {cartItems.length > 0 && suggestedUpsellItems.length > 0 && (
+              <div className="ep-pos-often-together" aria-label="One-tap add-ons" style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 6, overflowX: "auto", padding: "5px 3px", whiteSpace: "nowrap" }}>
+                <strong style={{ flex: "0 0 auto", color: C.gold, fontSize: 10 }}>+ Add:</strong>
+                {suggestedUpsellItems.map(item => (
+                  <button key={`upsell-${item.id}`} type="button" className="ep-pos-often-together-chip" onClick={() => addUpsellSuggestion(item)} style={{ height: 27, flex: "0 0 auto", padding: "0 9px", border: `1px solid ${C.line}`, borderRadius: 16, background: C.card, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
+                    + {item.name} · {inr(activeMenuPrice(upsellBasePrice(item)))}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           {/* Summary and payment actions stay fixed below the independently scrolling item list. */}
           <div className="ep-order-footer ep-pos-order-footer" style={{ flex: "0 0 auto", flexDirection: "column", alignItems: "stretch", padding: "2px 8px", background: C.light, borderTop: `1px solid ${C.line}`, boxShadow: "0 -6px 14px rgba(0,0,0,0.16)" }}>
@@ -8690,10 +8909,34 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             ["upi", "UPI", C.blue],
             ["due", "Due", C.amber],
             ["card", "Card", C.gold],
+            ["split", "Split (Cash + UPI)", C.gold],
           ].map(([mode, label, color]) => (
-            <button key={mode} type="button" aria-pressed={collectMode === mode} onClick={() => chooseCollectMode(mode)} style={{ minHeight: 62, border: `2px solid ${collectMode === mode ? color : C.line}`, borderRadius: 12, background: collectMode === mode ? C.cardAlt : C.card, color: collectMode === mode ? color : C.ink, fontWeight: 900, fontSize: 17, cursor: "pointer", fontFamily: "inherit" }}>{label}</button>
+            <button key={mode} type="button" aria-pressed={collectMode === mode} onClick={() => chooseCollectMode(mode)} style={{ minHeight: 62, border: `2px solid ${collectMode === mode ? color : C.line}`, borderRadius: 12, background: collectMode === mode ? C.cardAlt : C.card, color: collectMode === mode ? color : C.ink, fontWeight: 900, fontSize: mode === "split" ? 13 : 17, cursor: "pointer", fontFamily: "inherit" }}>{label}</button>
           ))}
         </div>
+        {collectMode === "split" && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 14 }}>
+            <label style={{ display: "grid", gap: 5, color: C.gray, fontSize: 12, fontWeight: 800 }}>
+              Cash ₹
+              <input aria-label="Cash amount" type="number" min="0" max={amountToBePaid} step="0.01" value={splitCash} onChange={event => {
+                const nextCash = event.target.value;
+                setSplitCash(nextCash);
+                setPartialOnline(String(roundBillAmount(Math.max(0, amountToBePaid - roundBillAmount(Number(nextCash) || 0)))));
+              }} style={{ width: "100%", boxSizing: "border-box", padding: 10, border: `1px solid ${C.line}`, borderRadius: 8, background: C.cardAlt, color: C.ink }} />
+            </label>
+            <label style={{ display: "grid", gap: 5, color: C.gray, fontSize: 12, fontWeight: 800 }}>
+              UPI ₹
+              <input aria-label="UPI amount" type="number" min="0" max={amountToBePaid} step="0.01" value={partialOnline} onChange={event => {
+                const nextUpi = event.target.value;
+                setPartialOnline(nextUpi);
+                setSplitCash(String(roundBillAmount(amountToBePaid - roundBillAmount(Number(nextUpi) || 0))));
+              }} style={{ width: "100%", boxSizing: "border-box", padding: 10, border: `1px solid ${C.line}`, borderRadius: 8, background: C.cardAlt, color: C.ink }} />
+            </label>
+            <div style={{ gridColumn: "1 / -1", color: collectSplitInvalid ? C.red : C.green, fontSize: 12, fontWeight: 800, textAlign: "right" }}>
+              Cash + UPI = {inr((Number(splitCash) || 0) + (Number(partialOnline) || 0))}
+            </div>
+          </div>
+        )}
         {collectMode === "due" && (
           <div style={{ display: "grid", gap: 9, marginTop: 14 }}>
             <div style={{ color: C.amber, fontSize: 12, fontWeight: 800 }}>Party / Credit Sale details</div>
@@ -8717,7 +8960,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         )}
         <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
           <SecondaryButton onClick={() => setCollectOpen(false)}>Cancel</SecondaryButton>
-          <PrimaryButton disabled={placing} onClick={confirmCollect}>{placing ? "Processing…" : `Confirm ${collectMode.toUpperCase()} · ${inr(amountToBePaid)}`}</PrimaryButton>
+          <PrimaryButton disabled={placing || collectSplitInvalid} onClick={confirmCollect}>{placing ? "Processing…" : `Confirm ${collectMode.toUpperCase()} · ${inr(amountToBePaid)}`}</PrimaryButton>
         </div>
       </ModalShell>
 
@@ -12044,32 +12287,49 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
         </section>
       )}
       {dayCloseOnly && <OwnerFinanceTools menu={menu} orders={orders} />}
-      {drilldown && <ReportDrilldownModal C={C} isMobile={isMobile} drilldown={drilldown} onClose={() => setDrilldown(null)} onOpenOrder={order => { setDrilldown(null); onOpenOrder?.(order); }} />}
+      {drilldown && <ReportDrilldownModal C={C} isMobile={isMobile} drilldown={drilldown} dueOrders={dueOrders} onClose={() => setDrilldown(null)} onOpenOrder={order => { setDrilldown(null); onOpenOrder?.(order); }} />}
     </div>
   );
 }
 
-function ReportDrilldownModal({ C, isMobile, drilldown, onClose, onOpenOrder }) {
+function ReportDrilldownModal({ C, isMobile, drilldown, dueOrders = [], onClose, onOpenOrder }) {
   const orders = drilldown.orders || [];
   const expenses = drilldown.expenses || [];
-  const orderRows = (rows, key) => rows.length ? rows.map(order => {
+  const isDueDrilldown = String(drilldown.title || "").startsWith("Due Baaki");
+  const orderRows = (rows, key) => {
+    const seenDuePhones = new Set();
+    return rows.length ? rows.map(order => {
     const time = toMillis(order.createdAt);
+    const orderPhone = normalizeCustomerPhone(order.duePhone || order.customer?.phone || order.phone);
+    const showDueActions = isDueDrilldown && orderPhone && !seenDuePhones.has(orderPhone);
+    if (showDueActions) seenDuePhones.add(orderPhone);
     const place = order.orderType === "parcel"
       ? "Parcel"
       : order.cabinPricingLabel || `Table ${order.table || "—"}`;
     const items = (order.items || []).map(item => `${item.qty}× ${item.name}`).join(", ");
     const payment = order.payment || (order.paymentStatus === "due" || order.paymentStatus === "partial" ? "due" : order.paid ? "paid" : "pending");
+    const amount = isDueDrilldown ? outstandingDue(order) : Number(order.finalTotal) || 0;
     return (
-      <button key={`${key}-${order.id}`} type="button" onClick={() => onOpenOrder(order)} style={{ width: "100%", display: "grid", gap: 5, padding: 12, marginBottom: 8, border: `1px solid ${C.line}`, borderRadius: 10, background: C.cardAlt, color: C.ink, textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontWeight: 900 }}>
-          <span>#{String(order.id || "").slice(1, 9).toUpperCase()} · {place}</span>
-          <span>{inr(order.finalTotal || 0)}</span>
-        </div>
-        <div style={{ color: C.gray, fontSize: 11 }}>{time ? new Date(time).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "Time —"} · {String(payment).toUpperCase()}</div>
-        <div style={{ color: C.ink, fontSize: 12 }}>{items || "No item details"}</div>
-      </button>
+      <div key={`${key}-${order.id}`}>
+        <button type="button" onClick={() => onOpenOrder(order)} style={{ width: "100%", display: "grid", gap: 5, padding: 12, marginBottom: 8, border: `1px solid ${C.line}`, borderRadius: 10, background: C.cardAlt, color: C.ink, textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontWeight: 900 }}>
+            <span>#{String(order.id || "").slice(1, 9).toUpperCase()} · {place}</span>
+            <span>{inr(amount)}</span>
+          </div>
+          <div style={{ color: C.gray, fontSize: 11 }}>{time ? new Date(time).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "Time —"} · {String(payment).toUpperCase()}</div>
+          <div style={{ color: C.ink, fontSize: 12 }}>{items || "No item details"}</div>
+        </button>
+        {showDueActions && <CustomerDueActions
+          C={C}
+          isMobile={isMobile}
+          phone={orderPhone}
+          name={order.dueName || order.customer?.name}
+          dueOrders={dueOrders}
+        />}
+      </div>
     );
-  }) : <div style={{ color: C.gray, textAlign: "center", padding: 18 }}>No matching orders</div>;
+    }) : <div style={{ color: C.gray, textAlign: "center", padding: 18 }}>No matching orders</div>;
+  };
   const expenseRows = (rows, key) => rows.length ? rows.map((expense, index) => {
     const timestamp = toMillis(expense.createdAt || expense.at || expense.timestamp);
     return (
@@ -12819,7 +13079,80 @@ const fmtDob = (dob) => {
   return p ? new Date(p.y, p.m - 1, p.d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
 };
 
-function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], loyaltyUsers = [] }) {
+function CustomerDueActions({ C, isMobile, phone, name, dueOrders = [] }) {
+  const toast = useToast();
+  const [settleOpen, setSettleOpen] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const normalizedPhone = normalizeCustomerPhone(phone);
+  const matchingDueOrders = useMemo(
+    () => customerDueOrdersByPhone(dueOrders).get(normalizedPhone) || [],
+    [dueOrders, normalizedPhone],
+  );
+  const dueBalance = matchingDueOrders.reduce((sum, order) => sum + outstandingDue(order), 0);
+  if (!(dueBalance > 0)) return null;
+
+  const remind = () => {
+    if (!normalizedPhone) { toast("Phone number sahi nahi hai", "warning"); return; }
+    const balance = dueBalance.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const message = `Namaste ${name || "Customer"}, Eat & Park Restaurant, Girja More, Arrah ki taraf se yaad dilana hai ki aapka pending balance ₹${balance} hai. Suvidha ke anusaar kripya payment kar dein. Dhanyavaad!`;
+    window.open(`https://wa.me/91${normalizedPhone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  };
+  const settle = async mode => {
+    if (settling) return;
+    setSettling(true);
+    try {
+      const paidAt = Date.now();
+      const paidBy = auth.currentUser?.uid || "";
+      await runTransaction(db, async transaction => {
+        const refs = matchingDueOrders.map(order => doc(db, "orders", order.id));
+        const snapshots = await Promise.all(refs.map(ref => transaction.get(ref)));
+        const liveOrders = snapshots.map((snapshot, index) => {
+          if (!snapshot.exists()) throw new Error("Due bill ab maujood nahi hai.");
+          const live = snapshot.data();
+          if (!isCustomerDueOrder(live) || normalizeCustomerPhone(live.duePhone || live.customer?.phone || live.phone) !== normalizedPhone) {
+            throw new Error("Customer ka due badal gaya hai. List refresh karke phir try karein.");
+          }
+          return { ref: refs[index], live };
+        });
+        liveOrders.forEach(({ ref, live }) => {
+          transaction.update(ref, customerDueSettlementPatch(live, mode, paidAt, paidBy));
+        });
+      });
+      logAudit("customer_due_settled", { total: dueBalance, mode, reason: `${name || "Customer"} ${normalizedPhone}` });
+      toast(`Due settled by ${mode.toUpperCase()}: ${inr(dueBalance)}`, "success");
+      setSettleOpen(false);
+    } catch (error) {
+      toast(`Due settle nahi hua: ${getErrorMessage(error)}`, "error");
+    } finally {
+      setSettling(false);
+    }
+  };
+  const buttonStyle = { padding: "7px 10px", borderRadius: 7, fontSize: 10, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" };
+
+  return (
+    <>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 8 }}>
+        <strong style={{ color: C.amber, fontSize: 11 }}>Due {inr(dueBalance)}</strong>
+        <button type="button" onClick={remind} disabled={!normalizedPhone} style={{ ...buttonStyle, border: 0, background: "#25D366", color: "#fff" }}>WhatsApp Remind</button>
+        <button type="button" onClick={() => setSettleOpen(true)} style={{ ...buttonStyle, border: `1px solid ${C.green}`, background: "transparent", color: C.green }}>Settle Due</button>
+      </div>
+      {settleOpen && (
+        <ModalShell C={C} open onClose={() => !settling && setSettleOpen(false)} isMobile={isMobile} title="Settle Customer Due" icon="💰" maxWidth={360}>
+          <div style={{ textAlign: "center", marginBottom: 14, color: C.gray, fontSize: 12 }}>
+            {name || "Customer"} · {normalizedPhone}<strong style={{ display: "block", color: C.ink, fontSize: 22, marginTop: 5 }}>{inr(dueBalance)}</strong>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <PrimaryButton disabled={settling} onClick={() => settle("cash")}>{settling ? "Saving…" : "Cash"}</PrimaryButton>
+            <PrimaryButton disabled={settling} onClick={() => settle("upi")}>{settling ? "Saving…" : "UPI"}</PrimaryButton>
+          </div>
+          <SecondaryButton disabled={settling} onClick={() => setSettleOpen(false)}>Cancel</SecondaryButton>
+        </ModalShell>
+      )}
+    </>
+  );
+}
+
+function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrders = [], loyaltyUsers = [] }) {
   const toast = useToast();
   const haptic = useHaptic();
   const G = goldOf(C);
@@ -12853,6 +13186,7 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], loyaltyU
     });
     return map;
   }, [loyaltyUsers]);
+  const duesByPhone = useMemo(() => customerDueOrdersByPhone(dueOrders.length ? dueOrders : orders), [dueOrders, orders]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -12868,8 +13202,22 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], loyaltyU
     const phone = String(c.phone || c.id || "").replace(/\D/g, "").slice(-10);
     const paid = paidByPhone[phone] || { orders: 0, spent: 0 };
     const coins = coinsByPhone[phone] || 0;
-    return { ...c, phone, days: daysToBirthday(c.dob), paidOrders: paid.orders, paidSpent: paid.spent, coins };
-  }), [list, paidByPhone, coinsByPhone]);
+    const dueOrdersForCustomer = duesByPhone.get(phone) || [];
+    const dueBalance = dueOrdersForCustomer.reduce((sum, order) => sum + outstandingDue(order), 0);
+    return { ...c, phone, days: daysToBirthday(c.dob), paidOrders: paid.orders, paidSpent: paid.spent, coins, dueOrdersForCustomer, dueBalance };
+  }).concat([...duesByPhone.entries()]
+    .filter(([phone]) => !list.some(customer => String(customer.phone || customer.id || "").replace(/\D/g, "").slice(-10) === phone))
+    .map(([phone, dueOrdersForCustomer]) => ({
+      id: `due-${phone}`,
+      name: dueOrdersForCustomer[0]?.dueName || dueOrdersForCustomer[0]?.customer?.name || "Customer",
+      phone,
+      days: null,
+      paidOrders: paidByPhone[phone]?.orders || 0,
+      paidSpent: paidByPhone[phone]?.spent || 0,
+      coins: coinsByPhone[phone] || 0,
+      dueOrdersForCustomer,
+      dueBalance: dueOrdersForCustomer.reduce((sum, order) => sum + outstandingDue(order), 0),
+    }))), [list, paidByPhone, coinsByPhone, duesByPhone]);
 
   const mNow = new Date().getMonth() + 1;
   const counts = useMemo(() => ({
@@ -12914,7 +13262,8 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], loyaltyU
   const isVip = !!c.isVip;
   if (!window.confirm(isVip ? "VIP status hatana hai?" : "Kya inka ₹999 payment mil gaya hai? Inhe VIP banayein?")) return;
   try {
-    await setDoc(doc(db, "customers", c.id), { isVip: !isVip, vipSince: Date.now() }, { merge: true });
+    const customerDocId = String(c.id).startsWith("due-") ? c.phone : c.id;
+    await setDoc(doc(db, "customers", customerDocId), { phone: c.phone, isVip: !isVip, vipSince: Date.now() }, { merge: true });
     setList((prev) => prev.map((x) => (x.id === c.id ? { ...x, isVip: !isVip } : x)));
     toast(isVip ? "VIP Status hataya gaya" : "👑 Customer ab VIP hai!", "success");
   } catch (e) { toast(e.message, "error"); }
@@ -12925,10 +13274,23 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], loyaltyU
     const t = v.trim();
     if (!bdayParts(t) || new Date(t) > new Date()) { toast("Sahi date likho (YYYY-MM-DD)", "warning"); return; }
     try {
-      await setDoc(doc(db, "customers", c.id), { dob: t, dobSavedAt: Date.now() }, { merge: true });
+      const customerDocId = String(c.id).startsWith("due-") ? c.phone : c.id;
+      await setDoc(doc(db, "customers", customerDocId), { phone: c.phone, dob: t, dobSavedAt: Date.now() }, { merge: true });
       setList((prev) => prev.map((x) => (x.id === c.id ? { ...x, dob: t } : x)));
       toast("DOB save ho gayi", "success");
     } catch (e) { toast(e.message, "error"); }
+  };
+  const editAnniversary = async (c) => {
+    const value = window.prompt((c.name || c.phone) + " ki anniversary (YYYY-MM-DD)", c.anniversary || "");
+    if (value === null) return;
+    const anniversary = value.trim();
+    if (!bdayParts(anniversary) || new Date(anniversary) > new Date()) { toast("Sahi date likho (YYYY-MM-DD)", "warning"); return; }
+    try {
+      const customerDocId = String(c.id).startsWith("due-") ? c.phone : c.id;
+      await setDoc(doc(db, "customers", customerDocId), { phone: c.phone, anniversary, anniversarySavedAt: Date.now() }, { merge: true });
+      setList(previous => previous.map(customer => customer.id === c.id ? { ...customer, anniversary } : customer));
+      toast("Anniversary save ho gayi", "success");
+    } catch (error) { toast(error.message, "error"); }
   };
 
   const header = ["Name", "Phone", "DOB", "Address", "Paid Orders", "Paid Spent", "Coins", "Last Login", "First Login", "Login Count"];
@@ -13033,6 +13395,7 @@ const csv = [header, ...dataRows(shown)].map((r) => r.map((x) => '"' + String(cs
                       <div style={{ fontSize: 11, fontWeight: 800, color: c.days === 0 ? G : C.gray }}>{c.days === 0 ? "AAJ!" : c.days + " din baaki"}</div>
                     </>
                   ) : <div style={{ fontSize: 11, color: C.gray, fontWeight: 700 }}>DOB nahi</div>}
+                  {c.anniversary && <div style={{ fontSize: 10, fontWeight: 800, color: G, marginTop: 3 }}>💍 {fmtDob(c.anniversary)}</div>}
                 </div>
               </div>
               <div style={{ fontSize: 11, color: C.gray, marginTop: 6, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
@@ -13047,10 +13410,12 @@ const csv = [header, ...dataRows(shown)].map((r) => r.map((x) => '"' + String(cs
                 <button onClick={() => sendWish(c)} disabled={!c.dob || c.phone.length !== 10} style={{ flex: 1, padding: 9, border: "none", borderRadius: 8, background: c.dob ? "#25D366" : C.line, color: c.dob ? "#fff" : C.gray, fontWeight: 800, fontSize: 12, cursor: c.dob ? "pointer" : "not-allowed", fontFamily: "inherit" }}>🎂 WhatsApp Wish</button>
                 <a href={"tel:" + c.phone} style={{ padding: "9px 12px", border: "1.5px solid " + C.blue, borderRadius: 8, color: C.blue, fontWeight: 800, fontSize: 12, textDecoration: "none" }}>📞</a>
                 <button onClick={() => editDob(c)} style={{ padding: "9px 12px", border: "1.5px solid " + C.line, borderRadius: 8, background: "transparent", color: C.gray, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>✎ DOB</button>
+                <button onClick={() => editAnniversary(c)} style={{ padding: "9px 12px", border: "1.5px solid " + C.line, borderRadius: 8, background: "transparent", color: C.gray, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>✎ Anniversary</button>
                 <button onClick={() => toggleVip(c)} style={{ padding: "9px 12px", border: "1.5px solid " + (c.isVip ? C.gold : C.line), borderRadius: 8, background: c.isVip ? C.goldLight : "transparent", color: c.isVip ? C.goldText : C.gray, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>
   {c.isVip ? "👑 Remove VIP" : "👑 Make VIP"}
 </button>
               </div>
+              <CustomerDueActions C={C} isMobile={isMobile} phone={c.phone} name={c.name} dueOrders={c.dueOrdersForCustomer} />
             </div>
           );
         })}
