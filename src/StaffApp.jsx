@@ -7596,7 +7596,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     };
   };
 
-  const handlePlaceOrder = async (mode = payMode) => {
+  const handlePlaceOrder = async (requestedMode) => {
+    const mode = ["cash", "upi", "card", "due", "split"].includes(requestedMode) ? requestedMode : payMode;
     if (cartItems.length === 0 || lockRef.current) return;
     if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
     if (mode === "due" && canManagePartyDue && !partyId) {
@@ -8864,7 +8865,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             )}
             {(!existingOrder || addMoreMode) && (
               <div className="ep-pos-primary-actions">
-                <PrimaryButton className={`ep-pos-place-order${!addMoreMode && cartItems.length > 0 && billTotals.balance === 0 ? " is-paid-settle" : ""}`} onClick={handlePlaceOrder} disabled={cartItems.length === 0 || placing || advanceInvalid || partyPaidNowInvalid || (payMode === "due" && canManagePartyDue && !partyId)}>
+                <PrimaryButton className={`ep-pos-place-order${!addMoreMode && cartItems.length > 0 && billTotals.balance === 0 ? " is-paid-settle" : ""}`} onClick={() => handlePlaceOrder()} disabled={cartItems.length === 0 || placing || advanceInvalid || partyPaidNowInvalid || (payMode === "due" && canManagePartyDue && !partyId)}>
                   {placing ? <><Spinner /> {addMoreMode ? "Adding..." : "Placing..."}</> : addMoreMode ? "Add to Running KOT" : cartItems.length > 0 && billTotals.balance === 0 ? "Settle & Print Bill (PAID)" : payMode === "due" && canManagePartyDue ? `Save ${inr(partyDueAmount)} due & print` : "Place an Order"}
                 </PrimaryButton>
               </div>
