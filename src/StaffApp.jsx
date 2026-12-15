@@ -1824,6 +1824,176 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   line-height: 22px;
   text-align: center;
 }
+.ep-pos-root .ep-pos-search {
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 0 11px;
+  border: 1px solid rgba(100,116,139,.7) !important;
+  border-radius: 12px;
+  background: #131926 !important;
+  color: #94a3b8 !important;
+  box-shadow: none !important;
+}
+.ep-pos-root .ep-pos-search > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #94a3b8 !important;
+  box-shadow: none !important;
+}
+.ep-pos-root .ep-pos-search input {
+  min-width: 0;
+  border: 0 !important;
+  outline: 0;
+  background: transparent !important;
+  color: #f8fafc !important;
+  box-shadow: none !important;
+}
+.ep-pos-root .ep-pos-search input::placeholder { color: #94a3b8 !important; }
+.ep-pos-root .ep-pos-search button { border: 0 !important; background: transparent !important; color: #94a3b8 !important; }
+.ep-pos-root .ep-pos-fast-moving-chip,
+.ep-pos-root .ep-pos-often-together-chip {
+  border: 1px solid rgba(51,65,85,.6) !important;
+  border-radius: 999px !important;
+  background: #161d2b !important;
+  color: #e2e8f0 !important;
+  padding: 4px 12px !important;
+  font-size: 12px !important;
+}
+.ep-pos-root .ep-pos-fast-moving-chip:hover,
+.ep-pos-root .ep-pos-often-together-chip:hover { background: #1e293b !important; }
+.ep-pos-root .ep-pos-often-together-chip { height: 27px !important; padding: 0 12px !important; font-size: 11px !important; }
+.ep-pos-root .ep-pos-sidebar-panel .ep-pos-category-card,
+.ep-shell[data-command-theme] .ep-pos-root .ep-pos-sidebar-panel .ep-pos-category-card {
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: #cbd5e1 !important;
+}
+.ep-pos-root .ep-pos-sidebar-panel .ep-pos-category-card:hover,
+.ep-shell[data-command-theme] .ep-pos-root .ep-pos-sidebar-panel .ep-pos-category-card:hover {
+  border-color: transparent !important;
+  background: #161d2b !important;
+  color: #f8fafc !important;
+}
+.ep-pos-root .ep-pos-sidebar-panel .ep-pos-category-card[aria-pressed="true"],
+.ep-shell[data-command-theme] .ep-pos-root .ep-pos-sidebar-panel .ep-pos-category-card[aria-pressed="true"] {
+  border-color: rgba(249,115,22,.4) !important;
+  background: rgba(249,115,22,.15) !important;
+  color: #fdba74 !important;
+}
+.ep-pos-root .ep-pos-category-count {
+  min-width: fit-content !important;
+  height: auto !important;
+  padding: 2px 8px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: rgba(30,41,59,.9) !important;
+  color: #cbd5e1 !important;
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+}
+.ep-pos-root .ep-pos-sidebar-panel .ep-pos-category-card[aria-pressed="true"] .ep-pos-category-count {
+  background: rgba(30,41,59,.9) !important;
+  color: #cbd5e1 !important;
+}
+.ep-pos-root .ep-pos-card-size.pb-16 { margin-bottom: 24px; }
+.ep-pos-root .ep-pos-sidebar-table-grid .ep-pos-quick-table { min-height: 46px; height: 46px; }
+.ep-pos-root .ep-pos-order-header__actions button {
+  border: 1px solid rgba(51,65,85,.7) !important;
+  border-radius: 8px !important;
+  background: #161d2b !important;
+  color: #f1f5f9 !important;
+}
+.ep-pos-root .ep-pos-guest-control button,
+.ep-pos-root .ep-pos-guest-control input {
+  border-color: rgba(51,65,85,.7) !important;
+  border-radius: 7px !important;
+  background: #161d2b !important;
+  color: #f8fafc !important;
+}
+.ep-pos-root .ep-pos-guest-control button { font-weight: 800; }
+.ep-pos-root .ep-order-extras {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  grid-template-rows: minmax(44px, auto) !important;
+  gap: 6px !important;
+  padding: 2px 0 !important;
+  border-color: transparent !important;
+  background: transparent !important;
+}
+.ep-pos-root .ep-pos-detail-trigger,
+.ep-pos-root .ep-pos-advance-control {
+  box-sizing: border-box;
+  min-height: 44px !important;
+  border: 1px solid rgba(51,65,85,.7) !important;
+  border-radius: 9px !important;
+  background: #161d2b !important;
+  color: #f1f5f9 !important;
+}
+.ep-pos-root .ep-pos-detail-trigger strong { color: #fb923c !important; }
+.ep-pos-root .ep-pos-advance-control input { color: #f8fafc !important; }
+.ep-pos-root .ep-pos-cart-controls > div {
+  border-color: #334155 !important;
+  border-radius: 8px !important;
+  background: #161d2b !important;
+}
+.ep-pos-root .ep-pos-cart-controls > div button {
+  border: 0 !important;
+  background: transparent !important;
+  color: #e2e8f0 !important;
+}
+.ep-pos-root .ep-pos-cart-controls > div input {
+  border: 0 !important;
+  background: transparent !important;
+  color: #fff !important;
+  font-weight: 800 !important;
+}
+.ep-pos-root .ep-pos-quick-table.is-occupied span { color: #fbbf24; }
+.ep-pos-root .ep-pos-table-strip .ep-pos-quick-table {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 2px 5px !important;
+}
+.ep-pos-root .ep-pos-table-strip .ep-pos-quick-table strong { font-size: 10px !important; line-height: 12px !important; }
+.ep-pos-root .ep-pos-table-strip .ep-pos-quick-table span {
+  color: #cbd5e1 !important;
+  font-size: 9px !important;
+  line-height: 11px !important;
+}
+.ep-pos-root .ep-pos-table-strip .ep-pos-quick-table.is-occupied span { color: #fbbf24 !important; }
+.ep-pos-root .ep-pos-menu-card__name,
+.ep-pos-root .ep-pos-card-size-s .ep-pos-menu-card__name,
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name,
+.ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card__name {
+  display: -webkit-box !important;
+  min-height: 2.4rem !important;
+  max-height: 2.75rem !important;
+  overflow: hidden !important;
+  color: #f8fafc !important;
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em !important;
+  line-height: 1.375 !important;
+  text-overflow: ellipsis !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+  -webkit-box-orient: vertical !important;
+  -webkit-line-clamp: 2 !important;
+}
+.ep-pos-root .ep-pos-card-size-s .ep-pos-menu-card__name { font-size: 13.5px !important; }
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name { font-size: 15px !important; }
+.ep-pos-root .ep-pos-favourite {
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: #64748b !important;
+  box-shadow: none !important;
+}
+.ep-pos-root .ep-pos-favourite:hover { background: rgba(30,41,59,.8) !important; color: #cbd5e1 !important; }
+.ep-pos-root .ep-pos-favourite.is-pinned { background: transparent !important; color: #fbbf24 !important; }
 `;
 
 // ===========================================================================
@@ -5891,7 +6061,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     setOrderMode("dine_in");
     setDesktopTablePickerOpen(false);
   };
-  const renderDesktopTableTile = (tile, showTotals = false) => {
+  const renderDesktopTableTile = (tile, showTotals = false, compactStrip = false) => {
     const active = orderMode === "dine_in" && tableNumber === tile.tableNo;
     const occupied = tile.runningOrders.length > 0 || tile.cartOccupied;
     return (
@@ -5907,8 +6077,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       >
         {tile.cabinIndex >= 0 && <small>CABIN</small>}
         <strong>T{tile.tableNo}</strong>
-        <span>{showTotals ? (occupied ? "Occupied" : "Available") : `${occupied ? "Occupied" : "Available"} · ${inr(tile.total)}`}</span>
-        {showTotals && <span>{inr(tile.total)}</span>}
+        <span>{compactStrip ? (occupied ? inr(tile.total) : "Avail") : showTotals ? (occupied ? "Occupied" : "Available") : `${occupied ? "Occupied" : "Available"} · ${inr(tile.total)}`}</span>
+        {showTotals && !compactStrip && <span>{inr(tile.total)}</span>}
       </button>
     );
   };
@@ -7579,7 +7749,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         <div className="ep-billing-menu-column ep-pos-menu-column" style={{ display: isMobile && mobileBillingTab !== "menu" ? "none" : "flex", height: isMobile ? "100%" : "100%", flex: isMobile ? "1 1 auto" : "1 1 auto" }}>
           <div className="ep-pos-table-strip" style={{ display: "none" }} aria-label="Quick table selection">
             <div className="ep-pos-table-strip__items">
-              {desktopTableTiles.map(tile => renderDesktopTableTile(tile))}
+              {desktopTableTiles.map(tile => renderDesktopTableTile(tile, false, true))}
               <button
                 type="button"
                 className={`ep-pos-quick-table is-parcel${orderMode === "takeaway" ? " is-active" : ""}`}
@@ -7670,7 +7840,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             <div className="ep-pos-fast-moving" style={{ display: "flex", alignItems: "center", gap: 7, overflowX: "auto", padding: "5px 0", width: "100%", flex: "0 0 auto" }} aria-label="Fast Moving dishes">
               <strong style={{ color: C.gold, fontSize: 11, whiteSpace: "nowrap" }}>⚡ Fast Moving</strong>
               {fastMovingItems.map(item => (
-                <button key={`fast-${item.id}`} type="button" onClick={() => addMenuItem(item)} style={{ flex: "0 0 auto", border: `1px solid ${C.line}`, borderRadius: 18, padding: "6px 10px", background: C.card, color: C.ink, fontSize: 11, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
+                <button key={`fast-${item.id}`} type="button" className="ep-pos-fast-moving-chip" onClick={() => addMenuItem(item)} style={{ flex: "0 0 auto", border: `1px solid ${C.line}`, borderRadius: 18, padding: "6px 10px", background: C.card, color: C.ink, fontSize: 11, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
                   {item.favorite ? "⭐ " : ""}{item.name} · {inr(activeMenuPrice(item.price))}
                 </button>
               ))}
@@ -7680,7 +7850,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             <div className="ep-pos-often-together" aria-label="Often ordered together" style={{ height: 34, minHeight: 34, maxHeight: 34, width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", gap: 6, overflowX: "auto", overflowY: "hidden", flexWrap: "nowrap", whiteSpace: "nowrap", flex: "0 0 34px" }}>
               <strong style={{ flex: "0 0 auto", color: C.gold, fontSize: 10, whiteSpace: "nowrap" }}>💡 Often together:</strong>
               {suggestedUpsellItems.map(item => (
-                <button key={`upsell-${item.id}`} type="button" onClick={() => addUpsellSuggestion(item)} style={{ height: 27, flex: "0 0 auto", padding: "0 9px", border: `1px solid ${C.line}`, borderRadius: 16, background: C.card, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
+                <button key={`upsell-${item.id}`} type="button" className="ep-pos-often-together-chip" onClick={() => addUpsellSuggestion(item)} style={{ height: 27, flex: "0 0 auto", padding: "0 9px", border: `1px solid ${C.line}`, borderRadius: 16, background: C.card, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
                   + {item.name} · {inr(activeMenuPrice(upsellBasePrice(item)))}
                 </button>
               ))}
