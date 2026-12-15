@@ -1,6 +1,7 @@
 import React, { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addDoc, collection, doc, getDoc, getDocs, onSnapshot } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
+import { cashReconciliation, dayCloseFigures, salesByPaymentMode, toLocalDateKey } from "./dayCloseMath";
 
 const OWNER_DARK = "#110C09";
 const OWNER_SURFACE = "#1C1613";
@@ -73,21 +74,6 @@ function readStoredJson(key, fallback) {
   }
 }
 
-function toLocalDateKey(value) {
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  let date;
-  try {
-    date = value && typeof value.toDate === "function" ? value.toDate() : new Date(value);
-  } catch {
-    return "";
-  }
-  if (!date || Number.isNaN(date.getTime())) return "";
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 function todayKey() {
   return toLocalDateKey(new Date());
 }
@@ -108,68 +94,31 @@ function readCashCount(day) {
   }
 }
 
-function amountOf(record = {}) {
-  const value = record.amount ?? record.amountPaid ?? record.paidAmount ?? record.cashAmount ?? record.paymentAmount ?? record.advanceAmount ?? record.value;
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount : 0;
-}
-
-function dateOf(record = {}, fallback = "") {
-  return record.timestamp ?? record.createdAt ?? record.paidAt ?? record.date ?? record.at ?? fallback;
-}
-
-function methodOf(record = {}) {
-  return String(record.paymentMethod ?? record.paymentMode ?? record.method ?? record.mode ?? record.paymentType ?? record.payment ?? "").toLowerCase();
-}
-
-function isCash(record = {}) {
-  return record.cash === true || record.isCash === true || /cash/.test(methodOf(record));
-}
-
 function rowsFromSnapshot(snapshot) {
   return snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
 }
 
-function historyEntries(record, keys) {
-  for (const key of keys) {
-    if (Array.isArray(record?.[key]) && record[key].length) return record[key];
-  }
-  return [];
+function closeSales(record = {}) {
+  const cash = Number(record.cash) || 0;
+  const upi = Number(record.upi) || 0;
+  const card = Number(record.card) || 0;
+  const due = Number(record.due) || 0;
+  const revenue = Number(record.revenue);
+  return { cash, upi, card, due, bikri: Number.isFinite(revenue) ? revenue : cash + upi + card + due };
 }
 
-function cashAmountForToday(entries, day = todayKey(), fallbackDate = "") {
-  return (entries || []).reduce((total, entry) => {
-    const entryDate = dateOf(entry, entry._fallbackDate || fallbackDate);
-    return toLocalDateKey(entryDate) === day && isCash(entry) ? total + amountOf(entry) : total;
-  }, 0);
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[character]));
 }
 
-function salesByPaymentMode(orders, day = todayKey()) {
-  const totals = { cash: 0, upi: 0, card: 0, other: 0, all: 0 };
-  for (const order of orders || []) {
-    if (order.status === "cancelled" || order.paid === false && Number(order.amountPaid || order.advanceReceived || 0) <= 0) continue;
-    const paymentDate = dateOf(order);
-    if (toLocalDateKey(paymentDate) !== day) continue;
-    const paymentRows = historyEntries(order, ["payments", "paymentHistory", "transactions"]);
-    const transactions = paymentRows.length ? paymentRows : [{
-      ...order,
-      amount: order.amountPaid ?? order.advanceReceived ?? (order.paid ? order.finalTotal ?? order.total : 0),
-      paymentMethod: order.paymentMethod ?? order.paymentMode ?? order.payment,
-      date: paymentDate,
-    }];
-    for (const transaction of transactions) {
-      if (toLocalDateKey(dateOf(transaction, paymentDate)) !== day) continue;
-      const amount = amountOf(transaction);
-      if (amount <= 0) continue;
-      const method = methodOf(transaction);
-      const mode = /cash/.test(method) ? "cash"
-        : /upi|phonepe|gpay|google.?pay|paytm/.test(method) ? "upi"
-          : /card|debit|credit/.test(method) ? "card" : "other";
-      totals[mode] += amount;
-      totals.all += amount;
-    }
-  }
-  return totals;
+function csvText(rows) {
+  return rows.map((row) => row.map((cell) => {
+    let value = String(cell ?? "");
+    if (typeof cell === "string" && /^[=+\-@\t\r]/.test(value)) value = `'${value}`;
+    return `"${value.replaceAll('"', '""')}"`;
+  }).join(",")).join("\r\n");
 }
 
 function downloadText(filename, mimeType, text) {
@@ -364,18 +313,26 @@ function AuditObserver({ threshold, onError }) {
 }
 
 function DayClosePanel({ dailyOrders, orderLoadError }) {
-  const [ancillary, setAncillary] = useState({ vendors: [], attendance: [], expenses: [] });
-  const [sourceWarnings, setSourceWarnings] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [closeRecords, setCloseRecords] = useState([]);
   const [day, setDay] = useState(todayKey);
   const [actualCash, setActualCash] = useState(() => readCashCount(todayKey()));
+  const [openingCash, setOpeningCash] = useState("");
+  const [cashOut, setCashOut] = useState("");
+  const [cashOutNote, setCashOutNote] = useState("");
+  const [viewMode, setViewMode] = useState("day");
+  const [month, setMonth] = useState(() => todayKey().slice(0, 7));
   const [loadError, setLoadError] = useState("");
-  const [cashSaveError, setCashSaveError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("");
 
   const selectDay = (nextDay) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDay)) return;
     setDay(nextDay);
-    setActualCash(readCashCount(nextDay));
-    setCashSaveError("");
+    setViewMode("day");
+    setSaveStatus("");
+    setActionError("");
   };
 
   const updateActualCash = (value) => {
@@ -383,67 +340,223 @@ function DayClosePanel({ dailyOrders, orderLoadError }) {
     try {
       if (value === "") window.localStorage.removeItem(`${CASH_COUNT_STORAGE_KEY}_${day}`);
       else window.localStorage.setItem(`${CASH_COUNT_STORAGE_KEY}_${day}`, value);
-      setCashSaveError("");
     } catch (error) {
       console.error("Could not save physical cash count:", error);
-      setCashSaveError("Cash count could not be saved on this device.");
+      setActionError("Cash count could not be saved on this device.");
     }
   };
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const names = ["vendors", "attendance", "expenses"];
-      const results = await Promise.allSettled(names.map((name) => getDocs(collection(db, name))));
-      if (cancelled) return;
-      const next = { vendors: [], attendance: [], expenses: [] };
-      const warnings = [];
-      results.forEach((result, index) => {
-        const name = names[index];
-        if (result.status === "fulfilled") next[name] = rowsFromSnapshot(result.value);
-        else {
-          warnings.push(`${name}: ${result.reason?.message || "unavailable"}`);
-          console.error(`Could not load ${name} for day close:`, result.reason);
+      try {
+        const snapshot = await getDocs(collection(db, "expenses"));
+        if (!cancelled) {
+          setExpenses(rowsFromSnapshot(snapshot));
+          setLoadError("");
         }
-      });
-      setAncillary(next);
-      setSourceWarnings(warnings);
-      if (warnings.length) setLoadError("Some cash outflow sources are unavailable; verify the totals before closing.");
+      } catch (error) {
+        console.error("Could not load expenses for day close:", error);
+        if (!cancelled) setLoadError(`Expenses unavailable: ${error.message || "permission or network error"}`);
+      }
     };
-    try { load().catch((error) => { console.error("Day-close data load failed:", error); if (!cancelled) setLoadError(error.message || "Could not load day-close data."); }); }
-    catch (error) { console.error("Day-close data load failed:", error); setLoadError(error.message || "Could not load day-close data."); }
+    load();
     return () => { cancelled = true; };
   }, []);
 
-  const figures = useMemo(() => {
-    const sales = salesByPaymentMode(dailyOrders, day);
-    const vendorEntries = ancillary.vendors.flatMap((vendor) => {
-      const entries = historyEntries(vendor, ["recordedPayments", "payments", "paymentHistory"]);
-      return entries.map((entry) => ({ ...entry, _fallbackDate: vendor.date || vendor.updatedAt }));
-    });
-    const expenses = ancillary.expenses;
-    const vendorExpenseEntries = expenses.filter((entry) => /vendor/.test(`${entry.type || ""} ${entry.category || ""} ${entry.description || ""}`));
-    const vendorCash = vendorEntries.length
-      ? cashAmountForToday(vendorEntries, day)
-      : cashAmountForToday(vendorExpenseEntries, day);
-    const attendanceEntries = ancillary.attendance.flatMap((record) => {
-      const entries = historyEntries(record, ["advances", "advanceHistory", "advancePayments"]);
-      return entries.map((entry) => ({ ...entry, _fallbackDate: record.date || record.day }));
-    });
-    const advanceExpenseEntries = expenses.filter((entry) => /staff.?advance|employee.?advance/.test(`${entry.type || ""} ${entry.category || ""} ${entry.description || ""}`));
-    const staffAdvances = advanceExpenseEntries.length
-      ? cashAmountForToday(advanceExpenseEntries, day)
-      : cashAmountForToday(attendanceEntries, day);
-    const payrollExpenses = expenses.filter((entry) => /payroll|salary|wages/.test(`${entry.type || ""} ${entry.category || ""} ${entry.description || ""}`));
-    const dailyPayroll = payrollExpenses.reduce((sum, entry) =>
-      toLocalDateKey(dateOf(entry, entry.id)) === day ? sum + amountOf(entry) : sum, 0
-    );
-    return { sales, vendorCash, staffAdvances, dailyPayroll };
-  }, [ancillary, dailyOrders, day]);
+  useEffect(() => {
+    let unsubscribe;
+    try {
+      unsubscribe = onSnapshot(collection(db, "dayClose"), (snapshot) => {
+        setCloseRecords(rowsFromSnapshot(snapshot));
+      }, (error) => {
+        console.error("Could not load Day Close history:", error);
+        setLoadError(`Day Close history unavailable: ${error.message || "permission or network error"}`);
+      });
+    } catch (error) {
+      console.error("Could not subscribe to Day Close history:", error);
+      setLoadError(`Day Close history unavailable: ${error.message || "browser or Firestore error"}`);
+    }
+    return () => {
+      try { if (unsubscribe) unsubscribe(); }
+      catch (error) { console.warn("Could not stop Day Close listener:", error); }
+    };
+  }, []);
 
-  const expectedCash = figures.sales.cash - figures.vendorCash - figures.staffAdvances;
-  const counted = actualCash === "" ? null : Number(actualCash);
-  const variance = counted == null || !Number.isFinite(counted) ? null : counted - expectedCash;
+  useEffect(() => {
+    const saved = closeRecords.find((record) => record.date === day);
+    const previous = closeRecords.find((record) => record.date === offsetDayKey(day, -1));
+    setOpeningCash(String(saved?.openingCash ?? previous?.remainingCash ?? "0"));
+    setActualCash(saved?.countedCash == null ? readCashCount(day) : String(saved.countedCash));
+    setCashOut(saved?.cashOut == null ? "" : String(saved.cashOut));
+    setCashOutNote(String(saved?.cashOutNote || ""));
+  }, [closeRecords, day]);
+
+  const figures = useMemo(() => dayCloseFigures(dailyOrders, expenses, day), [dailyOrders, expenses, day]);
+  const { opening, counted, systemCash, fark: variance, remainingCash } = cashReconciliation(figures, openingCash, actualCash, cashOut);
+  const currentRecord = {
+    date: day,
+    revenue: figures.sales.bikri,
+    cash: figures.sales.cash,
+    upi: figures.sales.upi,
+    card: figures.sales.card,
+    due: figures.sales.due,
+    expenses: figures.totalKharcha,
+    cashExpenses: figures.cashKharcha,
+    upiExpenses: figures.upiKharcha,
+    profit: figures.netProfit,
+    openingCash: opening,
+    systemCash,
+    expectedCash: systemCash,
+    countedCash: counted,
+    fark: variance,
+    cashDiff: variance,
+    cashOut: Number(cashOut) || 0,
+    cashOutNote: cashOutNote.trim(),
+    remainingCash,
+  };
+  const monthRecords = closeRecords.filter((record) => String(record.date || "").startsWith(month))
+    .sort((left, right) => String(right.date).localeCompare(String(left.date)));
+  const monthTotals = monthRecords.reduce((totals, record) => {
+    const sales = closeSales(record);
+    totals.bikri += sales.bikri;
+    totals.cash += sales.cash;
+    totals.upi += sales.upi;
+    totals.kharcha += Number(record.expenses) || 0;
+    totals.cashOut += Number(record.cashOut) || 0;
+    totals.fark += Number(record.fark ?? record.cashDiff) || 0;
+    return totals;
+  }, { bikri: 0, cash: 0, upi: 0, kharcha: 0, cashOut: 0, fark: 0 });
+
+  const reportLines = (record) => {
+    const sales = closeSales(record);
+    const expensesTotal = Number(record.expenses) || 0;
+    const cashExpense = Number(record.cashExpenses) || 0;
+    const upiExpense = Number(record.upiExpenses) || Math.max(0, expensesTotal - cashExpense);
+    const profit = Number(record.profit ?? sales.bikri - expensesTotal) || 0;
+    const system = Number(record.systemCash ?? record.expectedCash) || 0;
+    const varianceValue = Number(record.fark ?? record.cashDiff) || 0;
+    const note = record.cashOutNote ? ` (${record.cashOutNote})` : "";
+    return [
+      "Eat & Park — Day Close Report",
+      `Date: ${record.date}`,
+      `Total Sales (Bikri): ${formatRupees(sales.bikri)}`,
+      `Cash ${formatRupees(sales.cash)} | UPI ${formatRupees(sales.upi)} | Card ${formatRupees(sales.card)} | Due ${formatRupees(sales.due)}`,
+      `Total Kharcha: ${formatRupees(expensesTotal)} — Cash ${formatRupees(cashExpense)} | UPI ${formatRupees(upiExpense)}`,
+      `Net Profit: ${formatRupees(profit)}`,
+      `Opening Cash ${formatRupees(Number(record.openingCash) || 0)} | System Cash ${formatRupees(system)} | Counted Cash ${formatRupees(Number(record.countedCash) || 0)} | Fark ${formatRupees(varianceValue)}`,
+      `Cash Out (Owner Handover): ${formatRupees(Number(record.cashOut) || 0)}${note}`,
+      `Remaining Cash (Next Day Opening): ${formatRupees(Number(record.remainingCash) || 0)}`,
+    ];
+  };
+  const shareRecord = (record) => {
+    try {
+      const popup = window.open(`https://wa.me/?text=${encodeURIComponent(reportLines(record).join("\n"))}`, "_blank");
+      if (!popup) throw new Error("WhatsApp could not be opened; allow pop-ups and try again.");
+      setActionError("");
+    } catch (error) {
+      console.error("Day Close WhatsApp share failed:", error);
+      setActionError(error.message || "Could not share the Day Close report.");
+    }
+  };
+  const monthMessage = () => [
+    `Eat & Park — Day Close · ${month}`,
+    `Monthly Bikri: ${formatRupees(monthTotals.bikri)}`,
+    `Cash Sales: ${formatRupees(monthTotals.cash)} | UPI Sales: ${formatRupees(monthTotals.upi)}`,
+    `Total Kharcha: ${formatRupees(monthTotals.kharcha)}`,
+    `Total Cash Out: ${formatRupees(monthTotals.cashOut)} | Net Fark: ${formatRupees(monthTotals.fark)}`,
+  ].join("\n");
+  const printReport = (records, title, includeSummary = records.length > 1) => {
+    try {
+      const popup = window.open("", "_blank");
+      if (!popup) throw new Error("Print window was blocked; allow pop-ups and try again.");
+      const content = records.map((record) => {
+        const sales = closeSales(record);
+        const expense = Number(record.expenses) || 0;
+        return `<tr><td>${escapeHtml(record.date)}</td><td>${escapeHtml(formatRupees(sales.bikri))}</td><td>${escapeHtml(formatRupees(sales.cash))}</td><td>${escapeHtml(formatRupees(sales.upi))}</td><td>${escapeHtml(formatRupees(sales.card))}</td><td>${escapeHtml(formatRupees(sales.due))}</td><td>${escapeHtml(formatRupees(expense))}</td><td>${escapeHtml(formatRupees(Number(record.cashOut) || 0))}</td><td>${escapeHtml(formatRupees(Number(record.fark ?? record.cashDiff) || 0))}</td></tr>`;
+      }).join("");
+      const summary = includeSummary
+        ? `<p>Monthly Bikri ${escapeHtml(formatRupees(monthTotals.bikri))} · Cash ${escapeHtml(formatRupees(monthTotals.cash))} · UPI ${escapeHtml(formatRupees(monthTotals.upi))} · Kharcha ${escapeHtml(formatRupees(monthTotals.kharcha))} · Cash Out ${escapeHtml(formatRupees(monthTotals.cashOut))} · Net Fark ${escapeHtml(formatRupees(monthTotals.fark))}</p>`
+        : "";
+      const detail = records.length === 1
+        ? `<table style="margin-top:16px"><tbody><tr><th>Opening Cash</th><td>${escapeHtml(formatRupees(Number(records[0].openingCash) || 0))}</td><th>System Cash</th><td>${escapeHtml(formatRupees(Number(records[0].systemCash ?? records[0].expectedCash) || 0))}</td></tr><tr><th>Counted Cash</th><td>${escapeHtml(formatRupees(Number(records[0].countedCash) || 0))}</td><th>Fark</th><td>${escapeHtml(formatRupees(Number(records[0].fark ?? records[0].cashDiff) || 0))}</td></tr><tr><th>Net Profit</th><td>${escapeHtml(formatRupees(Number(records[0].profit) || 0))}</td><th>Cash Out</th><td>${escapeHtml(formatRupees(Number(records[0].cashOut) || 0))}${records[0].cashOutNote ? ` · ${escapeHtml(records[0].cashOutNote)}` : ""}</td></tr><tr><th>Remaining Cash (Next Day Opening)</th><td colspan="3">${escapeHtml(formatRupees(Number(records[0].remainingCash) || 0))}</td></tr></tbody></table>`
+        : "";
+      popup.document.open();
+      popup.document.write(`<!doctype html><html><head><title>${escapeHtml(title)}</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:14px Arial,sans-serif;max-width:1000px;margin:28px auto;padding:16px;color:#22160f}h1{font-size:22px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}th,td{text-align:right;border-bottom:1px solid #ccc;padding:8px 5px}th:first-child,td:first-child{text-align:left}th{background:#eee}@media print{body{margin:0;max-width:none}}</style></head><body><h1>Eat &amp; Park — Day Close Report</h1><p>${escapeHtml(title)}</p>${summary}<table><thead><tr><th>Date</th><th>Bikri</th><th>Cash</th><th>UPI</th><th>Card</th><th>Due</th><th>Kharcha</th><th>Cash Out</th><th>Fark</th></tr></thead><tbody>${content || "<tr><td colspan='9'>No closed days for this period.</td></tr>"}</tbody></table>${detail}<script>window.onload=()=>window.print()</script></body></html>`);
+      popup.document.close();
+      setActionError("");
+    } catch (error) {
+      console.error("Day Close print failed:", error);
+      setActionError(error.message || "Could not open the Day Close print report.");
+    }
+  };
+  const exportRecords = (records, filename) => {
+    const rows = [["Date", "Bikri", "Cash Sales", "UPI Sales", "Card Sales", "Due", "Kharcha", "Cash Kharcha", "UPI Kharcha", "Net Profit", "Opening Cash", "System Cash", "Counted Cash", "Fark", "Cash Out", "Cash Out Note", "Remaining Cash (Next Day Opening)"]];
+    records.forEach((record) => {
+      const sales = closeSales(record);
+      rows.push([
+        record.date, sales.bikri, sales.cash, sales.upi, sales.card, sales.due,
+        Number(record.expenses) || 0, Number(record.cashExpenses) || 0, Number(record.upiExpenses) || 0,
+        Number(record.profit) || 0, Number(record.openingCash) || 0,
+        Number(record.systemCash ?? record.expectedCash) || 0, Number(record.countedCash) || 0,
+        Number(record.fark ?? record.cashDiff) || 0, Number(record.cashOut) || 0,
+        record.cashOutNote || "", Number(record.remainingCash) || 0,
+      ]);
+    });
+    downloadText(filename, "text/csv;charset=utf-8", csvText(rows));
+  };
+  const monthLabel = new Date(`${month}-01T00:00:00`).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+  const saveDayClose = async () => {
+    if (saveBusy) return;
+    setSaveBusy(true);
+    setSaveStatus("");
+    setActionError("");
+    try {
+      const [ordersSnapshot, expensesSnapshot] = await Promise.all([
+        getDocs(collection(db, "orders")),
+        getDocs(collection(db, "expenses")),
+      ]);
+      const freshFigures = dayCloseFigures(rowsFromSnapshot(ordersSnapshot), rowsFromSnapshot(expensesSnapshot), day);
+      const {
+        opening: freshOpening,
+        counted: freshCounted,
+        systemCash: freshSystemCash,
+        fark: freshFark,
+        remainingCash: freshRemaining,
+      } = cashReconciliation(freshFigures, openingCash, actualCash, cashOut);
+      const record = {
+        date: day,
+        revenue: freshFigures.sales.bikri,
+        cash: freshFigures.sales.cash,
+        upi: freshFigures.sales.upi,
+        card: freshFigures.sales.card,
+        due: freshFigures.sales.due,
+        otherSales: freshFigures.sales.other,
+        expenses: freshFigures.totalKharcha,
+        cashExpenses: freshFigures.cashKharcha,
+        upiExpenses: freshFigures.upiKharcha,
+        profit: freshFigures.netProfit,
+        openingCash: freshOpening,
+        systemCash: freshSystemCash,
+        expectedCash: freshSystemCash,
+        countedCash: freshCounted,
+        fark: freshFark,
+        cashDiff: freshFark,
+        cashOut: Number(cashOut) || 0,
+        cashOutNote: cashOutNote.trim(),
+        remainingCash: freshRemaining,
+        at: Date.now(),
+      };
+      await setDoc(doc(db, "dayClose", day), record);
+      setSaveStatus(`Day Close saved for ${day} with the latest orders and expenses.`);
+      setLoadError("");
+    } catch (error) {
+      console.error("Day Close save failed:", error);
+      setActionError(`Day Close could not be saved: ${error.message || "permission or network error"}`);
+    } finally {
+      setSaveBusy(false);
+    }
+  };
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
@@ -457,34 +570,127 @@ function DayClosePanel({ dailyOrders, orderLoadError }) {
           <button type="button" aria-pressed={day === offsetDayKey(todayKey(), -1)} onClick={() => selectDay(offsetDayKey(todayKey(), -1))} style={{ ...actionStyle, background: day === offsetDayKey(todayKey(), -1) ? OWNER_ORANGE : OWNER_DARK, color: day === offsetDayKey(todayKey(), -1) ? OWNER_DARK : "#FDBA74" }}>Yesterday</button>
         </div>
         <div style={{ color: "#FDBA74", fontWeight: 900, fontSize: 18 }}>Day Close · {day}</div>
-        <div style={{ color: OWNER_MUTED, fontSize: 12, marginTop: 4 }}>Expected cash = cash sales − cash vendor payments − cash staff advances.</div>
+        <div style={{ color: OWNER_MUTED, fontSize: 12, marginTop: 4 }}>System Cash uses opening cash + cash sales − cash-only expenses. UPI expenses do not reduce drawer cash.</div>
         {(orderLoadError || loadError) && <div role="alert" style={{ color: "#FCA5A5", fontSize: 12, marginTop: 8 }}>{orderLoadError || loadError}</div>}
-        {sourceWarnings.length > 0 && <div style={{ color: "#FDBA74", fontSize: 11, marginTop: 6 }}>{sourceWarnings.join(" · ")}</div>}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, marginTop: 14 }}>
           {[
             ["Cash sales", figures.sales.cash],
-            ["Cash vendor payments", figures.vendorCash],
-            ["Cash staff advances", figures.staffAdvances],
-            ["Expected cash drawer", expectedCash],
             ["UPI sales", figures.sales.upi],
             ["Card sales", figures.sales.card],
+            ["Due sales", figures.sales.due],
+            ["Total Bikri", figures.sales.bikri],
+            ["Total Kharcha", figures.totalKharcha],
+            ["Cash Kharcha", figures.cashKharcha],
+            ["UPI Kharcha", figures.upiKharcha],
           ].map(([label, amount]) => (
             <div key={label} style={{ ...cardStyle, padding: 11, background: OWNER_DARK }}>
               <div style={{ color: OWNER_MUTED, fontSize: 11, fontWeight: 700 }}>{label}</div>
-              <div style={{ color: label === "Expected cash drawer" ? "#FDBA74" : "#fff", fontSize: 18, fontWeight: 900, marginTop: 4 }}>{formatRupees(amount)}</div>
+              <div style={{ color: label === "Cash Kharcha" ? "#FDBA74" : "#fff", fontSize: 18, fontWeight: 900, marginTop: 4 }}>{formatRupees(amount)}</div>
             </div>
           ))}
         </div>
-        <label style={{ display: "block", maxWidth: 320, marginTop: 14, color: OWNER_TEXT, fontSize: 12, fontWeight: 800 }}>
-          Actual physical cash counted (₹)
-          <input type="number" min="0" step="0.01" value={actualCash} onChange={(event) => updateActualCash(event.target.value)} style={{ ...fieldStyle, marginTop: 5 }} />
-        </label>
-        {cashSaveError && <div role="alert" style={{ color: "#FCA5A5", fontSize: 11, marginTop: 6 }}>{cashSaveError}</div>}
-        {variance != null && (
-          <div role="status" style={{ marginTop: 10, padding: 10, borderRadius: 8, background: variance >= 0 ? "#12351F" : "#471C18", color: variance >= 0 ? "#86EFAC" : "#FCA5A5", fontWeight: 900 }}>
-            {variance >= 0 ? "Surplus" : "Shortage"}: {formatRupees(Math.abs(variance))}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, marginTop: 12 }}>
+          <label style={{ color: OWNER_TEXT, fontSize: 12, fontWeight: 800 }}>OPENING CASH (₹)
+            <input aria-label="Opening cash" type="number" min="0" step="0.01" value={openingCash} onChange={(event) => setOpeningCash(event.target.value)} style={{ ...fieldStyle, marginTop: 5 }} />
+          </label>
+          <label style={{ color: OWNER_TEXT, fontSize: 12, fontWeight: 800 }}>COUNTED CASH (₹)
+            <input aria-label="Counted cash" type="number" min="0" step="0.01" value={actualCash} onChange={(event) => updateActualCash(event.target.value)} style={{ ...fieldStyle, marginTop: 5 }} />
+          </label>
+          <label style={{ color: OWNER_TEXT, fontSize: 12, fontWeight: 800 }}>CASH OUT (₹)
+            <input aria-label="Cash out" type="number" min="0" step="0.01" value={cashOut} onChange={(event) => setCashOut(event.target.value)} style={{ ...fieldStyle, marginTop: 5 }} />
+          </label>
+          <label style={{ color: OWNER_TEXT, fontSize: 12, fontWeight: 800 }}>Cash out note (optional)
+            <input aria-label="Cash out note" value={cashOutNote} onChange={(event) => setCashOutNote(event.target.value)} placeholder="Owner cash out" style={{ ...fieldStyle, marginTop: 5 }} />
+          </label>
+        </div>
+        <div style={{ marginTop: 12, color: OWNER_MUTED, fontSize: 12 }}>
+          <strong style={{ color: "#FDBA74" }}>System Cash: {formatRupees(systemCash)}</strong>
+          <div style={{ marginTop: 3 }}>Opening {formatRupees(opening)} + Cash Sales {formatRupees(figures.sales.cash)} - Cash Kharcha {formatRupees(figures.cashKharcha)} = {formatRupees(systemCash)}</div>
+        </div>
+        <div role="status" style={{ marginTop: 9, padding: 10, borderRadius: 8, background: variance == null || variance >= 0 ? "#12351F" : "#471C18", color: variance == null || variance >= 0 ? "#86EFAC" : "#FCA5A5", fontWeight: 900 }}>
+          Fark: {variance == null ? "Counted cash not entered" : formatRupees(variance)}
+        </div>
+        <div role="status" style={{ marginTop: 8, padding: 10, borderRadius: 8, background: OWNER_DARK, color: OWNER_TEXT, fontWeight: 800 }}>
+          Remaining Cash (Next Day Opening): {formatRupees(remainingCash)}
+          <span style={{ color: OWNER_MUTED, fontWeight: 500 }}> · Counted cash (or System Cash if blank) − Cash Out</span>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 13 }}>
+          <button type="button" disabled={saveBusy} onClick={saveDayClose} style={{ ...actionStyle, background: OWNER_ORANGE, color: OWNER_DARK, opacity: saveBusy ? 0.6 : 1 }}>
+            {saveBusy ? "Saving Day Close…" : "Aaj ka din band karo"}
+          </button>
+          <button type="button" onClick={() => shareRecord(currentRecord)} style={actionStyle}>WhatsApp</button>
+          <button type="button" onClick={() => printReport([currentRecord], `Day-wise · ${day}`)} style={actionStyle}>PDF / Print</button>
+          <button type="button" onClick={() => exportRecords([currentRecord], `eat-park-day-close-${day}.csv`)} style={actionStyle}>Excel</button>
+        </div>
+        {saveStatus && <div role="status" style={{ color: "#86EFAC", fontSize: 12, marginTop: 8 }}>{saveStatus}</div>}
+        {actionError && <div role="alert" style={{ color: "#FCA5A5", fontSize: 12, marginTop: 8 }}>{actionError}</div>}
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid #493326" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "end", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ color: "#FDBA74", fontWeight: 900, fontSize: 16 }}>Day Close History</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" aria-pressed={viewMode === "day"} onClick={() => setViewMode("day")} style={{ ...actionStyle, background: viewMode === "day" ? OWNER_ORANGE : OWNER_DARK, color: viewMode === "day" ? OWNER_DARK : "#FDBA74" }}>Day-wise</button>
+              <button type="button" aria-pressed={viewMode === "month"} onClick={() => setViewMode("month")} style={{ ...actionStyle, background: viewMode === "month" ? OWNER_ORANGE : OWNER_DARK, color: viewMode === "month" ? OWNER_DARK : "#FDBA74" }}>Month-wise</button>
+            </div>
           </div>
-        )}
+          {viewMode === "day" ? (
+            <div style={{ marginTop: 10 }}>
+              <div style={{ color: OWNER_MUTED, fontSize: 11 }}>Selected day: {day} · {closeRecords.some((record) => record.date === day) ? "Saved record available" : "Not saved yet"}</div>
+              {closeRecords.filter((record) => record.date === day).map((record) => (
+                <div key={record.id} style={{ ...cardStyle, marginTop: 8, padding: 10 }}>
+                  <div style={{ fontSize: 12 }}>Saved {formatRupees(record.revenue)} Bikri · Fark {formatRupees(record.fark ?? record.cashDiff)} · Cash Out {formatRupees(record.cashOut)}</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                    <button type="button" onClick={() => shareRecord(record)} style={actionStyle}>WhatsApp</button>
+                    <button type="button" onClick={() => printReport([record], `Day-wise · ${record.date}`)} style={actionStyle}>PDF / Print</button>
+                    <button type="button" onClick={() => exportRecords([record], `eat-park-day-close-${record.date}.csv`)} style={actionStyle}>Excel</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ marginTop: 10 }}>
+              <label style={{ display: "grid", gap: 4, maxWidth: 220, color: OWNER_TEXT, fontSize: 11, fontWeight: 800 }}>
+                Month
+                <input aria-label="Day Close month" type="month" value={month} onChange={(event) => setMonth(event.target.value)} style={fieldStyle} />
+              </label>
+              <div style={{ ...cardStyle, marginTop: 10, borderColor: OWNER_ORANGE }}>
+                <strong style={{ color: "#FDBA74" }}>Monthly Totals Summary · {monthLabel}</strong>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginTop: 9, fontSize: 12 }}>
+                  <span>Total Bikri: <strong>{formatRupees(monthTotals.bikri)}</strong></span>
+                  <span>Cash Sales: <strong>{formatRupees(monthTotals.cash)}</strong></span>
+                  <span>UPI Sales: <strong>{formatRupees(monthTotals.upi)}</strong></span>
+                  <span>Total Kharcha: <strong>{formatRupees(monthTotals.kharcha)}</strong></span>
+                  <span>Total Cash Out: <strong>{formatRupees(monthTotals.cashOut)}</strong></span>
+                  <span>Net Fark: <strong>{formatRupees(monthTotals.fark)}</strong></span>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "9px 0" }}>
+                <button type="button" onClick={() => { const popup = window.open(`https://wa.me/?text=${encodeURIComponent(monthMessage())}`, "_blank"); if (!popup) setActionError("WhatsApp could not be opened; allow pop-ups and try again."); }} style={actionStyle}>WhatsApp</button>
+                <button type="button" onClick={() => printReport(monthRecords, `Month-wise · ${monthLabel}`, true)} style={actionStyle}>PDF / Print</button>
+                <button type="button" onClick={() => exportRecords(monthRecords, `eat-park-day-close-${month}.csv`)} style={actionStyle}>Excel</button>
+              </div>
+              <div style={{ display: "grid", gap: 7 }}>
+                {monthRecords.length === 0 && <div style={{ ...cardStyle, color: OWNER_MUTED }}>No Day Close records found for {monthLabel}.</div>}
+                {monthRecords.map((record) => {
+                  const sales = closeSales(record);
+                  return (
+                    <div key={record.id} role="button" tabIndex={0} onClick={() => selectDay(record.date)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") selectDay(record.date); }} style={{ ...cardStyle, cursor: "pointer", padding: 11 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                        <strong style={{ color: "#FDBA74" }}>{record.date}</strong>
+                        <span>Bikri {formatRupees(sales.bikri)} · Kharcha {formatRupees(record.expenses)} · Fark {formatRupees(record.fark ?? record.cashDiff)}</span>
+                      </div>
+                      <div style={{ color: OWNER_MUTED, fontSize: 11, marginTop: 4 }}>Cash {formatRupees(sales.cash)} · UPI {formatRupees(sales.upi)} · Card {formatRupees(sales.card)} · Due {formatRupees(sales.due)} · Cash Out {formatRupees(record.cashOut)}</div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }} onClick={(event) => event.stopPropagation()}>
+                        <button type="button" onClick={() => shareRecord(record)} style={actionStyle}>WhatsApp</button>
+                        <button type="button" onClick={() => printReport([record], `Day-wise · ${record.date}`)} style={actionStyle}>PDF / Print</button>
+                        <button type="button" onClick={() => exportRecords([record], `eat-park-day-close-${record.date}.csv`)} style={actionStyle}>Excel</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
       <div style={{ color: OWNER_MUTED, fontSize: 11 }}>Daily payroll expense found: {formatRupees(figures.dailyPayroll)}. Vendor due and payroll calculations are read-only and unchanged.</div>
     </div>
