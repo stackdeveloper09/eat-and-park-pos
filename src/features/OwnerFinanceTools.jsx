@@ -200,14 +200,21 @@ function auditSummary(entry) {
   });
   const table = auditFieldText(entry.table ?? entry.tableNumber);
   if (table) parts.push(`Table ${table}`);
-  const discount = auditFieldText(entry.discount ?? entry.discountPct ?? entry.discountPercent);
+  const discount = auditFieldText(entry.afterDiscount ?? entry.discount ?? entry.discountPct ?? entry.discountPercent);
   if (discount) parts.push(`Discount ${discount}${String(discount).includes("%") ? "" : "%"}`);
-  const items = auditItemSummary(entry.removedItems) || auditItemSummary(entry.items);
-  if (items) parts.push(items);
-  const before = auditFieldText(entry.before ?? entry.beforeTotal ?? entry.oldTotal);
-  const after = auditFieldText(entry.after ?? entry.afterTotal ?? entry.newTotal);
-  if (before) parts.push(`Before: ${before}`);
-  if (after) parts.push(`After: ${after}`);
+  const beforeItems = auditItemSummary(entry.beforeItems);
+  const afterItems = auditItemSummary(entry.afterItems);
+  if (beforeItems && afterItems) parts.push(`${beforeItems} → ${afterItems}`);
+  else {
+    const items = auditItemSummary(entry.removedItems) || auditItemSummary(entry.items);
+    if (items) parts.push(items);
+  }
+  const before = auditFieldText(entry.beforeFinalTotal ?? entry.before ?? entry.beforeTotal ?? entry.oldTotal);
+  const after = auditFieldText(entry.afterFinalTotal ?? entry.after ?? entry.afterTotal ?? entry.newTotal);
+  if (before || after) parts.push(`Total ${before || "—"} → ${after || "—"}`);
+  const beforeMode = auditFieldText(entry.beforePaymentMode);
+  const afterMode = auditFieldText(entry.afterPaymentMode);
+  if (beforeMode || afterMode) parts.push(`Payment ${beforeMode || "—"} → ${afterMode || "—"}`);
   const amount = auditFieldText(entry.amount);
   if (amount) parts.push(`Amount: ${amount}`);
   return parts.length ? parts.join(" · ") : "Existing audit record";
@@ -715,7 +722,7 @@ function AuditTrailPanel({ threshold, onThresholdChange, auditRows, auditError, 
       <div style={cardStyle}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div>
-            <div style={{ color: "#FDBA74", fontWeight: 900, fontSize: 18 }}>Anti-Fraud Audit Trail</div>
+            <div style={{ color: "#FDBA74", fontWeight: 900, fontSize: 18 }}>Audit Trail</div>
             <div style={{ color: OWNER_MUTED, fontSize: 11, marginTop: 4 }}>Append-only view; records are never edited or deleted by this tool.</div>
           </div>
           <label style={{ width: 180, color: OWNER_TEXT, fontSize: 11, fontWeight: 800 }}>
@@ -794,10 +801,10 @@ function BreakEvenPanel({ menu, dailyOrders, menuLoadError }) {
       <div style={cardStyle}>
         <div style={{ color: "#FDBA74", fontWeight: 900, fontSize: 18 }}>Live Break-Even · {day}</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, marginTop: 12 }}>
-          <label style={{ fontSize: 11, fontWeight: 800, color: OWNER_TEXT }}>Monthly fixed cost (rent + utilities)
+          <label style={{ fontSize: 11, fontWeight: 800, color: OWNER_TEXT }}>Monthly fixed costs (rent + utilities + misc)
             <input type="number" min="0" step="0.01" value={monthlyFixed} onChange={(event) => { setMonthlyFixed(event.target.value); persist(FIXED_COST_STORAGE_KEY, event.target.value); }} style={{ ...fieldStyle, marginTop: 4 }} />
           </label>
-          <label style={{ fontSize: 11, fontWeight: 800, color: OWNER_TEXT }}>Today's staff payroll (₹)
+          <label style={{ fontSize: 11, fontWeight: 800, color: OWNER_TEXT }}>Today's salaries / payroll (₹)
             <input type="number" min="0" step="0.01" value={payrollOverride} onChange={(event) => { setPayrollOverride(event.target.value); persist(PAYROLL_STORAGE_KEY, event.target.value); }} style={{ ...fieldStyle, marginTop: 4 }} />
           </label>
         </div>
@@ -846,9 +853,7 @@ function BackupPanel({ onExport, busy, status, error }) {
   );
 }
 
-function OwnerFinanceToolsInner({ menu = [], orders = [], auditMonitoring = true }) {
-  const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState("day-close");
+function OwnerFinanceToolsInner({ menu = [], orders = [] }) {
   const [storedMenu, setStoredMenu] = useState([]);
   const [menuLoadError, setMenuLoadError] = useState("");
   const [dailyOrders, setDailyOrders] = useState([]);
@@ -1006,46 +1011,33 @@ function OwnerFinanceToolsInner({ menu = [], orders = [], auditMonitoring = true
     }
   };
 
-  const tabs = [
-    ["day-close", "Day Close"],
-    ["audit", "Audit Trail"],
-    ["break-even", "Break-Even & Margins"],
-    ["backup", "Backup"],
-  ];
   const menuForTools = menu.length ? menu : storedMenu;
 
   return (
-    <>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" onClick={() => setOpen(true)} style={actionStyle}>Owner Finance Tools</button>
-        <button type="button" disabled={backupBusy} onClick={exportBackup} style={{ ...actionStyle, background: OWNER_ORANGE, color: OWNER_DARK, opacity: backupBusy ? 0.6 : 1 }}>
-          {backupBusy ? "Preparing backup…" : "⬇ Backup Now"}
-        </button>
-      </div>
-      {auditMonitoring && <FeatureErrorBoundary label="Anti-fraud monitor">
+    <div style={{ display: "grid", gap: 14, paddingBottom: 96 }}>
+      <FeatureErrorBoundary label="Anti-fraud monitor">
         <AuditObserver threshold={threshold} onError={setWriteError} />
-      </FeatureErrorBoundary>}
-      {open && (
-        <div role="dialog" aria-modal="true" aria-label="Owner finance tools" onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 1200, background: "rgba(17,12,9,0.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
-          <div onClick={(event) => event.stopPropagation()} style={{ width: "min(900px, 100%)", maxHeight: "92vh", overflowY: "auto", background: OWNER_DARK, border: "1px solid #674632", borderRadius: 16, padding: 16, boxSizing: "border-box", color: OWNER_TEXT }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <div style={{ color: "#FDBA74", fontSize: 21, fontWeight: 900 }}>Owner Tools</div>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Close owner tools" style={{ ...actionStyle, padding: "5px 10px", fontSize: 18 }}>×</button>
-            </div>
-            <div style={{ display: "flex", gap: 6, overflowX: "auto", margin: "12px 0", paddingBottom: 4 }}>
-              {tabs.map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setTab(id)} style={{ ...actionStyle, whiteSpace: "nowrap", background: tab === id ? OWNER_ORANGE : OWNER_SURFACE, color: tab === id ? OWNER_DARK : "#FDBA74" }}>{label}</button>
-              ))}
-            </div>
-            {auditWriteError && <div role="alert" style={{ color: "#FCA5A5", fontSize: 11, marginBottom: 8 }}>{auditWriteError}</div>}
-            {tab === "day-close" && <FeatureErrorBoundary label="Day-close screen"><DayClosePanel dailyOrders={dailyOrders.length || !orderLoadError ? dailyOrders : orders} orderLoadError={orderLoadError} /></FeatureErrorBoundary>}
-            {tab === "audit" && <FeatureErrorBoundary label="Audit log view"><AuditTrailPanel threshold={threshold} onThresholdChange={setThreshold} auditRows={auditRows} auditError={auditError} staffRows={staffRows} staffLoadError={staffLoadError} /></FeatureErrorBoundary>}
-            {tab === "break-even" && <FeatureErrorBoundary label="Break-even screen"><BreakEvenPanel menu={menuForTools} menuLoadError={menuLoadError} dailyOrders={dailyOrders.length || !orderLoadError ? dailyOrders : orders} /></FeatureErrorBoundary>}
-            {tab === "backup" && <FeatureErrorBoundary label="Backup exporter"><BackupPanel onExport={exportBackup} busy={backupBusy} status={backupStatus} error={backupError} /></FeatureErrorBoundary>}
-          </div>
-        </div>
-      )}
-    </>
+      </FeatureErrorBoundary>
+      {auditWriteError && <div role="alert" style={{ color: "#FCA5A5", fontSize: 12 }}>{auditWriteError}</div>}
+      <section style={{ display: "grid", gap: 10 }}>
+        <h2 style={{ margin: 0, color: "#FDBA74", fontSize: 18, fontWeight: 900 }}>Break-Even &amp; Daily Sales Target</h2>
+        <FeatureErrorBoundary label="Break-even screen">
+          <BreakEvenPanel menu={menuForTools} menuLoadError={menuLoadError} dailyOrders={dailyOrders.length || !orderLoadError ? dailyOrders : orders} />
+        </FeatureErrorBoundary>
+      </section>
+      <section style={{ display: "grid", gap: 10 }}>
+        <h2 style={{ margin: 0, color: "#FDBA74", fontSize: 18, fontWeight: 900 }}>Audit Trail</h2>
+        <FeatureErrorBoundary label="Audit log view">
+          <AuditTrailPanel threshold={threshold} onThresholdChange={setThreshold} auditRows={auditRows} auditError={auditError} staffRows={staffRows} staffLoadError={staffLoadError} />
+        </FeatureErrorBoundary>
+      </section>
+      <section style={{ display: "grid", gap: 10 }}>
+        <h2 style={{ margin: 0, color: "#FDBA74", fontSize: 18, fontWeight: 900 }}>Backup Now</h2>
+        <FeatureErrorBoundary label="Backup exporter">
+          <BackupPanel onExport={exportBackup} busy={backupBusy} status={backupStatus} error={backupError} />
+        </FeatureErrorBoundary>
+      </section>
+    </div>
   );
 }
 

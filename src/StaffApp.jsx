@@ -12,6 +12,7 @@ import StaffPasswordChange from "./StaffPasswordChange";
 import VendorManagement from "./VendorManagement";
 import MenuManager from "./features/MenuManager";
 import MenuBookManager from "./MenuBookManager";
+import OwnerFinanceTools from "./features/OwnerFinanceTools";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
@@ -2671,7 +2672,6 @@ const NAV_GROUPS = [
       { id: "expenses", label: "Kharcha", primary: true },
       { id: "reports", label: "Reports", primary: true },
       { id: "day-close", label: "Day Close", primary: true },
-      { id: "audit", label: "Audit", primary: true },
       { id: "profit-loss", label: "Profit & Loss" },
     ],
   },
@@ -3395,7 +3395,6 @@ function StaffAppInner() {
 {activeTab === "inventory" && <InventoryPanel C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "stock" && <StockPanel C={C} isMobile={isMobile} menu={menu} />}
         {activeTab === "history" && <HistoryView C={C} isMobile={isMobile} isOwner={isOwner} />}
-        {activeTab === "audit" && <AuditLogView C={C} isMobile={isMobile} />}
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
         {activeTab === "day-close" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} dayCloseOnly onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
@@ -12044,6 +12043,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
           )}
         </section>
       )}
+      {dayCloseOnly && <OwnerFinanceTools menu={menu} orders={orders} />}
       {drilldown && <ReportDrilldownModal C={C} isMobile={isMobile} drilldown={drilldown} onClose={() => setDrilldown(null)} onOpenOrder={order => { setDrilldown(null); onOpenOrder?.(order); }} />}
     </div>
   );

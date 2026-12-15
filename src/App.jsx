@@ -51,7 +51,6 @@ import { QRCodeSVG } from 'qrcode.react';
 import * as HX from "./hardening";
 import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
 import LoginControl from "./LoginControl";
-import OwnerFinanceTools from "./features/OwnerFinanceTools";
 import TableQrExperience from "./TableQrExperience";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
@@ -7032,7 +7031,6 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
     <div style={{ padding: "26px 20px 60px", maxWidth: 1100, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 28, alignItems: 'center' }}>
         <div style={{ fontFamily: "'Outfit', sans-serif", fontSize: 32, fontWeight: 800 }}>📊 Admin Dashboard <ViewModeToggle /></div>
-        <OwnerFinanceTools menu={menu} orders={orders} />
         <button onClick={() => requestPinPrompt("customer")} style={{ background: COLORS.paper2, border: "none", padding: "10px 20px", borderRadius: 12, cursor: "pointer", fontWeight: 700 }}>← Exit</button>
       </div>
 
