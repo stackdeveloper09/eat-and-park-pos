@@ -256,7 +256,7 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
         </section>
       )}
       {!isOpen && (
-        <button type="button" aria-label="Open Eat & Park Management Agent" onClick={() => setIsOpen(true)} style={{ position: "fixed", right: isMobile ? 14 : 24, bottom: isMobile ? 14 : 24, zIndex: 300, minHeight: 48, padding: "10px 15px", border: "1px solid rgba(255,255,255,.25)", borderRadius: 24, background: "linear-gradient(135deg,#D96B27,#B94D19)", color: "#fff", fontWeight: 900, fontSize: 12, boxShadow: "0 8px 24px rgba(0,0,0,.24)", cursor: "pointer" }}>✦ Agent</button>
+        <button type="button" aria-label="Open Eat & Park Management Agent" onClick={() => setIsOpen(true)} style={{ position: "fixed", left: isMobile ? 14 : 24, right: "auto", bottom: isMobile ? 14 : 24, zIndex: 300, minHeight: 48, padding: "10px 15px", border: "1px solid rgba(255,255,255,.25)", borderRadius: 24, background: "linear-gradient(135deg,#D96B27,#B94D19)", color: "#fff", fontWeight: 900, fontSize: 12, boxShadow: "0 8px 24px rgba(0,0,0,.24)", cursor: "pointer" }}>✦ Agent</button>
       )}
     </>
   );

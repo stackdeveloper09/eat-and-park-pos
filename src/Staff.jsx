@@ -3317,7 +3317,7 @@ export default function Staff({ C, isMobile }) {
                   aria-modal="true"
                   aria-labelledby="payroll-detail-title"
                   onClick={(event) => event.stopPropagation()}
-                  style={{ ...cardStyle, width: "min(900px, 100%)", maxHeight: "90vh", overflowY: "auto", boxSizing: "border-box" }}
+                  style={{ ...cardStyle, width: "min(900px, 100%)", maxHeight: "90vh", overflowY: "auto", boxSizing: "border-box", paddingBottom: 24 }}
                 >
                   <header style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "start" }}>
                     <div>
@@ -3327,7 +3327,7 @@ export default function Staff({ C, isMobile }) {
                     <button type="button" onClick={() => setSelectedMemberId("")} aria-label="Close payroll details" style={{ ...buttonStyle, padding: "7px 11px" }}>Close</button>
                   </header>
 
-                  <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 8 }}>
+                  <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(5, minmax(0, 1fr))", gap: 8 }}>
                     {[
                       ["Per day", salary.perDaySalary],
                       ["Gross", salary.grossSalary],

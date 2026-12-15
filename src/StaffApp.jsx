@@ -337,7 +337,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-diet-chips .ep-ds-chip { min-height: 34px; padding: 4px 7px; font-size: 12px; }
 .ep-pos-root .ep-pos-category-card { color: #332f2a; }
 .ep-pos-root .ep-pos-category-card { min-height: 38px; height: 38px; padding: 3px 8px; gap: 5px; font-size: 12px; }
-.ep-pos-root .ep-pos-category-card small { min-width: 17px; height: 17px; font-size: 9px; }
+.ep-pos-root .ep-pos-category-card small { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: auto; min-width: fit-content; height: 17px; padding: 0 8px; border-radius: 999px; box-sizing: border-box; font-size: 9px; }
 .ep-pos-root .ep-pos-category-icon { font-size: 14px; }
 .ep-pos-root .ep-category-chips.ep-pos-category-row { height: 38px; flex: 0 0 38px; gap: 5px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .ep-pos-root .ep-category-chips.ep-pos-category-row::-webkit-scrollbar,
@@ -346,6 +346,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-search input { min-height: 38px; font-size: 15px; }
 .ep-pos-root .ep-pos-favourites { min-height: 40px; height: 40px; flex: 0 0 40px; align-items: center; gap: 5px; padding: 3px 5px; overflow-x: auto; scrollbar-width: none; }
 .ep-pos-root .ep-pos-favourites button { min-height: 32px; height: 32px; padding: 3px 8px; font-size: 11px; }
+.ep-pos-root .ep-pos-fast-moving { scrollbar-width: none; -ms-overflow-style: none; }
+.ep-pos-root .ep-pos-fast-moving::-webkit-scrollbar { display: none; }
 .ep-pos-root .ep-pos-order-panel { height: 100%; min-height: 0; flex-basis: 432px; display: flex; flex-direction: column; overflow: hidden; }
 .ep-pos-root .ep-pos-order-header,
 .ep-pos-root .ep-pos-customer,
@@ -700,7 +702,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-menu-card { height: 68px; min-height: 64px; border-width: 1px; border-left: 3px solid #14804A; border-radius: 9px; background: var(--staff-card); box-shadow: none; }
 .ep-pos-root .ep-pos-menu-card:has(.ep-pos-diet-dot--non-veg), .ep-pos-root .ep-pos-menu-card:has(.ep-pos-diet-dot--egg) { border-left-color: #B44343; }
 .ep-pos-root .ep-pos-menu-card.is-selected { border-color: #F97316; border-left-color: #F97316; background: var(--staff-subtle); box-shadow: 0 0 0 1px rgba(249,115,22,.15); }
-.ep-pos-root .ep-pos-menu-card__content { padding: 15px 6px 4px; }
+.ep-pos-root .ep-pos-menu-card__content { padding: 24px 6px 4px; }
 .ep-pos-root .ep-pos-menu-card__name { padding-right: 20px; color: var(--staff-text); font-size: 11px; line-height: 1.12; }
 .ep-pos-root .ep-pos-menu-card__price { color: var(--staff-accent); font-size: 12px; }
 .ep-pos-root .ep-pos-diet-dot { top: 5px; left: 5px; }
@@ -746,8 +748,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-shell .ep-floor__metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .ep-shell .ep-floor__metrics > * { min-width: 0; min-height: 78px; padding: 10px !important; border: 1px solid var(--staff-border) !important; border-radius: 12px !important; background: var(--staff-card) !important; color: var(--staff-text) !important; }
 .ep-shell .ep-floor__table-grid { min-width: 0; }
-.ep-shell .ep-floor-table__top { min-width: 0; }
-.ep-shell .ep-floor-table__top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-shell .ep-floor-table__top { min-width: 0; flex-direction: column; align-items: flex-start; gap: 5px; }
+.ep-shell .ep-floor-table__top strong { display: block; width: 100%; max-width: 100%; min-width: 0; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .ep-shell .ep-floor__chips button,
 .ep-shell .ep-floor__status-filters button { border-color: var(--staff-border) !important; }
 .ep-pos-root .ep-pos-customer { background: var(--staff-card) !important; color: var(--staff-text) !important; border-color: var(--staff-border) !important; }
@@ -913,7 +915,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root .ep-pos-menu-card,
   .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card,
   .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: auto; min-height: 78px; max-height: none; overflow: visible; }
-  .ep-pos-root .ep-pos-menu-card__content { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-height: 76px; padding: 19px 6px 5px; overflow: visible; }
+  .ep-pos-root .ep-pos-menu-card__content { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-height: 76px; padding: 24px 6px 5px; overflow: visible; }
   .ep-pos-root .ep-pos-menu-card__name,
   .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name,
   .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card__name { display: block; height: auto; max-height: none; overflow: visible; padding: 0 17px 2px 0; font-size: 11px; font-weight: 650; line-height: 1.3; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; -webkit-line-clamp: unset; }
@@ -1408,7 +1410,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
     width: 100%;
     height: 100%;
     min-width: 0;
-    padding: 6px 7px 5px 9px;
+    padding: 24px 7px 5px 9px;
   }
   .ep-pos-root .ep-pos-menu-card__name {
     display: -webkit-box;
