@@ -556,9 +556,7 @@ service cloud.firestore {
     }
 
     match /settings/{docId} {
-      allow read: if (docId != 'privatePins' && docId != 'presets')
-                  || (docId == 'presets' && isStaff())
-                  || isAdmin();
+      allow read: if docId == 'menu' || isStaff();
       allow write: if (docId == 'shifts'
                       && isAdminOrOwner()
                       && request.resource.data.keys().hasOnly(['shifts'])
@@ -580,8 +578,7 @@ service cloud.firestore {
                           && request.resource.data.contactPhone.size() <= 20))
                       && (!('showStaffSalary' in request.resource.data)
                         || request.resource.data.showStaffSalary is bool))
-                  || (isAdmin() && docId != 'restaurant' && docId != 'shifts')
-                  || (isStaff() && docId in ['menu', 'availability', 'favourites', 'expenseCats']);
+                  || (isAdmin() && docId != 'restaurant' && docId != 'shifts');
     }
 
     match /advances/{id} {
@@ -1014,7 +1011,7 @@ service cloud.firestore {
     }
 
     match /expenses/{id} {
-      allow read: if isStaff()
+      allow read: if isAdmin()
         || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
       allow create: if (isStaff()
           && (!('sourceId' in request.resource.data)
@@ -1060,8 +1057,8 @@ service cloud.firestore {
       allow create, update, delete: if isStaff();
     }
     match /vendorPayments/{id} {
-      allow read: if isStaff() || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
-      allow create, update, delete: if isStaff();
+      allow read: if isAdmin() || (resource.data.vendorId is string && vendorOwns(resource.data.vendorId));
+      allow create, update, delete: if isAdmin();
     }
     match /vendorRequirements/{id} {
       allow read: if isStaff()
@@ -1208,7 +1205,12 @@ service cloud.firestore {
 
     match /auditLogs/{id} {
       allow read: if isAdmin();
-      allow create: if isStaff();
+      allow create: if isStaff()
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.action.size() > 0
+        && request.resource.data.action.size() <= 100
+        && request.resource.data.at is int;
       allow update, delete: if false;
     }
     match /parties/{id} {

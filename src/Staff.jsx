@@ -43,7 +43,6 @@ import {
 import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServerTime";
 import { ROLES } from "./lib/roles";
 import StaffBillingUpgrades from "./features/StaffBillingUpgrades";
-import OwnerFinanceTools from "./features/OwnerFinanceTools";
 import SalarySlipTools from "./features/SalarySlipTools";
 
 const ATTENDANCE_STATUSES = ["Present", "Half Day", "Late", "Absent", "Paid Leave"];
@@ -79,7 +78,6 @@ const TABS = [
   { id: "leaves", label: "Leave Requests" },
   { id: "notifications", label: "Notifications" },
   { id: "payroll", label: "Payroll & Attendance" },
-  { id: "ownerFinance", label: "Owner Finance" },
 ];
 
 const currentMonthKey = () => indiaMonthKey();
@@ -2146,8 +2144,7 @@ export default function Staff({ C, isMobile }) {
         borderBottom: `1px solid ${C.line}`,
         marginBottom: 16,
       }}>
-        {TABS.filter((tab) => (tab.id !== "notifications" || canSendStaffNotifications)
-          && (tab.id !== "ownerFinance" || canManageDutyTasks)).map((tab) => (
+        {TABS.filter((tab) => tab.id !== "notifications" || canSendStaffNotifications).map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -3509,12 +3506,6 @@ export default function Staff({ C, isMobile }) {
               </div>
             );
           })()}
-        </section>
-      )}
-      {activeTab === "ownerFinance" && canManageDutyTasks && (
-        <section>
-          <h3 style={{ margin: "0 0 12px", color: C.ink, fontSize: 16 }}>Owner Finance & Audit Tools</h3>
-          <OwnerFinanceTools auditMonitoring={false} />
         </section>
       )}
     </section>

@@ -2852,7 +2852,7 @@ function StaffAppInner() {
         : roleKey === "delivery"
           ? new Set(["parcel", "orders"])
           : roleKey === "staff"
-            ? new Set(["tables", "parcel", "orders", "history", "expenses"])
+                  ? new Set(["tables", "parcel", "orders", "history"])
             : null;
   const isNavItemVisible = item => item.action === "estimate"
     || (item.id !== "attendance" || isOwner)
@@ -3263,7 +3263,7 @@ function StaffAppInner() {
           </div>
         </div>
         <div className="ep-topbar__actions" style={{ display: "flex", gap: isMobile ? 4 : 8, alignItems: "center", flexShrink: 0 }}>
-          {(roleAllowedTabs == null || roleAllowedTabs.has("expenses")) && <button onClick={() => setActiveTab("expenses")} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,.18)", color: "#fff", padding: "6px 9px", borderRadius: 8, fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>+ Kharcha</button>}
+          {isOwner && <button onClick={() => setActiveTab("expenses")} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,.18)", color: "#fff", padding: "6px 9px", borderRadius: 8, fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>+ Kharcha</button>}
           <button type="button" aria-label={`Switch to ${commandTheme === "dark" ? "light" : "dark"} theme`} aria-pressed={commandTheme === "light"} onClick={() => setCommandTheme(current => current === "dark" ? "light" : "dark")} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,.18)", color: "#fff", padding: "6px 9px", borderRadius: 8, fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>{commandTheme === "dark" ? "☀ Light" : "☾ Dark"}</button>
           <button onClick={handleLogout} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", padding: isMobile ? "9px 10px" : "9px 16px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer" }}>Logout</button>
         </div>
@@ -3293,7 +3293,7 @@ function StaffAppInner() {
         </nav>
       )}
       {/* CONTENT */}
-      <div className="ep-content" style={{ flex: 1, overflow: "auto", padding: isMobile ? 10 : 16 }}>
+      <div className="ep-content" style={{ flex: 1, overflow: "auto", padding: isMobile ? 10 : 16, paddingBottom: isMobile ? 96 : 80 }}>
         
 {estimatePending && Object.keys(cart).length > 0 && !selectedTable && (activeTab === "tables" || activeTab === "parcel") && (
   <div style={{ background: C.greenLight, border: "2px solid " + C.green, borderRadius: 12, padding: "10px 14px", marginBottom: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -7189,7 +7189,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     await runTransaction(db, async (tx) => {
       const oref = doc(db, "orders", existingOrder.id);
       const osnap = await tx.get(oref);
-      assertEditable(osnap.exists() ? osnap.data() : null, existingOrder);
+      assertEditable(osnap.exists() ? osnap.data() : null, existingOrder, isOwner);
       const liveOrder = osnap.data();
       const now = Date.now();
       let partyFields = {};
@@ -7298,6 +7298,26 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         ...partyFields,
         ...extra,
       });
+    });
+    logAudit("order_edited", {
+      orderId: existingOrder.id,
+      table: existingOrder.table || "",
+      beforeItems: existing,
+      afterItems: finalItems,
+      beforeFinalTotal: Number(existingOrder.finalTotal) || 0,
+      afterFinalTotal: partyPaymentTotals.total,
+      beforeDiscount: Number(existingOrder.billDiscountPct ?? existingOrder.discount ?? 0) || 0,
+      afterDiscount: Number(discount) || 0,
+      beforePaymentMode: existingOrder.payment || "",
+      afterPaymentMode: paymentMode,
+      beforePaymentStatus: existingOrder.paymentStatus || "",
+      afterPaymentStatus: partyPaymentTotals.balance === 0 ? "paid" : paymentStatus,
+      exactDiff: {
+        itemsChanged: JSON.stringify(existing) !== JSON.stringify(finalItems),
+        finalTotalChanged: (Number(existingOrder.finalTotal) || 0) !== partyPaymentTotals.total,
+        discountChanged: (Number(existingOrder.billDiscountPct ?? existingOrder.discount ?? 0) || 0) !== (Number(discount) || 0),
+        paymentModeChanged: (existingOrder.payment || "") !== paymentMode,
+      },
     });
     if (partySettlement) {
       logAudit("party_due_recorded", {
@@ -8515,45 +8535,6 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                     Collect {inr(amountToBePaid)}
                   </button>
                 </div>
-                {payMode === "split" && (
-                  <div className="ep-payment-inputs">
-                    <input aria-label="Cash portion" type="number" min={0} max={balanceDue} value={splitAmounts.cash} onChange={event => setSplitCash(event.target.value)} placeholder="Cash" />
-                    <input aria-label="UPI or online portion" type="number" min={0} max={balanceDue} value={splitAmounts.online} onChange={event => { const online = Math.min(balanceDue, Math.max(0, Number(event.target.value) || 0)); setSplitCash(String(balanceDue - online)); }} placeholder="UPI / Online" />
-                  </div>
-                )}
-                {payMode === "due" && canManagePartyDue && (
-                  <>
-                    <div className="ep-pos-party-due-row">
-                      <input aria-label="Paid now" type="number" min={0} max={balanceDue} step="0.01" value={paidNow} onChange={event => setPaidNow(event.target.value)} placeholder="Paid now (₹)" />
-                      <select aria-label="Paid now payment mode" value={paidNowMode} onChange={event => setPaidNowMode(event.target.value)}>
-                        <option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option>
-                      </select>
-                    </div>
-                    <div className={`ep-pos-party-due-hint${partyPaidNowInvalid ? " ep-pos-party-due-hint--error" : ""}`}>
-                      {!partyId ? <span>Due ke liye pehle party chuno</span> : partyPaidNowInvalid ? <span>Paid now balance se zyada hai</span> : <span>Due {inr(partyDueAmount)}</span>}
-                      {partyId && <span>{selectedParty?.name || custName}</span>}
-                    </div>
-                  </>
-                )}
-                {payMode === "due" && !canManagePartyDue && balanceDue > 0 && (
-                  <div className="ep-payment-inputs">
-                    <input aria-label="Partial cash received" type="number" min={0} max={balanceDue} value={splitCash} onChange={event => setSplitCash(event.target.value)} placeholder="Cash received" />
-                    <input aria-label="Partial online received" type="number" min={0} max={balanceDue} value={partialOnline} onChange={event => setPartialOnline(event.target.value)} placeholder="Online received" />
-                    <span className="ep-pos-due-preview">Due {inr(partialAmounts.due)}</span>
-                  </div>
-                )}
-                {existingOrder && payMode === "cash" && balanceDue > 0 && (
-                  <>
-                    <div className="ep-payment-inputs ep-pos-cash-inputs">
-                      <input aria-label="Cash received" type="number" min={0} value={cashReceived} onChange={event => setCashReceived(event.target.value)} placeholder="Cash received" />
-                      {cashSuggestions.map(option => <button key={`${option.label}-${option.amount}`} type="button" onClick={() => setCashReceived(String(option.amount))}>{option.label}</button>)}
-                      {cashBalance !== null && Number.isFinite(cashBalance) && <span className="ep-pos-change" aria-live="polite">Change {inr(cashBalance)}</span>}
-                    </div>
-                    <small className={`ep-pos-cash-feedback${cashInvalid ? " ep-pos-cash-feedback--error" : settleDiscount > 0 ? " ep-pos-cash-feedback--settle" : ""}`} aria-live="polite">
-                      {cashInvalid ? "Cash received balance se kam hai" : settleDiscount > 0 ? `${inr(cashShortfall)} kam hai, discount me add hoga` : ""}
-                    </small>
-                  </>
-                )}
               </div>
             )}
             {amountToBePaid > 0 && (
