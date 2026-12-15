@@ -1272,7 +1272,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
     align-items: center;
     gap: 6px;
     min-width: 0;
-    height: 38px;
+    height: 44px;
     overflow: visible;
   }
   .ep-pos-root .ep-pos-table-strip__items {
@@ -1281,7 +1281,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
     align-items: stretch;
     gap: 5px;
     min-width: 0;
-    height: 38px;
+    height: 44px;
     overflow-x: auto;
     overflow-y: hidden;
     padding: 1px 2px 4px;
@@ -1934,7 +1934,14 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   color: #f1f5f9 !important;
 }
 .ep-pos-root .ep-pos-detail-trigger strong { color: #fb923c !important; }
+.ep-pos-root .ep-pos-advance-control__label {
+  color: #94a3b8 !important;
+  font-size: 10px !important;
+  line-height: 12px !important;
+  text-overflow: clip !important;
+}
 .ep-pos-root .ep-pos-advance-control input { color: #f8fafc !important; }
+.ep-pos-root .ep-pos-payment-summary__lines.mt-2 { margin-top: 8px !important; }
 .ep-pos-root .ep-pos-cart-controls > div {
   border-color: #334155 !important;
   border-radius: 8px !important;
@@ -1953,9 +1960,10 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 }
 .ep-pos-root .ep-pos-quick-table.is-occupied span { color: #fbbf24; }
 .ep-pos-root .ep-pos-table-strip .ep-pos-quick-table {
-  height: 36px !important;
-  min-height: 36px !important;
-  padding: 2px 5px !important;
+  box-sizing: border-box;
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 4px 5px !important;
 }
 .ep-pos-root .ep-pos-table-strip .ep-pos-quick-table strong { font-size: 10px !important; line-height: 12px !important; }
 .ep-pos-root .ep-pos-table-strip .ep-pos-quick-table span {
@@ -6581,25 +6589,6 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     return { price: Number(item?.price) || 0, qty: Number(qty) || 0 };
   });
   const cartSubtotal = calcBillTotals({ items: billItems }).subTotal;
-  const desktopTableTiles = useMemo(() => Array.from({ length: 20 }, (_, index) => {
-    const tableNo = index + 1;
-    const runningOrders = orders.filter(order => Number(order.table) === tableNo && isOpenDineIn(order));
-    const cabinIndex = Array.isArray(cabinPricing?.cabinTables)
-      ? cabinPricing.cabinTables.findIndex(cabinTable => Number(cabinTable) === tableNo)
-      : -1;
-    const tableOption = tableOptions.find(option => Number(option.id) === tableNo);
-    const orderTotal = runningOrders.reduce((sum, order) => sum + (Number(order.finalTotal) || Number(order.total) || Number(order.subtotal) || 0), 0);
-    const cartTotal = orderMode === "dine_in" && tableNo === Number(tableNumber) ? cartSubtotal : 0;
-    return {
-      tableNo,
-      label: tableOption?.name || `Table ${tableNo}`,
-      cabinIndex,
-      runningOrders,
-      cartTotal,
-      cartOccupied: orderMode === "dine_in" && tableNo === Number(tableNumber) && cartItems.length > 0,
-      total: orderTotal + cartTotal,
-    };
-  }), [orders, tableOptions, cabinPricing?.cabinTables, orderMode, tableNumber, cartSubtotal, cartItems.length]);
   const grossSub = cartSubtotal;
   const discAmt = Math.round(grossSub * discount / 100);
   const billAdvance = !addMoreMode ? advanceReceived : 0;
@@ -6632,6 +6621,28 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const totalAmount = billTotals.total;
   const balanceDue = billTotals.balance;
   const amountToBePaid = addMoreMode ? grossSub : balanceDue;
+  const desktopTableTiles = useMemo(() => Array.from({ length: 20 }, (_, index) => {
+    const tableNo = index + 1;
+    const runningOrders = orders.filter(order => Number(order.table) === tableNo && isOpenDineIn(order));
+    const cabinIndex = Array.isArray(cabinPricing?.cabinTables)
+      ? cabinPricing.cabinTables.findIndex(cabinTable => Number(cabinTable) === tableNo)
+      : -1;
+    const tableOption = tableOptions.find(option => Number(option.id) === tableNo);
+    const orderTotal = runningOrders
+      .filter(order => addMoreMode || !existingOrder?.id || order.id !== existingOrder.id)
+      .reduce((sum, order) => sum + (Number(order.finalTotal) || Number(order.total) || Number(order.subtotal) || 0), 0);
+    const isCurrentCartTable = orderMode === "dine_in" && tableNo === Number(tableNumber);
+    const cartTotal = isCurrentCartTable ? (addMoreMode ? grossSub : totalAmount) : 0;
+    return {
+      tableNo,
+      label: tableOption?.name || `Table ${tableNo}`,
+      cabinIndex,
+      runningOrders,
+      cartTotal,
+      cartOccupied: isCurrentCartTable && cartItems.length > 0,
+      total: orderTotal + cartTotal,
+    };
+  }), [orders, tableOptions, cabinPricing?.cabinTables, orderMode, tableNumber, existingOrder?.id, addMoreMode, grossSub, totalAmount, cartItems.length]);
   const desktopTenderBase = addMoreMode ? grossSub : balanceDue;
   const advanceInvalid = !addMoreMode && String(advanceReceived).trim() !== ""
     && (!Number.isFinite(Number(advanceReceived)) || Number(advanceReceived) < 0 || Number(advanceReceived) > baseTotalAmount);
@@ -8111,7 +8122,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 </button>
                 {!addMoreMode && (
                   <label className="ep-pos-advance-control">
-                    <span>Advance</span>
+                    <span className="ep-pos-advance-control__label">Advance</span>
                     <input
                       aria-label="Advance"
                       type="number"
@@ -8130,7 +8141,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </div>
             )}
             <div className="ep-pos-payment-summary">
-              {showBillTotal && <div className="ep-pos-payment-summary__lines">
+              {showBillTotal && <div className="ep-pos-payment-summary__lines mt-2">
                 <div className="ep-pos-summary-pair">
                   <span>Subtotal <strong>{inr(billTotals.subTotal)}</strong></span>
                   {discAmt > 0 && <span>Discount <strong>−{inr(discAmt)}</strong></span>}
