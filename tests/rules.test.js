@@ -94,6 +94,11 @@ describe("settings", () => {
   test("waiter cannot write privatePins", () => assertFails(setDoc(doc(as("w1"), "settings/privatePins"), { pin: "y" })));
   test("admin can read privatePins", () => assertSucceeds(getDoc(doc(as("a1"), "settings/privatePins"))));
   test("anon can still read menu", () => assertSucceeds(getDoc(doc(anon(), "settings/menu"))));
+  test("admins can save Happy Hour settings but waiters cannot", async () => {
+    const config = { enabled: true, percent: 10, categories: ["Combos"], startTime: "12:00", endTime: "16:00", updatedAt: Date.now(), updatedBy: "a1" };
+    await assertSucceeds(setDoc(doc(as("a1"), "settings/happyHour"), config));
+    await assertFails(setDoc(doc(as("w1"), "settings/happyHour"), config));
+  });
   test("staff manage vendor WhatsApp settings and signed-in vendors can read them", async () => {
     await assertSucceeds(setDoc(doc(as("a1"), "vendorSettings/main"), { adminWhatsAppNumber: "9876543210" }));
     await assertSucceeds(getDoc(doc(asVendorSession("vendor-auth-1", "vendor1"), "vendorSettings/main")));
@@ -102,6 +107,37 @@ describe("settings", () => {
     await assertFails(updateDoc(doc(asVendorSession("vendor-auth-1", "vendor1"), "vendorSettings/main"), {
       adminWhatsAppNumber: "9999999999",
     }));
+  });
+});
+
+describe("daily health reports", () => {
+  const report = date => ({
+    date,
+    restaurant: "Eat & Park Restaurant, Arrah",
+    generatedAt: Date.now(),
+    generatedBy: "a1",
+    sales: { total: 100, cash: 60, upi: 30, due: 10 },
+    breakEven: { target: 200, hit: false, shortBy: 100 },
+    expenses: { total: 20, cash: 10, upi: 10 },
+    netProfit: 80,
+    drawer: { systemCash: 50, countedCash: 50, cashOut: 0, variance: 0 },
+    risk: { adminPostPaidOrderEdits: 0, cancelledOrVoidItems: 0, lowStockKitchenItems: 0 },
+    message: "Owner health summary",
+  });
+
+  test("admin can save a structured daily health digest", () => {
+    const date = todayIndiaKey();
+    return assertSucceeds(setDoc(doc(as("a1"), `dailyHealthReports/${date}`), report(date)));
+  });
+
+  test("waiter cannot write a daily health digest", () => {
+    const date = todayIndiaKey();
+    return assertFails(setDoc(doc(as("w1"), `dailyHealthReports/${date}`), report(date)));
+  });
+
+  test("admin cannot write a digest whose date does not match its document id", () => {
+    const date = todayIndiaKey();
+    return assertFails(setDoc(doc(as("a1"), `dailyHealthReports/${date}`), report("2020-01-01")));
   });
 });
 

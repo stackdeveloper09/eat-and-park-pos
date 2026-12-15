@@ -1192,6 +1192,49 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     match /dayClose/{id}       { allow read, write: if isAdmin(); }
+    match /dailyHealthReports/{date} {
+      function validHealthReport(data) {
+        return data.keys().hasAll([
+            'date', 'restaurant', 'generatedAt', 'generatedBy',
+            'sales', 'breakEven', 'expenses', 'netProfit', 'drawer', 'risk', 'message'
+          ])
+          && data.keys().hasOnly([
+            'date', 'restaurant', 'generatedAt', 'generatedBy',
+            'sales', 'breakEven', 'expenses', 'netProfit', 'drawer', 'risk', 'message'
+          ])
+          && data.date == date
+          && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && data.restaurant == 'Eat & Park Restaurant, Arrah'
+          && data.generatedAt is int
+          && data.generatedBy is string
+          && data.sales is map
+          && data.sales.keys().hasAll(['total', 'cash', 'upi', 'due'])
+          && data.sales.total is number && data.sales.cash is number
+          && data.sales.upi is number && data.sales.due is number
+          && data.breakEven is map
+          && data.breakEven.keys().hasAll(['target', 'hit', 'shortBy'])
+          && data.breakEven.target is number && data.breakEven.hit is bool && data.breakEven.shortBy is number
+          && data.expenses is map
+          && data.expenses.keys().hasAll(['total', 'cash', 'upi'])
+          && data.expenses.total is number && data.expenses.cash is number && data.expenses.upi is number
+          && data.netProfit is number
+          && data.drawer is map
+          && data.drawer.keys().hasAll(['systemCash', 'countedCash', 'cashOut', 'variance'])
+          && data.drawer.systemCash is number
+          && (data.drawer.countedCash == null || data.drawer.countedCash is number)
+          && data.drawer.cashOut is number
+          && (data.drawer.variance == null || data.drawer.variance is number)
+          && data.risk is map
+          && data.risk.keys().hasAll(['adminPostPaidOrderEdits', 'cancelledOrVoidItems', 'lowStockKitchenItems'])
+          && data.risk.adminPostPaidOrderEdits is int && data.risk.adminPostPaidOrderEdits >= 0
+          && data.risk.cancelledOrVoidItems is int && data.risk.cancelledOrVoidItems >= 0
+          && data.risk.lowStockKitchenItems is int && data.risk.lowStockKitchenItems >= 0
+          && data.message is string && data.message.size() <= 2000;
+      }
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && validHealthReport(request.resource.data);
+      allow delete: if false;
+    }
     match /feedback/{id} {
       allow create: if isStaff() || signedIn();
       allow read: if isAdmin();

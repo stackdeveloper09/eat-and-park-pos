@@ -13,6 +13,9 @@ import VendorManagement from "./VendorManagement";
 import MenuManager from "./features/MenuManager";
 import MenuBookManager from "./MenuBookManager";
 import OwnerFinanceTools from "./features/OwnerFinanceTools";
+import { DEFAULT_HAPPY_HOUR_OFFER, isHappyHourActive, isHappyHourEligible, normalizeHappyHourOffer } from "./lib/happyHour";
+import { buildOwnerHealthReport, readDailyBreakEvenTarget, readPhysicalCashCount } from "./features/ownerHealthReport";
+import { toLocalDateKey } from "./features/dayCloseMath";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
@@ -2768,6 +2771,7 @@ function StaffAppInner() {
   const prevNewIdsRef = useRef(null);
   const [lowCount, setLowCount] = useState(0);
   const [lowItems, setLowItems] = useState([]);
+  const [happyHourOffer, setHappyHourOffer] = useState(DEFAULT_HAPPY_HOUR_OFFER);
   // 🔔 Waiter calls listener (unified patch)
   const [calls, setCalls] = useState([]);
   const [loyaltyUsers, setLoyaltyUsers] = useState([]);
@@ -2823,6 +2827,18 @@ function StaffAppInner() {
     const u2 = onSnapshot(doc(db, "inventory", "state"), (s) => { invStock = s.exists() ? (s.data().stock || {}) : {}; calc(); }, () => {});
     return () => { u1(); u2(); };
   }, [passwordChangeRequired, user]);
+  useEffect(() => {
+    if (!user || passwordChangeRequired) {
+      setHappyHourOffer(DEFAULT_HAPPY_HOUR_OFFER);
+      return undefined;
+    }
+    return onSnapshot(doc(db, "settings", "happyHour"), snapshot => {
+      setHappyHourOffer(normalizeHappyHourOffer(snapshot.exists() ? snapshot.data() : null));
+    }, error => {
+      console.error("Happy Hour settings listener:", error);
+      toast(`Happy Hour settings load nahi hue: ${getErrorMessage(error)}`, "error");
+    });
+  }, [passwordChangeRequired, toast, user]);
   const [viewMode, setViewMode] = useState(() => safeStorageGet("staff_view_mode", "auto"));
   const [autoMobile, setAutoMobile] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches);
 
@@ -3143,6 +3159,46 @@ function StaffAppInner() {
     await signOut(auth); setUser(null); setStaffData(null);
   };
 
+  const sendOwnerHealthReport = async () => {
+    const popup = window.open("about:blank", "_blank");
+    if (!popup) throw new Error("WhatsApp could not be opened; allow pop-ups and try again.");
+    popup.opener = null;
+    popup.document.body.textContent = "Preparing the Owner Health Report…";
+    try {
+      const date = toLocalDateKey(Date.now());
+      const previousDate = new Date(`${date}T00:00:00`);
+      previousDate.setDate(previousDate.getDate() - 1);
+      const previousDateKey = toLocalDateKey(previousDate);
+      const [ordersSnapshot, expensesSnapshot, auditSnapshot, closeSnapshot, previousCloseSnapshot] = await Promise.all([
+        getDocs(collection(db, "orders")),
+        getDocs(collection(db, "expenses")),
+        getDocs(collection(db, "auditLogs")),
+        getDoc(doc(db, "dayClose", date)),
+        getDoc(doc(db, "dayClose", previousDateKey)),
+      ]);
+      const closeRecord = closeSnapshot.exists() ? closeSnapshot.data() : {};
+      const previousClose = previousCloseSnapshot.exists() ? previousCloseSnapshot.data() : {};
+      const report = buildOwnerHealthReport({
+        date,
+        orders: ordersSnapshot.docs.map(entry => ({ id: entry.id, ...entry.data() })),
+        expenses: expensesSnapshot.docs.map(entry => ({ id: entry.id, ...entry.data() })),
+        auditRows: auditSnapshot.docs.map(entry => ({ id: entry.id, ...entry.data() })),
+        breakEvenTarget: readDailyBreakEvenTarget(),
+        openingCash: closeRecord.openingCash ?? previousClose.remainingCash ?? 0,
+        countedCash: closeRecord.countedCash ?? readPhysicalCashCount(date),
+        cashOut: closeRecord.cashOut ?? 0,
+        lowStockCount: lowItems.length,
+        generatedBy: auth.currentUser?.uid || "",
+      });
+      await setDoc(doc(db, "dailyHealthReports", date), report);
+      popup.location.replace(`https://wa.me/?text=${encodeURIComponent(report.message)}`);
+      return report;
+    } catch (error) {
+      popup.close();
+      throw error;
+    }
+  };
+
   if (loading) return <SplashScreen C={C} />;
 
   if (!user) {
@@ -3240,7 +3296,10 @@ function StaffAppInner() {
             ].filter(tab => (tab.id !== "menu" || canManageMenu) && (tab.id === "vendors" || !roleAllowedTabs || roleAllowedTabs.has(tab.id))).map(tab => (
               <button key={tab.id} onClick={() => { haptic(); setActiveTab(tab.id); }} 
                 style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", border: "none", borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left", background: activeTab === tab.id ? C.gold : "transparent", color: activeTab === tab.id ? "#fff" : C.gray, fontWeight: 700, fontSize: 14, transition: "all 0.2s" }}>
-                <span style={{ fontSize: 18 }}>{tab.icon}</span>{tab.label}
+                <span style={{ position: "relative", display: "inline-flex", fontSize: 18 }}>
+                  {tab.icon}
+                  {tab.id === "inventory" && lowCount > 0 && <span aria-label={`${lowCount} low-stock items`} style={{ position: "absolute", top: -5, right: -9, minWidth: 15, height: 15, padding: "0 2px", borderRadius: 9, background: C.red, color: "#fff", fontSize: 9, fontWeight: 900, lineHeight: "15px", textAlign: "center" }}>{lowCount > 99 ? "99+" : lowCount}</span>}
+                </span>{tab.label}
               </button>
             ))}
           </div>
@@ -3403,8 +3462,8 @@ function StaffAppInner() {
         {activeTab === "stock" && <StockPanel C={C} isMobile={isMobile} menu={menu} />}
         {activeTab === "history" && <HistoryView C={C} isMobile={isMobile} isOwner={isOwner} />}
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
-        {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
-        {activeTab === "day-close" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} dayCloseOnly onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
+        {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} lowStockItems={lowItems} onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
+        {activeTab === "day-close" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} lowStockItems={lowItems} dayCloseOnly onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
         {activeTab === "profit-loss" && <ProfitLossView C={C} isMobile={isMobile} orders={orders} onOpenSaman={() => setActiveTab("stock")} />}
         {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} canManageVendorRates={["admin", "owner"].includes(roleKey)} />}
         {activeTab === "menu" && canManageMenu && (
@@ -3463,7 +3522,10 @@ function StaffAppInner() {
                         aria-current={item.action !== "estimate" && activeTab === item.id ? "page" : undefined}
                         onClick={() => selectNavItem(item, true)}
                       >
-                        <SidebarNavIcon name={item.id === "estimate" ? "estimate" : item.id} />
+                        <span style={{ position: "relative", display: "inline-flex", flex: "0 0 18px" }}>
+                          <SidebarNavIcon name={item.id === "estimate" ? "estimate" : item.id} />
+                          {item.id === "inventory" && lowCount > 0 && <span aria-label={`${lowCount} low-stock items`} style={{ position: "absolute", top: -5, right: -8, minWidth: 14, height: 14, padding: "0 2px", borderRadius: 9, background: "#DC2626", color: "#fff", fontSize: 8, fontWeight: 900, lineHeight: "14px", textAlign: "center" }}>{lowCount > 99 ? "99+" : lowCount}</span>}
+                        </span>
                         <span>{navTabLabel(item)}</span>
                       </button>
                     ))}
@@ -3535,11 +3597,12 @@ function StaffAppInner() {
           orders={orders}
           bookings={bookings || []}
           lowStockItems={lowItems || []}
+          onSendOwnerHealthReport={sendOwnerHealthReport}
         />
       )}
 
       {selectedTable && (
-        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} cabinPricing={cabinPricing}
+        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} cabinPricing={cabinPricing} happyHourOffer={happyHourOffer}
           tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
           onGuestChange={async (order, guests) => {
             if (!order?.id || !Number.isInteger(guests) || guests < 1) return;
@@ -6389,7 +6452,7 @@ function getOrderLineKey(item) {
   return makeBillingLineKey(item?.itemId || item?.id, item?.portion || "", item?.selectedAddons || [], item?.kitchenNote || "");
 }
 
-function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, onQuickKharcha, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10, cabinPricing }) {
+function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, onQuickKharcha, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10, cabinPricing, happyHourOffer = DEFAULT_HAPPY_HOUR_OFFER }) {
   const toast = useToast();
   const haptic = useHaptic();
   const [search, setSearch] = useState("");
@@ -6576,6 +6639,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [discount, setDiscount] = useState(0);
   const [discountReason, setDiscountReason] = useState("");
   const [discountReasonDraft, setDiscountReasonDraft] = useState("");
+  const [happyHourNow, setHappyHourNow] = useState(Date.now());
+  const [happyHourApplied, setHappyHourApplied] = useState(false);
   const [billingDetail, setBillingDetail] = useState(null);
   const [discountDraft, setDiscountDraft] = useState("0");
   const [gstDraft, setGstDraft] = useState("0");
@@ -6599,6 +6664,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [creatingParty, setCreatingParty] = useState(false);
   const [paidNow, setPaidNow] = useState("0");
   const [paidNowMode, setPaidNowMode] = useState("cash");
+  useEffect(() => {
+    const timer = setInterval(() => setHappyHourNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   const debouncedPartyQuery = useDebounce(custName, 150);
   const selectedParty = parties.find(party => party.id === partyId) || null;
   const filteredParties = useMemo(() => {
@@ -6982,6 +7051,18 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     const line = readBillingLineKey(lineId);
     return qty > 0 && (menu.some(item => item.id === line.itemId) || existingItems.some(item => item.itemId === line.itemId));
   });
+  const happyHourActive = isHappyHourActive(happyHourOffer.enabled, happyHourNow);
+  const happyHourEligible = isHappyHourEligible(
+    happyHourOffer,
+    cartItems.map(([lineId]) => resolveItem(lineId)?.category || ""),
+  );
+  useEffect(() => {
+    if (!happyHourApplied || (happyHourActive && happyHourEligible)) return;
+    setHappyHourApplied(false);
+    setDiscount(0);
+    setDiscountReason("");
+    toast("Happy Hour offer is no longer active or eligible and was removed.", "info");
+  }, [happyHourActive, happyHourEligible, happyHourApplied, toast]);
   const suggestedUpsellItems = useMemo(() => {
     if (!cartItems.length) return [];
     const cartItemIds = new Set(Object.entries(cart)
@@ -8587,7 +8668,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 {customerProfile?.isVip ? " · VIP" : ""}
                 {customerRecognition.favoriteDish ? ` · Most ordered: ${customerRecognition.favoriteDish}` : ""}
                 {customerRecognition.celebration && (
-                  <button type="button" onClick={() => { setDiscount(10); setDiscountReason("Celebration Treat"); toast("10% Celebration Treat applied", "success"); }} style={{ marginLeft: 8, padding: "4px 7px", border: 0, borderRadius: 6, background: "#b7791f", color: "#fff", fontSize: 10, fontWeight: 900, cursor: "pointer" }}>
+                  <button type="button" onClick={() => { setHappyHourApplied(false); setDiscount(10); setDiscountReason("Celebration Treat"); toast("10% Celebration Treat applied", "success"); }} style={{ marginLeft: 8, padding: "4px 7px", border: 0, borderRadius: 6, background: "#b7791f", color: "#fff", fontSize: 10, fontWeight: 900, cursor: "pointer" }}>
                     Apply 10% Celebration Treat
                   </button>
                 )}
@@ -8642,6 +8723,21 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 <span>Amount</span>
                 <span aria-hidden="true" />
                 <span aria-hidden="true" />
+              </div>
+            )}
+            {happyHourActive && (
+              <div role="status" style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", margin: "4px 3px", padding: "7px 9px", border: "1px solid rgba(217,107,39,.4)", borderRadius: 9, background: "rgba(217,107,39,.1)" }}>
+                <strong style={{ color: "#B94D19", fontSize: 11 }}>☀ Happy Hour Active · 12 PM–4 PM</strong>
+                <button type="button" disabled={!happyHourEligible || !cartItems.length} onClick={() => {
+                  const percent = Number(happyHourOffer.percent) || 10;
+                  setDiscount(percent);
+                  setDiscountReason(`Happy Hour ${percent}% Off`);
+                  setDiscountReasonDraft(`Happy Hour ${percent}% Off`);
+                  setHappyHourApplied(true);
+                  toast(`Happy Hour ${percent}% discount applied`, "success");
+                }} style={{ padding: "5px 8px", border: "none", borderRadius: 7, background: happyHourEligible && cartItems.length ? "#B94D19" : C.line, color: "#fff", fontSize: 10, fontWeight: 900, cursor: happyHourEligible && cartItems.length ? "pointer" : "not-allowed" }}>
+                  {happyHourEligible ? `Apply ${Number(happyHourOffer.percent) || 10}% Off` : "Add a selected category"}
+                </button>
               </div>
             )}
             {cartItems.map(([id, q]) => {
@@ -8849,8 +8945,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 </div>
                 {!isOwner && <p className="ep-pos-detail-notice">Discount sirf owner de sakta hai.</p>}
                 <div className="ep-pos-detail-actions">
-                  <button type="button" disabled={!isOwner} onClick={() => { setDiscount(0); setDiscountReason(""); setDiscountReasonDraft(""); setBillingDetail(null); }}>Remove</button>
-                  <button type="button" disabled={!isOwner || (discountPreviewRate > 0 && !discountReasonDraft)} onClick={() => { setDiscount(discountPreviewRate); setDiscountReason(discountPreviewRate > 0 ? discountReasonDraft : ""); setBillingDetail(null); }}>Apply</button>
+                  <button type="button" disabled={!isOwner} onClick={() => { setHappyHourApplied(false); setDiscount(0); setDiscountReason(""); setDiscountReasonDraft(""); setBillingDetail(null); }}>Remove</button>
+                  <button type="button" disabled={!isOwner || (discountPreviewRate > 0 && !discountReasonDraft)} onClick={() => { setHappyHourApplied(false); setDiscount(discountPreviewRate); setDiscountReason(discountPreviewRate > 0 ? discountReasonDraft : ""); setBillingDetail(null); }}>Apply</button>
                 </div>
               </>
             ) : (
@@ -9327,6 +9423,7 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
   const toast = useToast();
   const haptic = useHaptic();
   const [items, setItems] = useState(null);
+  const [vendors, setVendors] = useState([]);
   const [date, setDate] = useState(invDateKey());
   const [rows, setRows] = useState({});
   const [dirty, setDirty] = useState(false);
@@ -9348,6 +9445,17 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
       (e) => { setItems([]); toast("Inventory load nahi hua: " + e.message, "error"); });
     return () => unsub();
   }, []);
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "vendors"), snapshot => {
+      setVendors(snapshot.docs.map(entry => ({ id: entry.id, ...entry.data() }))
+        .filter(vendor => vendor.active !== false)
+        .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))));
+    }, error => {
+      console.error("Inventory vendor list load failed:", error);
+      toast(`Vendor contacts load nahi hue: ${getErrorMessage(error)}`, "error");
+    });
+    return () => unsubscribe();
+  }, [toast]);
 
   const ready = items !== null;
 
@@ -9450,6 +9558,16 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
   };
 
   const saveItems = async (list) => { await updateDoc(doc(db, "inventory", "items"), { list, updatedAt: Date.now() }); };
+  const assignVendor = async (itemId, vendorId) => {
+    try {
+      await saveItems((items || []).map(item => item.id === itemId
+        ? { ...item, vendorId: vendorId || "" }
+        : item));
+      toast("Vendor assignment saved", "success");
+    } catch (error) {
+      toast(`Vendor assignment could not be saved: ${getErrorMessage(error)}`, "error");
+    }
+  };
 
   const editItem = async (it) => {
     if (!isOwner) { toast("Sirf owner item badal sakta hai", "warning"); return; }
@@ -9481,16 +9599,44 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
   const lowItems = (items || []).filter(isLow);
 
   // Order list
-  const orderList = (items || []).filter((it) => Number(it.ord) > 0 && (showAll || isLow(it)));
-  const orderText = () => {
+  const orderQuantity = item => {
+    const configured = Number(item.ord) || 0;
+    if (configured > 0) return configured;
+    const current = currentOf(item.id);
+    return Math.max(1, Number(item.min) - (current == null ? 0 : current));
+  };
+  const orderList = (items || []).filter((it) => (showAll && Number(it.ord) > 0) || isLow(it));
+  const lowStockOrderItems = lowItems.map(item => ({ ...item, suggestedOrder: orderQuantity(item) }));
+  const vendorGroupsById = new Map();
+  lowStockOrderItems.forEach(item => {
+    const vendor = vendors.find(entry => entry.id === item.vendorId);
+    const phone = normalizeIndianPhone(vendor?.phone);
+    if (!vendor || !phone) return;
+    const group = vendorGroupsById.get(vendor.id) || { vendor, phone, items: [] };
+    group.items.push(item);
+    vendorGroupsById.set(vendor.id, group);
+  });
+  const lowStockVendorGroups = [...vendorGroupsById.values()];
+  const orderText = (list = orderList, heading = "Saman Order List") => {
     const byCat = {};
-    orderList.forEach((it) => { (byCat[it.cat] = byCat[it.cat] || []).push(it); });
-    let msg = "*" + RESTAURANT.name + " - Saman Order List*\n" + date + "\n";
+    list.forEach((it) => { (byCat[it.cat] = byCat[it.cat] || []).push(it); });
+    let msg = "*" + RESTAURANT.name + " - " + heading + "*\n" + date + "\n";
     Object.entries(byCat).forEach(([c, list]) => {
       msg += "\n*" + c + "*\n";
-      list.forEach((it) => { msg += "- " + it.name + ": " + it.ord + " " + it.unit + "\n"; });
+      list.forEach((it) => {
+        const quantity = it.suggestedOrder ?? it.ord;
+        msg += `- ${it.name}: ${quantity} ${it.unit} (stock ${invFmt(currentOf(it.id))}, min ${it.min} ${it.unit})\n`;
+      });
     });
     return msg;
+  };
+  const openWhatsAppOrder = (list, phone = "") => {
+    if (!list.length) { toast("Low-stock order list khaali hai", "warning"); return; }
+    const normalizedPhone = normalizeIndianPhone(phone);
+    const target = normalizedPhone ? `https://wa.me/91${normalizedPhone}` : "https://wa.me/";
+    const popup = window.open(`${target}?text=${encodeURIComponent(orderText(list, "Low-Stock Order"))}`, "_blank");
+    if (!popup) { toast("WhatsApp could not be opened; allow pop-ups and try again.", "error"); return; }
+    popup.opener = null;
   };
   const shareOrder = () => {
     if (orderList.length === 0) { toast("Order list khaali hai", "warning"); return; }
@@ -9502,7 +9648,7 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
     orderList.forEach((it) => { (byCat[it.cat] = byCat[it.cat] || []).push(it); });
     const body = "<h2>" + esc(RESTAURANT.name) + "</h2><div class='c'>SAMAN ORDER LIST - " + esc(date) + "</div><div class='line'></div>" +
       Object.entries(byCat).map(([c, list]) => "<div style='font-size:12px;margin-top:6px'>" + esc(c) + "</div><table>" +
-        list.map((it) => "<tr><td>" + esc(it.name) + "</td><td style='text-align:right'>" + esc(it.ord) + " " + esc(it.unit) + "</td></tr>").join("") + "</table>").join("") +
+        list.map((it) => "<tr><td>" + esc(it.name) + "</td><td style='text-align:right'>" + esc(orderQuantity(it)) + " " + esc(it.unit) + "</td></tr>").join("") + "</table>").join("") +
       "<div class='line'></div><div class='c'>Total items: " + orderList.length + "</div>";
     printHtml("Order List", body, { css: "@page{margin:0}*{color:#000!important}body{font-family:Arial,sans-serif;width:290px;margin:0 auto;padding:10px;font-weight:700}h2{text-align:center;font-size:20px;margin:4px 0}.c{text-align:center;font-size:11px}.line{border-top:2px dashed #000;margin:8px 0}table{width:100%;border-collapse:collapse;font-size:13px}td{padding:3px 2px}" });
   };
@@ -9593,6 +9739,18 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
             <button onClick={() => setShowAll(false)} style={{ padding: "7px 14px", borderRadius: 20, border: "1px solid " + (!showAll ? C.gold : C.line), background: !showAll ? C.gold : C.card, color: !showAll ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Sirf kam stock</button>
             <button onClick={() => setShowAll(true)} style={{ padding: "7px 14px", borderRadius: 20, border: "1px solid " + (showAll ? C.gold : C.line), background: showAll ? C.gold : C.card, color: showAll ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Poori 15 din ki list</button>
           </div>
+          {lowStockOrderItems.length > 0 && (
+            <div style={{ display: "grid", gap: 7, marginBottom: 12, padding: 10, border: `1px solid ${C.red}`, borderRadius: 10, background: C.redLight }}>
+              <strong style={{ color: C.red, fontSize: 12 }}>Low-stock supplier order · {lowStockOrderItems.length} items</strong>
+              <button type="button" onClick={() => openWhatsAppOrder(lowStockOrderItems)} style={{ padding: 10, border: 0, borderRadius: 8, background: "#25D366", color: "#fff", fontWeight: 900, fontSize: 12, cursor: "pointer" }}>Send Low-Stock Order on WhatsApp</button>
+              {lowStockVendorGroups.map(group => (
+                <button key={group.vendor.id} type="button" onClick={() => openWhatsAppOrder(group.items, group.phone)} style={{ padding: 9, border: "1px solid #22C55E", borderRadius: 8, background: C.card, color: C.ink, fontWeight: 800, fontSize: 11, textAlign: "left", cursor: "pointer" }}>
+                  Send {group.items.length} item{group.items.length === 1 ? "" : "s"} to {group.vendor.name} on WhatsApp
+                </button>
+              ))}
+              {lowStockVendorGroups.length === 0 && <span style={{ color: C.gray, fontSize: 10 }}>Assign a vendor to low-stock items below for supplier-specific WhatsApp lists.</span>}
+            </div>
+          )}
           {orderList.length === 0 && <div style={{ textAlign: "center", padding: 40, color: C.gray }}><div style={{ fontSize: 40, marginBottom: 8 }}>👍</div><div style={{ fontSize: 13, fontWeight: 700 }}>Abhi kuch mangane ki zarurat nahi</div></div>}
           {Array.from(new Set(orderList.map((x) => x.cat))).map((c) => (
             <div key={c} style={{ marginBottom: 14 }}>
@@ -9604,8 +9762,17 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 800, fontSize: 14, color: C.ink }}>{it.name}</div>
                       <div style={{ fontSize: 11, color: C.gray }}>Abhi: {cur === null ? "-" : invFmt(cur)} {it.unit}</div>
+                      {isLow(it) && (
+                        <label style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 5, color: C.gray, fontSize: 10 }}>
+                          Supplier
+                          <select aria-label={`Supplier for ${it.name}`} value={it.vendorId || ""} disabled={!isOwner} onChange={event => assignVendor(it.id, event.target.value)} style={{ maxWidth: 180, padding: "4px 6px", border: `1px solid ${C.line}`, borderRadius: 6, background: C.cardAlt, color: C.ink, fontSize: 10 }}>
+                            <option value="">Not assigned</option>
+                            {vendors.map(vendor => <option key={vendor.id} value={vendor.id}>{vendor.name}{normalizeIndianPhone(vendor.phone) ? "" : " · no WhatsApp phone"}</option>)}
+                          </select>
+                        </label>
+                      )}
                     </div>
-                    <div style={{ fontWeight: 900, fontSize: 15, color: C.goldText, fontFamily: "monospace", flexShrink: 0 }}>{it.ord} {it.unit}</div>
+                    <div style={{ fontWeight: 900, fontSize: 15, color: C.goldText, fontFamily: "monospace", flexShrink: 0 }}>Order {orderQuantity(it)} {it.unit}</div>
                   </div>
                 );
               })}
@@ -11545,7 +11712,7 @@ function AttendanceView({ C, isMobile, isOwner }) {
 // ---------------------------------------------------------------------------
 // REPORTS: PROFIT / LOSS + DOWNLOAD + DAY CLOSE
 // ---------------------------------------------------------------------------
-function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = [], dayCloseOnly = false, onOpenOrder }) {
+function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = [], lowStockItems = [], dayCloseOnly = false, onOpenOrder }) {
   const toast = useToast();
   const haptic = useHaptic();
   const G = goldOf(C);
@@ -11565,6 +11732,9 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
   const [countedCash, setCountedCash] = useState("");
   const [cashOut, setCashOut] = useState("");
   const [cashOutNote, setCashOutNote] = useState("");
+  const [healthReportBusy, setHealthReportBusy] = useState(false);
+  const [healthReportStatus, setHealthReportStatus] = useState("");
+  const [healthReportError, setHealthReportError] = useState("");
   const [closeHistoryMode, setCloseHistoryMode] = useState("day");
   const [closeHistoryMonth, setCloseHistoryMonth] = useState(() => invDateKey().slice(0, 7));
 
@@ -11939,6 +12109,47 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     `Remaining Cash (Next Day Opening): ${inr(close.remainingCash)}`,
   ].join("\n");
   const shareCloseRecord = (close) => window.open(`https://wa.me/?text=${encodeURIComponent(closeReportText(close))}`, "_blank");
+  const sendOwnerHealthReport = async () => {
+    if (healthReportBusy) return;
+    const popup = window.open("about:blank", "_blank");
+    if (!popup) {
+      setHealthReportError("WhatsApp could not be opened; allow pop-ups and try again.");
+      return;
+    }
+    popup.opener = null;
+    popup.document.body.textContent = "Preparing the Owner Health Report…";
+    setHealthReportBusy(true);
+    setHealthReportStatus("");
+    setHealthReportError("");
+    try {
+      const [ordersSnapshot, expensesSnapshot, auditSnapshot] = await Promise.all([
+        getDocs(collection(db, "orders")),
+        getDocs(collection(db, "expenses")),
+        getDocs(collection(db, "auditLogs")),
+      ]);
+      const report = buildOwnerHealthReport({
+        date: from,
+        orders: ordersSnapshot.docs.map(entry => ({ id: entry.id, ...entry.data() })),
+        expenses: expensesSnapshot.docs.map(entry => ({ id: entry.id, ...entry.data() })),
+        auditRows: auditSnapshot.docs.map(entry => ({ id: entry.id, ...entry.data() })),
+        breakEvenTarget: readDailyBreakEvenTarget(),
+        openingCash,
+        countedCash,
+        cashOut,
+        lowStockCount: lowStockItems.length,
+        generatedBy: auth.currentUser?.uid || "",
+      });
+      await setDoc(doc(db, "dailyHealthReports", from), report);
+      popup.location.replace(`https://wa.me/?text=${encodeURIComponent(report.message)}`);
+      setHealthReportStatus(`Health report saved for ${from}.`);
+    } catch (error) {
+      popup.close();
+      console.error("Owner Health Report failed:", error);
+      setHealthReportError(`Health report could not be saved or shared: ${getErrorMessage(error)}`);
+    } finally {
+      setHealthReportBusy(false);
+    }
+  };
   const printCloseRecords = (records, title, includeSummary = records.length > 1) => {
     const rows = records.map(close => `<tr><td>${esc(close.date)}</td><td>${esc(inr(close.revenue))}</td><td>${esc(inr(close.cash))}</td><td>${esc(inr(close.upi))}</td><td>${esc(inr(close.card))}</td><td>${esc(inr(close.due))}</td><td>${esc(inr(close.expenses))}</td><td>${esc(inr(close.cashOut))}</td><td>${esc(inr(close.remainingCash))}</td><td>${esc(inr(close.fark ?? close.cashDiff))}</td></tr>`).join("");
     const summary = includeSummary
@@ -12198,9 +12409,14 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
                 </div>
                 <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 10 }}>
                   <button type="button" onClick={() => shareCloseRecord(liveCloseRecord)} style={{ ...closeActionStyle, background: C.green, color: "#fff" }}>WhatsApp</button>
+                  <button type="button" disabled={healthReportBusy || loading} onClick={sendOwnerHealthReport} style={{ ...closeActionStyle, borderColor: C.gold, color: C.goldText || C.gold, opacity: healthReportBusy ? 0.65 : 1 }}>
+                    {healthReportBusy ? "Preparing Health Report…" : "Send Owner Health Report (WhatsApp)"}
+                  </button>
                   <button type="button" onClick={() => printCloseRecords([liveCloseRecord], from)} style={closeActionStyle}>PDF / Print</button>
                   <button type="button" onClick={() => exportCloseRecords([liveCloseRecord], `EatPark-DayClose-${from}.xls`)} style={closeActionStyle}>Excel</button>
                 </div>
+                {healthReportStatus && <div role="status" style={{ color: C.green, fontSize: 11, marginTop: 7 }}>{healthReportStatus}</div>}
+                {healthReportError && <div role="alert" style={{ color: C.red, fontSize: 11, marginTop: 7 }}>{healthReportError}</div>}
                 {!isTodayOnly && <div style={{ color: C.amber, fontSize: 12, marginTop: 9 }}>Day Close action sirf aaj ke liye available hai.</div>}
               </div>
               <div style={box}>

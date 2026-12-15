@@ -2,6 +2,7 @@ import React, { Component, useCallback, useEffect, useMemo, useRef, useState } f
 import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { cashReconciliation, dayCloseFigures, salesByPaymentMode, toLocalDateKey } from "./dayCloseMath";
+import { DEFAULT_HAPPY_HOUR_OFFER, normalizeHappyHourOffer } from "../lib/happyHour";
 
 const OWNER_DARK = "#110C09";
 const OWNER_SURFACE = "#1C1613";
@@ -839,6 +840,105 @@ function BreakEvenPanel({ menu, dailyOrders, menuLoadError }) {
   );
 }
 
+function HappyHourPanel({ menu }) {
+  const [offer, setOffer] = useState(DEFAULT_HAPPY_HOUR_OFFER);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [saved, setSaved] = useState("");
+  const categories = [...new Set((menu || []).map(item => String(item.category || "").trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onSnapshot(doc(db, "settings", "happyHour"), snapshot => {
+      if (!active) return;
+      setOffer(normalizeHappyHourOffer(snapshot.exists() ? snapshot.data() : null));
+      setLoadError("");
+    }, error => {
+      console.error("Happy Hour settings load failed:", error);
+      if (active) setLoadError(`Happy Hour settings unavailable: ${error.message || "permission or network error"}`);
+    });
+    return () => { active = false; unsubscribe(); };
+  }, []);
+
+  const toggleCategory = category => {
+    setOffer(previous => ({
+      ...previous,
+      categories: previous.categories.includes(category)
+        ? previous.categories.filter(value => value !== category)
+        : [...previous.categories, category],
+    }));
+  };
+
+  const save = async () => {
+    if (saving) return;
+    const percent = Number(offer.percent);
+    if (!Number.isFinite(percent) || percent < 1 || percent > 100) {
+      setSaveError("Enter a discount percentage from 1 to 100.");
+      return;
+    }
+    setSaving(true);
+    setSaveError("");
+    setSaved("");
+    try {
+      const next = normalizeHappyHourOffer({ ...offer, percent });
+      await setDoc(doc(db, "settings", "happyHour"), {
+        ...next,
+        startTime: "12:00",
+        endTime: "16:00",
+        updatedAt: Date.now(),
+        updatedBy: auth.currentUser?.uid || "",
+      });
+      setOffer(next);
+      setSaved("Happy Hour settings saved.");
+    } catch (error) {
+      console.error("Happy Hour settings save failed:", error);
+      setSaveError(`Happy Hour settings could not be saved: ${error.message || "permission or network error"}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section style={{ ...cardStyle, display: "grid", gap: 10 }}>
+      <div>
+        <div style={{ color: "#FDBA74", fontWeight: 900, fontSize: 18 }}>Happy Hour Offers · 12 PM–4 PM</div>
+        <div style={{ color: OWNER_MUTED, fontSize: 11, marginTop: 4 }}>The offer is hidden outside these India-local hours. It applies to the whole bill when a selected category is present.</div>
+      </div>
+      {loadError && <div role="alert" style={{ color: "#FCA5A5", fontSize: 12 }}>{loadError}</div>}
+      <label style={{ display: "flex", alignItems: "center", gap: 8, color: OWNER_TEXT, fontSize: 12, fontWeight: 800 }}>
+        <input aria-label="Enable Happy Hour offers" type="checkbox" checked={offer.enabled} onChange={event => setOffer(previous => ({ ...previous, enabled: event.target.checked }))} />
+        Enable automatic daytime offer
+      </label>
+      <label style={{ display: "grid", gap: 4, maxWidth: 240, color: OWNER_TEXT, fontSize: 11, fontWeight: 800 }}>
+        Discount percentage
+        <input aria-label="Happy Hour discount percentage" type="number" min="1" max="100" step="1" value={offer.percent} onChange={event => setOffer(previous => ({ ...previous, percent: event.target.value }))} style={fieldStyle} />
+      </label>
+      {categories.length > 0 && (
+        <fieldset style={{ margin: 0, padding: 10, border: "1px solid #493326", borderRadius: 9 }}>
+          <legend style={{ color: OWNER_TEXT, fontSize: 11, fontWeight: 800 }}>Eligible categories (none = all)</legend>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 14px" }}>
+            {categories.map(category => (
+              <label key={category} style={{ display: "flex", alignItems: "center", gap: 5, color: OWNER_TEXT, fontSize: 11 }}>
+                <input type="checkbox" checked={offer.categories.includes(category)} onChange={() => toggleCategory(category)} />
+                {category}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <button type="button" disabled={saving} onClick={save} style={{ ...actionStyle, background: OWNER_ORANGE, color: OWNER_DARK, opacity: saving ? 0.6 : 1 }}>
+          {saving ? "Saving…" : "Save Happy Hour Offer"}
+        </button>
+        {saved && <span role="status" style={{ color: "#86EFAC", fontSize: 11 }}>{saved}</span>}
+        {saveError && <span role="alert" style={{ color: "#FCA5A5", fontSize: 11 }}>{saveError}</span>}
+      </div>
+    </section>
+  );
+}
+
 function BackupPanel({ onExport, busy, status, error }) {
   return (
     <div style={cardStyle}>
@@ -1015,6 +1115,7 @@ function OwnerFinanceToolsInner({ menu = [], orders = [] }) {
 
   return (
     <div style={{ display: "grid", gap: 14, paddingBottom: 96 }}>
+      <HappyHourPanel menu={menuForTools} />
       <FeatureErrorBoundary label="Anti-fraud monitor">
         <AuditObserver threshold={threshold} onError={setWriteError} />
       </FeatureErrorBoundary>

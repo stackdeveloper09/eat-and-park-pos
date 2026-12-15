@@ -78,7 +78,7 @@ function validateAction(action) {
   return null;
 }
 
-function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0, orders = [], bookings = [], lowStockItems = [] }) {
+function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0, orders = [], bookings = [], lowStockItems = [], onSendOwnerHealthReport }) {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -211,6 +211,26 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
     }
   };
 
+  const sendOwnerHealthReport = async () => {
+    if (!onSendOwnerHealthReport || busy) return;
+    setBusy(true);
+    try {
+      const report = await onSendOwnerHealthReport();
+      setMessages((current) => [...current, {
+        role: "assistant",
+        text: `Owner Health Report for ${report.date} saved and opened in WhatsApp.`,
+      }]);
+    } catch (error) {
+      console.error("Owner Health Report failed:", error);
+      setMessages((current) => [...current, {
+        role: "assistant",
+        text: `Owner Health Report could not be sent: ${error.message || "permission or network error"}`,
+      }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <>
       {isOpen && (
@@ -249,6 +269,13 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
               <button type="button" key={prompt} onClick={() => setDraft(prompt)} style={{ flexShrink: 0, border: `1px solid ${C.line}`, borderRadius: 20, background: C.bg, color: C.ink, padding: "6px 9px", fontSize: 10, cursor: "pointer" }}>{prompt}</button>
             ))}
           </div>
+          {onSendOwnerHealthReport && (
+            <div style={{ padding: "0 12px 9px" }}>
+              <button type="button" disabled={busy} onClick={sendOwnerHealthReport} style={{ width: "100%", minHeight: 38, border: "1px solid #22C55E", borderRadius: 9, background: "#14532D", color: "#DCFCE7", fontWeight: 900, fontSize: 11, cursor: busy ? "wait" : "pointer", opacity: busy ? 0.65 : 1 }}>
+                {busy ? "Preparing Owner Health Report…" : "Send Owner Health Report (WhatsApp)"}
+              </button>
+            </div>
+          )}
           <form onSubmit={sendMessage} style={{ display: "flex", gap: 7, padding: "0 12px 12px" }}>
             <input aria-label="Ask the management agent" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={600} placeholder="Hindi ya English mein poochhein…" disabled={busy} style={{ flex: 1, minWidth: 0, minHeight: 42, borderRadius: 9, border: `1px solid ${C.line}`, background: C.bg, color: C.ink, padding: "9px 11px", font: "inherit", fontSize: 12 }} />
             <button type="submit" disabled={busy || !draft.trim()} style={{ minWidth: 54, border: 0, borderRadius: 9, background: "#D96B27", color: "#fff", fontWeight: 900, cursor: busy || !draft.trim() ? "not-allowed" : "pointer", opacity: busy || !draft.trim() ? .6 : 1 }}>Send</button>
