@@ -11340,6 +11340,10 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
   const [drilldown, setDrilldown] = useState(null);
   const [openingCash, setOpeningCash] = useState("0");
   const [countedCash, setCountedCash] = useState("");
+  const [cashOut, setCashOut] = useState("");
+  const [cashOutNote, setCashOutNote] = useState("");
+  const [closeHistoryMode, setCloseHistoryMode] = useState("day");
+  const [closeHistoryMonth, setCloseHistoryMonth] = useState(() => invDateKey().slice(0, 7));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -11357,7 +11361,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
 
   useEffect(() => {
     if (!isOwner) return;
-    const unsub = onSnapshot(query(collection(db, "dayClose"), orderBy("date", "desc"), limit(15)),
+    const unsub = onSnapshot(query(collection(db, "dayClose"), orderBy("date", "desc")),
       (s) => setCloses(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {});
     return () => unsub();
   }, [isOwner]);
@@ -11365,8 +11369,13 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
   useEffect(() => {
     if (!dayCloseOnly) return;
     const savedClose = closes.find(close => close.date === from);
-    setOpeningCash(savedClose ? String(savedClose.openingCash || 0) : "0");
+    const previousDate = new Date(`${from}T00:00:00`);
+    previousDate.setDate(previousDate.getDate() - 1);
+    const previousClose = closes.find(close => close.date === invDateKey(previousDate));
+    setOpeningCash(String(savedClose?.openingCash ?? previousClose?.remainingCash ?? "0"));
     setCountedCash(savedClose && savedClose.countedCash != null ? String(savedClose.countedCash) : "");
+    setCashOut(savedClose?.cashOut == null ? "" : String(savedClose.cashOut));
+    setCashOutNote(savedClose?.cashOutNote || "");
   }, [dayCloseOnly, closes, from]);
 
   const stats = useMemo(() => {
@@ -11484,8 +11493,9 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
       const [fo, fe] = await Promise.all([loadOrdersRange(todayKey, todayKey), loadExpensesRange(todayKey, todayKey)]);
       s = calcStats(fo, fe, menu); freshExp = fe;
     } catch (e) { toast("Fresh data load nahi hua, Day Close roka gaya: " + e.message, "error"); return; }
-    const cashExp = freshExp.filter((e) => (e.mode || "cash") === "cash"
-      && !(e.category === "Vendor Payment" && e.sourceId))
+    const cashExp = freshExp.filter((e) => (e.mode || "cash") === "cash")
+      .reduce((t, e) => t + (Number(e.amount) || 0), 0);
+    const upiExp = freshExp.filter((e) => e.mode === "upi")
       .reduce((t, e) => t + (Number(e.amount) || 0), 0);
     let cashVendorPay = 0;
     try {
@@ -11576,19 +11586,53 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
       const amount = partyLedgerTenderMovement(entry);
       if (amount) addTender(entry.mode, amount);
     });
-    const dailySales = s.revenue + partyCreditSales;
-    const dailyProfit = dailySales - s.expTotal;
     const paidTodaySettleDiscount = paymentsToday.reduce((total, order) => total + (Number(order.settleDiscount) || 0), 0);
     const cashIn = paidTodayTotals.cash;
     const opening = Number(op) || 0;
     const counted = Number(cc) || 0;
-    const expected = opening + cashIn - cashExp - cashVendorPay;
-    const rec = { date: todayKey, revenue: dailySales, creditSales: partyCreditSales, cash: cashIn, upi: paidTodayTotals.upi, card: paidTodayTotals.card, split: paidTodayTotals.split, settleDiscount: paidTodaySettleDiscount, cashVendorPayments: cashVendorPay, duePending: s.duePending, expenses: s.expTotal, cashExpenses: cashExp, profit: dailyProfit, orders: s.valid.length, openingCash: opening, countedCash: counted, expectedCash: expected, cashDiff: counted - expected, by: waiterName || "Staff", at: Date.now() };
+    const dueOrderSales = s.valid
+      .filter(order => !order.partyId && (order.paymentStatus === "due" || order.paymentStatus === "partial") && !order.paid)
+      .reduce((total, order) => total + outstandingDue(order), 0);
+    const dueSales = dueOrderSales + partyCreditSales + paidTodayTotals.split;
+    const dailySales = cashIn + paidTodayTotals.upi + paidTodayTotals.card + dueSales;
+    const dailyProfit = dailySales - s.expTotal;
+    const expected = opening + cashIn - cashExp;
+    const cashDiff = counted - expected;
+    const remainingCash = (counted > 0 ? counted : expected) - (Number(cashOut) || 0);
+    const rec = {
+      date: todayKey,
+      revenue: dailySales,
+      creditSales: partyCreditSales,
+      cash: cashIn,
+      upi: paidTodayTotals.upi,
+      card: paidTodayTotals.card,
+      due: dueSales,
+      split: paidTodayTotals.split,
+      settleDiscount: paidTodaySettleDiscount,
+      cashVendorPayments: cashVendorPay,
+      duePending: s.duePending,
+      expenses: s.expTotal,
+      cashExpenses: cashExp,
+      upiExpenses: upiExp,
+      profit: dailyProfit,
+      orders: s.valid.length,
+      openingCash: opening,
+      countedCash: counted,
+      systemCash: expected,
+      expectedCash: expected,
+      fark: cashDiff,
+      cashDiff,
+      cashOut: Number(cashOut) || 0,
+      cashOutNote: cashOutNote.trim(),
+      remainingCash,
+      by: waiterName || "Staff",
+      at: Date.now(),
+    };
     try {
       await setDoc(doc(db, "dayClose", todayKey), rec);
-      logAudit("day_closed", { total: dailySales, reason: "Cash fark: " + (counted - expected) });
+      logAudit("day_closed", { total: dailySales, reason: "Cash fark: " + cashDiff });
       haptic(40);
-      toast(counted === expected ? "Din band - cash bilkul sahi!" : "Din band - cash fark: " + inr(counted - expected), counted === expected ? "success" : "warning", { duration: 4500 });
+      toast(counted === expected ? "Din band - cash bilkul sahi!" : "Din band - cash fark: " + inr(cashDiff), counted === expected ? "success" : "warning", { duration: 4500 });
     } catch (e) { toast(e.message, "error"); }
   };
 
@@ -11598,6 +11642,104 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
   const dayUpiOrders = dayOrders.filter(order => paymentBreakdown(order).upi > 0);
   const dayCashExpenses = dayExpenses.filter(expense => (expense.mode || "cash") === "cash");
   const dayUpiExpenses = dayExpenses.filter(expense => expense.mode === "upi");
+  const dayTenderTotals = dayOrders.reduce((totals, order) => {
+    const breakdown = paymentBreakdown(order);
+    Object.keys(totals).forEach(mode => { totals[mode] += Number(breakdown[mode]) || 0; });
+    return totals;
+  }, { cash: 0, upi: 0, card: 0, split: 0 });
+  const dayPartyTenderTotals = partyLedgerEntries.reduce((totals, entry) => {
+    const amount = partyLedgerTenderMovement(entry);
+    if (amount) {
+      if (entry.mode === "cash") totals.cash += amount;
+      else if (entry.mode === "upi") totals.upi += amount;
+      else if (entry.mode === "card") totals.card += amount;
+      else totals.split += amount;
+    }
+    return totals;
+  }, { cash: 0, upi: 0, card: 0, split: 0 });
+  const dayCashSales = dayTenderTotals.cash + dayPartyTenderTotals.cash;
+  const dayUpiSales = dayTenderTotals.upi + dayPartyTenderTotals.upi;
+  const dayCardSales = dayTenderTotals.card + dayPartyTenderTotals.card;
+  const dayOrderDueSales = dayOrders
+    .filter(order => !order.partyId && (order.paymentStatus === "due" || order.paymentStatus === "partial") && !order.paid)
+    .reduce((total, order) => total + outstandingDue(order), 0);
+  const dayCreditSales = partyLedgerEntries.reduce((total, entry) => total + partyCreditSalesMovement(entry), 0);
+  const dayDueSales = dayOrderDueSales + dayCreditSales + dayTenderTotals.split + dayPartyTenderTotals.split;
+  const dayBikri = dayCashSales + dayUpiSales + dayCardSales + dayDueSales;
+  const dayKharcha = dayExpenses.reduce((total, entry) => total + (Number(entry.amount) || 0), 0);
+  const dayCashKharcha = dayCashExpenses.reduce((total, entry) => total + (Number(entry.amount) || 0), 0);
+  const dayUpiKharcha = dayUpiExpenses.reduce((total, entry) => total + (Number(entry.amount) || 0), 0);
+  const liveSystemCash = (Number(openingCash) || 0) + dayCashSales - dayCashKharcha;
+  const liveCountedCash = countedCash.trim() === "" ? null : Number(countedCash);
+  const liveFark = liveCountedCash == null || !Number.isFinite(liveCountedCash) ? null : liveCountedCash - liveSystemCash;
+  const liveRemainingCash = (Number(liveCountedCash) > 0 ? Number(liveCountedCash) : liveSystemCash) - (Number(cashOut) || 0);
+  const liveCloseRecord = {
+    date: from,
+    revenue: dayBikri,
+    cash: dayCashSales,
+    upi: dayUpiSales,
+    card: dayCardSales,
+    due: dayDueSales,
+    expenses: dayKharcha,
+    cashExpenses: dayCashKharcha,
+    upiExpenses: dayUpiKharcha,
+    profit: dayBikri - dayKharcha,
+    openingCash: Number(openingCash) || 0,
+    systemCash: liveSystemCash,
+    expectedCash: liveSystemCash,
+    countedCash: liveCountedCash,
+    fark: liveFark,
+    cashDiff: liveFark,
+    cashOut: Number(cashOut) || 0,
+    cashOutNote: cashOutNote.trim(),
+    remainingCash: liveRemainingCash,
+  };
+  const monthCloseRows = closes.filter(close => String(close.date || "").startsWith(closeHistoryMonth));
+  const monthCloseTotals = monthCloseRows.reduce((totals, close) => {
+    totals.bikri += Number(close.revenue) || 0;
+    totals.cash += Number(close.cash) || 0;
+    totals.upi += Number(close.upi) || 0;
+    totals.expenses += Number(close.expenses) || 0;
+    totals.cashOut += Number(close.cashOut) || 0;
+    totals.fark += Number(close.fark ?? close.cashDiff) || 0;
+    return totals;
+  }, { bikri: 0, cash: 0, upi: 0, expenses: 0, cashOut: 0, fark: 0 });
+  const closeReportText = (close) => [
+    "Eat & Park — Day Close Report",
+    `Date: ${close.date}`,
+    `Total Sales (Bikri): ${inr(close.revenue)}`,
+    `Cash ${inr(close.cash)} | UPI ${inr(close.upi)} | Card ${inr(close.card)} | Due ${inr(close.due)}`,
+    `Total Kharcha: ${inr(close.expenses)} — Cash ${inr(close.cashExpenses)} | UPI ${inr(close.upiExpenses)}`,
+    `Net Profit: ${inr(close.profit)}`,
+    `Opening Cash ${inr(close.openingCash)} | System Cash ${inr(close.systemCash ?? close.expectedCash)} | Counted Cash ${inr(close.countedCash)} | Fark ${inr(close.fark ?? close.cashDiff)}`,
+    `Cash Out (Owner Handover): ${inr(close.cashOut)}${close.cashOutNote ? ` (${close.cashOutNote})` : ""}`,
+    `Remaining Cash (Next Day Opening): ${inr(close.remainingCash)}`,
+  ].join("\n");
+  const shareCloseRecord = (close) => window.open(`https://wa.me/?text=${encodeURIComponent(closeReportText(close))}`, "_blank");
+  const printCloseRecords = (records, title, includeSummary = records.length > 1) => {
+    const rows = records.map(close => `<tr><td>${esc(close.date)}</td><td>${esc(inr(close.revenue))}</td><td>${esc(inr(close.cash))}</td><td>${esc(inr(close.upi))}</td><td>${esc(inr(close.card))}</td><td>${esc(inr(close.due))}</td><td>${esc(inr(close.expenses))}</td><td>${esc(inr(close.cashOut))}</td><td>${esc(inr(close.remainingCash))}</td><td>${esc(inr(close.fark ?? close.cashDiff))}</td></tr>`).join("");
+    const summary = includeSummary
+      ? `<p>Monthly Bikri ${esc(inr(monthCloseTotals.bikri))} · Cash ${esc(inr(monthCloseTotals.cash))} · UPI ${esc(inr(monthCloseTotals.upi))} · Kharcha ${esc(inr(monthCloseTotals.expenses))} · Cash Out ${esc(inr(monthCloseTotals.cashOut))} · Net Fark ${esc(inr(monthCloseTotals.fark))}</p>`
+      : "";
+    const detail = records.length === 1
+      ? `<h3>Drawer Reconciliation</h3><table>${[["Opening Cash", records[0].openingCash], ["System Cash", records[0].systemCash ?? records[0].expectedCash], ["Counted Cash", records[0].countedCash], ["Fark", records[0].fark ?? records[0].cashDiff], ["Cash Out", records[0].cashOut], ["Remaining Cash (Next Day Opening)", records[0].remainingCash], ["Net Profit", records[0].profit]].map(([label, amount]) => `<tr><td>${esc(label)}</td><td>${esc(inr(amount))}</td></tr>`).join("")}</table>${records[0].cashOutNote ? `<p>Cash Out Note: ${esc(records[0].cashOutNote)}</p>` : ""}`
+      : "";
+    printHtml("Day Close · " + title, `<h2>Eat &amp; Park — Day Close Report</h2><p class="c">${esc(title)}</p>${summary}<table><tr><th>Date</th><th>Bikri</th><th>Cash</th><th>UPI</th><th>Card</th><th>Due</th><th>Kharcha</th><th>Cash Out</th><th>Remaining</th><th>Fark</th></tr>${rows}</table>${detail}`, {
+      css: "@page{margin:14mm}body{font-family:Arial,sans-serif;font-size:12px;color:#000}h2{text-align:center}table{width:100%;border-collapse:collapse;font-size:11px;margin:12px 0}td,th{padding:6px;border-bottom:1px solid #bbb;text-align:right}td:first-child,th:first-child{text-align:left}.c{text-align:center}",
+    });
+  };
+  const exportCloseRecords = (records, filename) => {
+    downloadXls(filename, [{ name: "Day Close", rows: [
+      ["Date", "Bikri", "Cash Sales", "UPI Sales", "Card Sales", "Due", "Kharcha", "Cash Kharcha", "UPI Kharcha", "Net Profit", "Opening Cash", "System Cash", "Counted Cash", "Fark", "Cash Out", "Cash Out Note", "Remaining Cash"],
+      ...records.map(close => [
+        close.date, Number(close.revenue) || 0, Number(close.cash) || 0, Number(close.upi) || 0, Number(close.card) || 0,
+        Number(close.due) || 0, Number(close.expenses) || 0, Number(close.cashExpenses) || 0, Number(close.upiExpenses) || 0,
+        Number(close.profit) || 0, Number(close.openingCash) || 0, Number(close.systemCash ?? close.expectedCash) || 0,
+        Number(close.countedCash) || 0, Number(close.fark ?? close.cashDiff) || 0, Number(close.cashOut) || 0,
+        close.cashOutNote || "", Number(close.remainingCash) || 0,
+      ]),
+    ] }]);
+  };
   const openOrderRecords = (title, rows) => setDrilldown({ title, kind: "orders", orders: rows });
   const openExpenseRecords = (title, rows) => setDrilldown({ title, kind: "expenses", expenses: rows });
   const reportOrders = stats.valid;
@@ -11623,6 +11765,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
   const s = stats;
   const box = { background: C.card, border: "1px solid " + C.line, borderRadius: 14, padding: isMobile ? 14 : 20, marginBottom: 16 };
   const boxTitle = { fontSize: isMobile ? 13 : 15, fontWeight: 800, color: C.ink, marginBottom: 14 };
+  const closeActionStyle = { padding: "8px 12px", borderRadius: 8, border: "1px solid " + C.line, background: C.cardAlt, color: C.ink, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" };
   const chip = (id, label) => (
     <button key={id} onClick={() => setRange(id)} style={{ padding: isMobile ? "6px 11px" : "7px 14px", borderRadius: 20, border: "1px solid " + (preset === id ? G : C.line), background: preset === id ? G : C.card, color: preset === id ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>{label}</button>
   );
@@ -11812,27 +11955,109 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
                   <label style={{ color: C.gray, fontSize: 11, fontWeight: 800 }}>COUNTED CASH (₹)
                     <input type="number" min="0" value={countedCash} onChange={event => setCountedCash(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 5, padding: 10, border: `1px solid ${C.line}`, borderRadius: 8, background: C.cardAlt, color: C.ink }} />
                   </label>
+                  <label style={{ color: C.gray, fontSize: 11, fontWeight: 800 }}>CASH OUT (₹)
+                    <input type="number" min="0" value={cashOut} onChange={event => setCashOut(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 5, padding: 10, border: `1px solid ${C.line}`, borderRadius: 8, background: C.cardAlt, color: C.ink }} />
+                  </label>
+                  <label style={{ color: C.gray, fontSize: 11, fontWeight: 800 }}>Cash Out Note (optional)
+                    <input value={cashOutNote} onChange={event => setCashOutNote(event.target.value)} placeholder="Owner cash out" style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 5, padding: 10, border: `1px solid ${C.line}`, borderRadius: 8, background: C.cardAlt, color: C.ink }} />
+                  </label>
                 </div>
-                {(() => {
-                  const savedClose = closes.find(close => close.date === from);
-                  return (
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: 11, borderRadius: 9, background: C.cardAlt, color: C.ink, fontSize: 13, fontWeight: 800 }}>
-                      <span>System Cash {savedClose ? inr(savedClose.expectedCash) : "will be calculated on close"}</span>
-                      <span style={{ color: savedClose?.cashDiff === 0 ? C.green : C.amber }}>Fark {savedClose ? `${savedClose.cashDiff > 0 ? "+" : savedClose.cashDiff < 0 ? "−" : ""}${inr(Math.abs(savedClose.cashDiff || 0))}` : "pending"}</span>
-                    </div>
-                  );
-                })()}
+                <div style={{ padding: 11, borderRadius: 9, background: C.cardAlt, color: C.ink, fontSize: 13, fontWeight: 800 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <span>System Cash {inr(liveSystemCash)}</span>
+                    <span style={{ color: liveFark == null || liveFark >= 0 ? C.green : C.amber }}>Fark {liveFark == null ? "pending" : `${liveFark > 0 ? "+" : liveFark < 0 ? "−" : ""}${inr(Math.abs(liveFark))}`}</span>
+                  </div>
+                  <div style={{ marginTop: 5, color: C.gray, fontSize: 11, fontWeight: 600 }}>
+                    Opening {inr(Number(openingCash) || 0)} + Cash Sales {inr(dayCashSales)} - Cash Kharcha {inr(dayCashKharcha)} = {inr(liveSystemCash)}
+                  </div>
+                  <div style={{ marginTop: 7, color: C.ink }}>Remaining Cash (Next Day Opening): {inr(liveRemainingCash)}</div>
+                  <div style={{ marginTop: 3, color: C.gray, fontSize: 11, fontWeight: 600 }}>Counted Cash (if greater than ₹0, otherwise System Cash) - Cash Out</div>
+                </div>
+                <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 10 }}>
+                  <button type="button" onClick={() => shareCloseRecord(liveCloseRecord)} style={{ ...closeActionStyle, background: C.green, color: "#fff" }}>WhatsApp</button>
+                  <button type="button" onClick={() => printCloseRecords([liveCloseRecord], from)} style={closeActionStyle}>PDF / Print</button>
+                  <button type="button" onClick={() => exportCloseRecords([liveCloseRecord], `EatPark-DayClose-${from}.xls`)} style={closeActionStyle}>Excel</button>
+                </div>
                 {!isTodayOnly && <div style={{ color: C.amber, fontSize: 12, marginTop: 9 }}>Day Close action sirf aaj ke liye available hai.</div>}
               </div>
               <div style={box}>
-                <div style={boxTitle}>Recent Day Close records</div>
-                {closes.length === 0 && <div style={{ color: C.gray, fontSize: 12, textAlign: "center", padding: 8 }}>Abhi koi din band nahi hua</div>}
-                {closes.map(close => (
-                  <div key={close.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "9px 0", borderTop: `1px dashed ${C.line}`, fontSize: 12, color: C.ink, fontWeight: 700 }}>
-                    <span>{close.date} · Bikri {inr(close.revenue)} · Kharcha {inr(close.expenses)} · System Cash {inr(close.expectedCash)}</span>
-                    <span style={{ color: close.cashDiff === 0 ? C.green : C.amber }}>{close.cashDiff === 0 ? "Cash sahi" : `Fark ${close.cashDiff > 0 ? "+" : "−"}${inr(Math.abs(close.cashDiff || 0))}`}</span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <div style={{ ...boxTitle, marginBottom: 0 }}>Recent Day Close records</div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button type="button" aria-pressed={closeHistoryMode === "day"} onClick={() => setCloseHistoryMode("day")} style={{ ...closeActionStyle, background: closeHistoryMode === "day" ? G : C.cardAlt, color: closeHistoryMode === "day" ? "#fff" : C.ink }}>Day-wise</button>
+                    <button type="button" aria-pressed={closeHistoryMode === "month"} onClick={() => setCloseHistoryMode("month")} style={{ ...closeActionStyle, background: closeHistoryMode === "month" ? G : C.cardAlt, color: closeHistoryMode === "month" ? "#fff" : C.ink }}>Month-wise</button>
                   </div>
-                ))}
+                </div>
+                {closeHistoryMode === "day" ? (
+                  <div style={{ marginTop: 10 }}>
+                    <div style={{ color: C.gray, fontSize: 11, marginBottom: 7 }}>Selected date: {from}</div>
+                    {closes.filter(close => close.date === from).map(close => (
+                      <div key={close.id} style={{ borderTop: `1px dashed ${C.line}`, padding: "10px 0" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 12, fontWeight: 700, color: C.ink }}>
+                          <span>{close.date} · Bikri {inr(close.revenue)} · Kharcha {inr(close.expenses)}</span>
+                          <span>System Cash {inr(close.systemCash ?? close.expectedCash)} · Fark {inr(close.fark ?? close.cashDiff)}</span>
+                        </div>
+                        <div style={{ color: C.gray, fontSize: 11, marginTop: 4 }}>Cash Out {inr(close.cashOut)}{close.cashOutNote ? ` · ${close.cashOutNote}` : ""} · Remaining {inr(close.remainingCash)}</div>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                          <button type="button" onClick={() => shareCloseRecord(close)} style={{ ...closeActionStyle, background: C.green, color: "#fff" }}>WhatsApp</button>
+                          <button type="button" onClick={() => printCloseRecords([close], close.date)} style={closeActionStyle}>PDF / Print</button>
+                          <button type="button" onClick={() => exportCloseRecords([close], `EatPark-DayClose-${close.date}.xls`)} style={closeActionStyle}>Excel</button>
+                        </div>
+                      </div>
+                    ))}
+                    {!closes.some(close => close.date === from) && <div style={{ color: C.gray, fontSize: 12, padding: 8 }}>Is date ka Day Close record abhi save nahi hua.</div>}
+                  </div>
+                ) : (
+                  <div style={{ marginTop: 10 }}>
+                    <label style={{ display: "grid", gap: 4, width: 200, color: C.gray, fontSize: 11, fontWeight: 800 }}>
+                      Month
+                      <input aria-label="Day Close history month" type="month" value={closeHistoryMonth} onChange={event => setCloseHistoryMonth(event.target.value)} style={dateInput} />
+                    </label>
+                    <div style={{ ...box, margin: "10px 0", border: "1.5px solid " + G }}>
+                      <strong style={{ color: GT }}>Monthly Totals Summary · {new Date(`${closeHistoryMonth}-01T00:00:00`).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}</strong>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginTop: 9, color: C.ink, fontSize: 12 }}>
+                        <span>Total Monthly Bikri: <strong>{inr(monthCloseTotals.bikri)}</strong></span>
+                        <span>Cash Sales: <strong>{inr(monthCloseTotals.cash)}</strong></span>
+                        <span>UPI Sales: <strong>{inr(monthCloseTotals.upi)}</strong></span>
+                        <span>Total Kharcha: <strong>{inr(monthCloseTotals.expenses)}</strong></span>
+                        <span>Total Cash Out: <strong>{inr(monthCloseTotals.cashOut)}</strong></span>
+                        <span>Net Fark: <strong>{inr(monthCloseTotals.fark)}</strong></span>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+                      <button type="button" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Eat & Park — Day Close · ${closeHistoryMonth}\nMonthly Bikri ${inr(monthCloseTotals.bikri)}\nCash Sales ${inr(monthCloseTotals.cash)} | UPI Sales ${inr(monthCloseTotals.upi)}\nTotal Kharcha ${inr(monthCloseTotals.expenses)}\nTotal Cash Out ${inr(monthCloseTotals.cashOut)} | Net Fark ${inr(monthCloseTotals.fark)}`)}`, "_blank")} style={{ ...closeActionStyle, background: C.green, color: "#fff" }}>WhatsApp</button>
+                      <button type="button" onClick={() => printCloseRecords(monthCloseRows, `Month-wise · ${closeHistoryMonth}`, true)} style={closeActionStyle}>PDF / Print</button>
+                      <button type="button" onClick={() => exportCloseRecords(monthCloseRows, `EatPark-DayClose-${closeHistoryMonth}.xls`)} style={closeActionStyle}>Excel</button>
+                    </div>
+                    {monthCloseRows.length === 0 && <div style={{ color: C.gray, fontSize: 12, textAlign: "center", padding: 8 }}>Is month ka koi Day Close record nahi hai.</div>}
+                    {monthCloseRows.map(close => (
+                      <div key={close.id} role="button" tabIndex={0} onClick={() => {
+                        setPreset("custom");
+                        setFrom(close.date);
+                        setTo(close.date);
+                        setCloseHistoryMode("day");
+                      }} onKeyDown={event => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setPreset("custom");
+                          setFrom(close.date);
+                          setTo(close.date);
+                          setCloseHistoryMode("day");
+                        }
+                      }} style={{ borderTop: `1px dashed ${C.line}`, padding: "10px 0", cursor: "pointer" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 12, fontWeight: 700, color: C.ink }}>
+                          <span>{close.date} · Bikri {inr(close.revenue)} · Kharcha {inr(close.expenses)} · Fark {inr(close.fark ?? close.cashDiff)}</span>
+                          <span>Cash Out {inr(close.cashOut)} · Remaining {inr(close.remainingCash)}</span>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+                          <button type="button" onClick={() => shareCloseRecord(close)} style={{ ...closeActionStyle, background: C.green, color: "#fff" }}>WhatsApp</button>
+                          <button type="button" onClick={() => printCloseRecords([close], close.date)} style={closeActionStyle}>PDF / Print</button>
+                          <button type="button" onClick={() => exportCloseRecords([close], `EatPark-DayClose-${close.date}.xls`)} style={closeActionStyle}>Excel</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </>
           )}

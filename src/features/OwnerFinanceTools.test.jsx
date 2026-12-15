@@ -5,6 +5,17 @@ describe("Day Close calculations", () => {
   const day = "2026-12-10";
   const dayTimestamp = new Date(2026, 11, 10, 12).getTime();
 
+  it("matches the requested System Cash and Fark example", () => {
+    const figures = { sales: { cash: 5308 }, cashKharcha: 600 };
+    expect(cashReconciliation(figures, 200, 5100, 4900)).toEqual({
+      opening: 200,
+      counted: 5100,
+      systemCash: 4908,
+      fark: 192,
+      remainingCash: 200,
+    });
+  });
+
   it("uses only cash expenses for System Cash and computes Fark and carryover", () => {
     const figures = dayCloseFigures([
       { createdAt: dayTimestamp, finalTotal: 100, paid: true, payment: "cash" },
@@ -46,6 +57,17 @@ describe("Day Close calculations", () => {
       counted: null,
       systemCash: 100,
       fark: null,
+      remainingCash: 75,
+    });
+  });
+
+  it("uses System Cash for carryover when counted cash is zero", () => {
+    const figures = dayCloseFigures([], [], day);
+    expect(cashReconciliation(figures, 100, 0, 25)).toEqual({
+      opening: 100,
+      counted: 0,
+      systemCash: 100,
+      fark: -100,
       remainingCash: 75,
     });
   });

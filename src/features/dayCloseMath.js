@@ -115,6 +115,6 @@ export function cashReconciliation(figures, openingCash, countedCash, cashOut) {
   const parsedCounted = countedCash === "" || countedCash == null ? null : Number(countedCash);
   const counted = parsedCounted != null && Number.isFinite(parsedCounted) ? parsedCounted : null;
   const fark = counted == null ? null : counted - systemCash;
-  const remainingCash = (counted ?? systemCash) - (Number(cashOut) || 0);
+  const remainingCash = (counted > 0 ? counted : systemCash) - (Number(cashOut) || 0);
   return { opening, counted, systemCash, fark, remainingCash };
 }
