@@ -241,8 +241,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   position: relative;
   display: flex;
   min-width: 0;
-  height: 80px;
-  min-height: 74px;
+  height: 90px;
+  min-height: 86px;
   overflow: hidden;
   border: 1.5px solid #d9c9b0;
   border-radius: 11px;
@@ -259,25 +259,46 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-menu-card:hover { border-color: #ec8b28; box-shadow: 0 4px 10px rgba(49,37,22,.1); }
 .ep-pos-root .ep-pos-menu-card:active { transform: scale(.985); }
 .ep-pos-root .ep-pos-menu-card__content {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  align-content: stretch;
-  gap: 1px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
   width: 100%;
   min-width: 0;
   min-height: 0;
-  padding: 17px 6px 3px;
+  padding: 5px 6px 4px;
+}
+.ep-pos-root .ep-pos-menu-card__top-row {
+  display: flex;
+  flex: 0 0 15px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  padding-right: 22px;
+}
+.ep-pos-root .ep-pos-menu-card__top-row .ep-pos-diet-dot { position: relative; top: auto; left: auto; flex: 0 0 9px; }
+.ep-pos-root .ep-pos-menu-card__top-row .ep-pos-favourite {
+  position: static;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 18px;
+  min-height: 18px !important;
+  padding: 0;
+  font-size: 12px;
+  line-height: 18px;
 }
 .ep-pos-root .ep-pos-menu-card__name {
   display: -webkit-box;
+  flex: 1 1 auto;
+  min-height: 2.4rem;
   overflow: hidden;
-  padding: 2px 0 0;
+  padding: 0;
   padding-left: 0;
-  padding-right: 24px;
+  padding-right: 0;
   color: #1f1f1f;
   font-size: 14px;
   font-weight: 700;
-  line-height: 1.05;
+  line-height: 1.2;
   text-align: left;
   text-overflow: ellipsis;
   white-space: normal;
@@ -313,15 +334,11 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   font-variant-numeric: tabular-nums;
 }
 .ep-pos-root .ep-pos-favourite {
-  top: 1px;
-  left: 19px;
-  right: auto;
   z-index: 4;
-  width: 20px;
-  height: 20px;
-  min-height: 20px !important;
-  font-size: 12px;
 }
+.ep-pos-root .ep-pos-collect-pay.is-paid-settle { background: #16845b; color: #fff; box-shadow: 0 5px 14px rgba(22,132,91,.24); }
+.ep-pos-root .ep-pos-collect-pay.is-paid-settle:disabled { background: #16845b !important; color: #fff !important; }
+.ep-pos-root .ep-pos-place-order.is-paid-settle { background: #16845b; box-shadow: 0 5px 14px rgba(22,132,91,.24); }
 .ep-pos-root .ep-pos-menu-card__stepper { width: 68px; height: 24px; flex: 0 0 68px; }
 .ep-pos-root .ep-pos-menu-card__stepper button { width: 22px; min-width: 22px; min-height: 22px !important; height: 22px; }
 .ep-pos-root .ep-pos-menu-card__stepper span { width: 24px; min-height: 22px; height: 22px; font-size: 11px !important; }
@@ -692,28 +709,46 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 .ep-pos-root .ep-pos-workspace .ep-pos-diet-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
 .ep-pos-root .ep-pos-workspace .ep-pos-diet-chips button { min-width: 0; min-height: 28px; padding: 3px 4px; font-size: 10px; }
 .ep-pos-root .ep-pos-category-row { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; gap: 3px; overflow-x: hidden; overflow-y: auto; padding: 0; }
+.ep-pos-root .ep-pos-sidebar-tabs { display: grid; flex: 0 0 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+.ep-pos-root .ep-pos-sidebar-tabs button { min-width: 0; min-height: 27px; padding: 3px 4px; border: 1px solid var(--staff-border); border-radius: 7px; background: var(--staff-card); color: var(--staff-muted); font-size: 9px; font-weight: 800; cursor: pointer; }
+.ep-pos-root .ep-pos-sidebar-tabs button[aria-pressed="true"] { border-color: #F97316; background: rgba(249,115,22,.14); color: var(--staff-accent); }
+.ep-pos-root .ep-pos-sidebar-panel { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; }
+.ep-pos-root .ep-pos-category-list { flex: 1 1 auto; min-height: 0; }
+.ep-pos-root .ep-pos-category-count { box-sizing: border-box; padding: 0 8px; min-width: fit-content; border-radius: 999px; }
+.ep-pos-root .ep-pos-sidebar-tables { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; gap: 5px; }
+.ep-pos-root .ep-pos-sidebar-cabins { display: grid; flex: 0 0 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+.ep-pos-root .ep-pos-sidebar-cabins button { min-width: 0; min-height: 24px; padding: 2px 3px; overflow: hidden; border: 1px solid var(--staff-border); border-radius: 6px; background: var(--staff-card); color: var(--staff-text); font-size: 8px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.ep-pos-root .ep-pos-sidebar-table-grid { display: grid; flex: 1 1 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; min-height: 0; gap: 4px; overflow-x: hidden; overflow-y: auto; padding: 1px 2px 3px 0; }
+.ep-pos-root .ep-pos-sidebar-table-grid .ep-pos-quick-table { position: relative; display: flex; width: 100%; min-width: 0; height: 42px; min-height: 42px; flex: 0 0 auto; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 3px 4px; overflow: hidden; border: 1px solid #285A3D; border-radius: 8px; background: #123523; color: #E7F7EC; text-align: left; cursor: pointer; }
+.ep-pos-root .ep-pos-sidebar-table-grid .ep-pos-quick-table.is-occupied { border-color: #9B6A1C; background: #3A2B12; color: #FFF2D6; }
+.ep-pos-root .ep-pos-sidebar-table-grid .ep-pos-quick-table.is-active { box-shadow: 0 0 0 2px #F97316; }
+.ep-pos-root .ep-pos-sidebar-table-grid .ep-pos-quick-table:disabled { opacity: .58; cursor: not-allowed; }
+.ep-pos-root .ep-pos-sidebar-table-grid .ep-pos-quick-table strong { font-size: 9px; }
+.ep-pos-root .ep-pos-sidebar-table-grid .ep-pos-quick-table span { color: #C6D5C9; font-size: 7px; }
+.ep-pos-root .ep-pos-sidebar-table-grid .ep-pos-quick-table.is-occupied span { color: #F2CC81; }
 .ep-pos-root .ep-pos-category-card { justify-content: flex-start; min-height: 28px; height: auto; padding: 4px 6px; border-radius: 6px; font-size: 10px; text-align: left; }
 .ep-pos-root .ep-pos-category-card small { margin-left: auto; }
-.ep-pos-root .ep-pos-card-size { display: grid; gap: 3px; padding-top: 5px; border-top: 1px solid var(--staff-border); color: var(--staff-muted); font-size: 9px; font-weight: 800; }
+.ep-pos-root .ep-pos-card-size { display: grid; flex: 0 0 auto; gap: 3px; padding-top: 5px; border-top: 1px solid var(--staff-border); color: var(--staff-muted); font-size: 9px; font-weight: 800; }
+.ep-pos-root .ep-pos-card-size.pb-16 { padding-bottom: 16px; }
 .ep-pos-root .ep-pos-card-size input { width: 100%; height: 15px; accent-color: #F97316; }
 .ep-pos-root .ep-pos-menu-main { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; gap: 5px; overflow: hidden; }
 .ep-pos-root .ep-pos-filter-row { position: static; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 0; background: transparent; }
 .ep-pos-root .ep-pos-menu-grid { flex: 1 1 auto; grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 5px; overflow-y: auto; }
-.ep-pos-root .ep-pos-menu-card { height: 68px; min-height: 64px; border-width: 1px; border-left: 3px solid #14804A; border-radius: 9px; background: var(--staff-card); box-shadow: none; }
+.ep-pos-root .ep-pos-menu-card { height: 90px; min-height: 86px; border-width: 1px; border-left: 3px solid #14804A; border-radius: 9px; background: var(--staff-card); box-shadow: none; }
 .ep-pos-root .ep-pos-menu-card:has(.ep-pos-diet-dot--non-veg), .ep-pos-root .ep-pos-menu-card:has(.ep-pos-diet-dot--egg) { border-left-color: #B44343; }
 .ep-pos-root .ep-pos-menu-card.is-selected { border-color: #F97316; border-left-color: #F97316; background: var(--staff-subtle); box-shadow: 0 0 0 1px rgba(249,115,22,.15); }
-.ep-pos-root .ep-pos-menu-card__content { padding: 24px 6px 4px; }
-.ep-pos-root .ep-pos-menu-card__name { padding-right: 20px; color: var(--staff-text); font-size: 11px; line-height: 1.12; }
+.ep-pos-root .ep-pos-menu-card__content { padding: 4px 6px; }
+.ep-pos-root .ep-pos-menu-card__name { color: var(--staff-text); font-size: 11px; line-height: 1.2; }
 .ep-pos-root .ep-pos-menu-card__price { color: var(--staff-accent); font-size: 12px; }
 .ep-pos-root .ep-pos-diet-dot { top: 5px; left: 5px; }
 .ep-pos-root .ep-pos-stepper { width: 64px; flex-basis: 64px; height: 23px; }
 .ep-pos-root .ep-pos-menu-card__stepper button { width: 20px; min-width: 20px; min-height: 21px !important; height: 21px; }
 .ep-pos-root .ep-pos-menu-card__stepper span { width: 22px; min-height: 21px; height: 21px; }
 .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
-.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card { height: 78px; min-height: 72px; }
+.ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card { height: 98px; min-height: 94px; }
 .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name { font-size: 12px; }
 .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
-.ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: 90px; min-height: 82px; }
+.ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: 106px; min-height: 102px; }
 .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card__name { font-size: 13px; }
 .ep-pos-root .ep-pos-order-header { background: var(--staff-card) !important; color: var(--staff-text) !important; }
 .ep-pos-root .ep-pos-order-header strong { color: var(--staff-text) !important; }
@@ -907,18 +942,22 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root .ep-pos-workspace .ep-pos-diet-chips { gap: 3px; }
   .ep-pos-root .ep-pos-workspace .ep-pos-diet-chips button { min-height: 25px; padding: 2px 6px; font-size: 9px; }
   .ep-pos-root .ep-pos-category-row { max-height: 29px; gap: 3px; }
+  .ep-pos-root .ep-pos-category-row.ep-pos-category-list { flex: 1 1 auto; flex-direction: column; max-height: none; overflow-x: hidden; overflow-y: auto; }
+  .ep-pos-root .ep-pos-category-list .ep-pos-category-card { flex: 0 0 auto; width: 100%; }
+  .ep-pos-root .ep-pos-category-sidebar { max-height: 190px; }
   .ep-pos-root .ep-pos-category-card { min-height: 26px; height: 26px; padding: 2px 6px; font-size: 9px; }
   .ep-pos-root .ep-pos-card-size { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; padding: 1px 2px 0; border-top: 0; font-size: 9px; }
+  .ep-pos-root .ep-pos-card-size.pb-16 { padding-bottom: 16px; }
   .ep-pos-root .ep-pos-card-size input { flex: 0 1 92px; width: 92px; height: 14px; margin: 0; }
   .ep-pos-root .ep-pos-menu-main { gap: 3px; }
   .ep-pos-root .ep-pos-menu-grid { gap: 5px; }
   .ep-pos-root .ep-pos-menu-card,
   .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card,
-  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: auto; min-height: 78px; max-height: none; overflow: visible; }
-  .ep-pos-root .ep-pos-menu-card__content { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-height: 76px; padding: 24px 6px 5px; overflow: visible; }
+  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: auto; min-height: 92px; max-height: none; overflow: visible; }
+  .ep-pos-root .ep-pos-menu-card__content { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-height: 88px; padding: 4px 6px 5px; overflow: visible; }
   .ep-pos-root .ep-pos-menu-card__name,
   .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name,
-  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card__name { display: block; height: auto; max-height: none; overflow: visible; padding: 0 17px 2px 0; font-size: 11px; font-weight: 650; line-height: 1.3; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; -webkit-line-clamp: unset; }
+  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card__name { display: -webkit-box; height: auto; max-height: none; min-height: 2.4rem; overflow: hidden; padding: 0; font-size: 11px; font-weight: 650; line-height: 1.2; text-overflow: ellipsis; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .ep-pos-root .ep-pos-menu-card__bottom { flex: 0 0 auto; min-height: 22px; }
   .ep-pos-root .ep-pos-menu-card__price { font-size: 11px; }
   .ep-pos-root.ep-billing-tab-order .ep-billing-layout,
@@ -1395,8 +1434,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
     padding: 0 3px 3px 0;
   }
   .ep-pos-root .ep-pos-menu-card {
-    height: 72px;
-    min-height: 68px;
+    height: 90px;
+    min-height: 86px;
     border-width: 1px;
     border-left-width: 3px;
     border-radius: 9px;
@@ -1410,14 +1449,14 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
     width: 100%;
     height: 100%;
     min-width: 0;
-    padding: 24px 7px 5px 9px;
+    padding: 4px 7px 5px 9px;
   }
   .ep-pos-root .ep-pos-menu-card__name {
     display: -webkit-box;
     max-height: none;
     overflow: hidden;
     font-size: 12px;
-    line-height: 1.15;
+    line-height: 1.2;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
@@ -1443,9 +1482,9 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
     cursor: pointer;
   }
   .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
-  .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card { height: 82px; min-height: 76px; }
+  .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card { height: 98px; min-height: 94px; }
   .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
-  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: 94px; min-height: 88px; }
+  .ep-pos-root .ep-pos-card-size-l .ep-pos-menu-card { height: 106px; min-height: 102px; }
   .ep-pos-root .ep-pos-order-panel {
     grid-column: 3;
     grid-row: 1 / -1;
@@ -5709,6 +5748,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const [category, setCategory] = useState("All");
   const [dietFilter, setDietFilter] = useState("all");
   const [menuCardSize, setMenuCardSize] = useState("s");
+  const [sidebarTab, setSidebarTab] = useState("categories");
   const [desktopTablePickerOpen, setDesktopTablePickerOpen] = useState(false);
   const [desktopTender, setDesktopTender] = useState(null);
   const [showDesktopFastMoving, setShowDesktopFastMoving] = useState(true);
@@ -5754,13 +5794,19 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       total: runningOrders.reduce((sum, order) => sum + (Number(order.finalTotal) || Number(order.total) || Number(order.subtotal) || 0), 0),
     };
   }), [orders, tableOptions, cabinPricing?.cabinTables]);
+  const quickCabinTables = [
+    { label: "Cabin 1 · T1", tableNo: 1 },
+    { label: "Cabin 2 · T3", tableNo: 3 },
+    { label: "Cabin 3 · T4", tableNo: 4 },
+    { label: "Cabin 4 · T5", tableNo: 5 },
+  ];
   const selectDesktopTable = tableNo => {
     if (orderModeDisabled) return;
     setTableNumber(tableNo);
     setOrderMode("dine_in");
     setDesktopTablePickerOpen(false);
   };
-  const renderDesktopTableTile = tile => {
+  const renderDesktopTableTile = (tile, showTotals = false) => {
     const active = orderMode === "dine_in" && tableNumber === tile.tableNo;
     const occupied = tile.runningOrders.length > 0;
     return (
@@ -5768,15 +5814,16 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         key={`desktop-table-${tile.tableNo}`}
         type="button"
         className={`ep-pos-quick-table${occupied ? " is-occupied" : ""}${active ? " is-active" : ""}${tile.cabinIndex >= 0 ? " is-cabin" : ""}`}
-        aria-label={`${tile.cabinIndex >= 0 ? `Cabin ${tile.cabinIndex + 1}, ` : ""}${tile.label}${occupied ? `, occupied, ${inr(tile.total)}` : ", available"}`}
+        aria-label={`${tile.cabinIndex >= 0 ? `Cabin ${tile.cabinIndex + 1}, ` : ""}${tile.label}${occupied ? `, occupied, ${inr(tile.total)}` : `, available, ${inr(0)}`}`}
         aria-pressed={active}
         disabled={orderModeDisabled}
-        title={`${tile.label}${tile.cabinIndex >= 0 ? ` · Cabin ${tile.cabinIndex + 1}` : ""}${occupied ? ` · ${inr(tile.total)}` : " · Available"}`}
+        title={`${tile.label}${tile.cabinIndex >= 0 ? ` · Cabin ${tile.cabinIndex + 1}` : ""}${occupied ? ` · ${inr(tile.total)}` : ` · Available · ${inr(0)}`}`}
         onClick={() => selectDesktopTable(tile.tableNo)}
       >
         {tile.cabinIndex >= 0 && <small>CABIN</small>}
         <strong>T{tile.tableNo}</strong>
-        <span>{occupied ? inr(tile.total) : "Available"}</span>
+        <span>{occupied ? "Occupied" : "Available"}</span>
+        {showTotals && <span>{inr(tile.total)}</span>}
       </button>
     );
   };
@@ -6310,6 +6357,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const gstAmt = Math.round((billTotals.cgst + billTotals.sgst) * 100) / 100;
   const totalAmount = billTotals.total;
   const balanceDue = billTotals.balance;
+  const amountToBePaid = addMoreMode ? grossSub : balanceDue;
   const desktopTenderBase = addMoreMode ? grossSub : balanceDue;
   const advanceInvalid = !addMoreMode && String(advanceReceived).trim() !== ""
     && (!Number.isFinite(Number(advanceReceived)) || Number(advanceReceived) < 0 || Number(advanceReceived) > baseTotalAmount);
@@ -6867,6 +6915,11 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       });
       if (setOrders) setOrders(prev => prev.some(x => x.id === order.id) ? prev : [...prev, order]);
       printKOT(order);
+      if (!newPartyDue && billTotals.balance === 0) {
+        printBill(order);
+        logAudit("paid", { orderId, total: finalTotal, mode: payMode });
+        if (onPaidSuccess) onPaidSuccess();
+      }
       if (newPartyDue) {
         printBill(order, {
           partyDue: {
@@ -6920,6 +6973,12 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
 
   const handlePaidPrint = async () => {
     if (!existingOrder || addMoreMode || placing) return;
+    if (existingOrder.paid && balanceDue === 0) {
+      printBill(existingOrder);
+      if (onPaidSuccess) onPaidSuccess();
+      onBack();
+      return;
+    }
     if (existingOrder.partyId && !canManagePartyDue) {
       toast("Party bill settle karne ke liye cashier ya manager se bolo", "warning");
       return;
@@ -7416,7 +7475,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         <div className="ep-billing-menu-column ep-pos-menu-column" style={{ display: isMobile && mobileBillingTab !== "menu" ? "none" : "flex", height: isMobile ? "100%" : "100%", flex: isMobile ? "1 1 auto" : "1 1 auto" }}>
           <div className="ep-pos-table-strip" style={{ display: "none" }} aria-label="Quick table selection">
             <div className="ep-pos-table-strip__items">
-              {desktopTableTiles.map(renderDesktopTableTile)}
+              {desktopTableTiles.map(tile => renderDesktopTableTile(tile))}
               <button
                 type="button"
                 className={`ep-pos-quick-table is-parcel${orderMode === "takeaway" ? " is-active" : ""}`}
@@ -7438,7 +7497,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   <button type="button" aria-label="Close table picker" onClick={() => setDesktopTablePickerOpen(false)}>×</button>
                 </div>
                 <div className="ep-pos-table-picker-popover__grid">
-                  {desktopTableTiles.map(renderDesktopTableTile)}
+                  {desktopTableTiles.map(tile => renderDesktopTableTile(tile))}
                 </div>
                 {desktopTableTiles.some(tile => tile.cabinIndex >= 0) && (
                   <div className="ep-pos-table-picker-popover__cabins" aria-label="Cabin tables">
@@ -7539,16 +7598,36 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                       <Chip key={value} active={dietFilter === value} onClick={() => setDietFilter(value)}>{label}</Chip>
                     ))}
                   </div>
-                  <div className="ep-category-chips ep-pos-category-row">
-                    {categories.map(c => (
-                      <Chip key={c} active={category === c} className="ep-pos-category-card" onClick={() => { haptic(); setCategory(c); }}>
-                        <span className="ep-pos-category-icon">{getMenuCategoryIcon(c)}</span>
-                        <span>{c}</span>
-                        <small>{categoryCounts[c] || 0}</small>
-                      </Chip>
+                  <div className="ep-pos-sidebar-tabs" role="tablist" aria-label="Menu sidebar">
+                    {[["categories", "Categories"], ["tables", "Tables"]].map(([id, label]) => (
+                      <button key={id} type="button" role="tab" aria-selected={sidebarTab === id} aria-pressed={sidebarTab === id} onClick={() => setSidebarTab(id)}>{label}</button>
                     ))}
                   </div>
-                  <label className="ep-pos-card-size">
+                  {sidebarTab === "categories" ? (
+                    <div className="ep-pos-sidebar-panel" role="tabpanel" aria-label="Categories">
+                      <div className="ep-pos-category-row ep-pos-category-list">
+                        {categories.map(c => (
+                          <Chip key={c} active={category === c} className="ep-pos-category-card" onClick={() => { haptic(); setCategory(c); }}>
+                            <span className="ep-pos-category-icon">{getMenuCategoryIcon(c)}</span>
+                            <span>{c}</span>
+                            <small className="ep-pos-category-count px-2 min-w-fit rounded-full">{categoryCounts[c] || 0}</small>
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="ep-pos-sidebar-panel ep-pos-sidebar-tables" role="tabpanel" aria-label="Tables">
+                      <div className="ep-pos-sidebar-cabins" aria-label="Quick cabin tables">
+                        {quickCabinTables.map(({ label, tableNo }) => (
+                          <button key={label} type="button" aria-pressed={orderMode === "dine_in" && tableNumber === tableNo} disabled={orderModeDisabled} onClick={() => selectDesktopTable(tableNo)}>{label}</button>
+                        ))}
+                      </div>
+                      <div className="ep-pos-sidebar-table-grid" aria-label="All tables">
+                        {desktopTableTiles.map(tile => renderDesktopTableTile(tile, true))}
+                      </div>
+                    </div>
+                  )}
+                  <label className="ep-pos-card-size pb-16">
                     <span>Card size · {menuCardSize.toUpperCase()}</span>
                     <input type="range" min="1" max="3" step="1" value={menuCardSize === "s" ? 1 : menuCardSize === "m" ? 2 : 3} aria-label="Menu card size" onChange={event => setMenuCardSize(event.target.value === "1" ? "s" : event.target.value === "2" ? "m" : "l")} />
                   </label>
@@ -7573,11 +7652,13 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                           {m.image && <img src={m.image} alt={m.name} loading="lazy" onError={event => { event.currentTarget.style.display = "none"; }} />}
                         </div>
                       )}
-                      <i className={`ep-pos-diet-dot ep-pos-diet-dot--${dietType}`} aria-label={dietType} title={dietType} />
                       {q > 0 && <span className="ep-pos-menu-card__qty-badge" aria-label={`Quantity ${q}`}>{q}</span>}
-                      {isOwner && <button type="button" className={`ep-pos-favourite${pinnedIds.includes(m.id) ? " is-pinned" : ""}`} title="Favourite pin" aria-label={`Pin ${m.name}`} onClick={event => { event.stopPropagation(); togglePin(m.id); }}>{pinnedIds.includes(m.id) ? "★" : "☆"}</button>}
                       <div className="ep-pos-menu-card__content">
-                        <span className="ep-pos-menu-card__name">{m.name}</span>
+                        <div className="ep-pos-menu-card__top-row">
+                          <i className={`ep-pos-diet-dot ep-pos-diet-dot--${dietType}`} aria-label={dietType} title={dietType} />
+                          {isOwner && <button type="button" className={`ep-pos-favourite${pinnedIds.includes(m.id) ? " is-pinned" : ""}`} title="Favourite pin" aria-label={`Pin ${m.name}`} onClick={event => { event.stopPropagation(); togglePin(m.id); }}>{pinnedIds.includes(m.id) ? "★" : "☆"}</button>}
+                        </div>
+                        <span className="ep-pos-menu-card__name line-clamp-2 leading-snug min-h-[2.4rem]">{m.name}</span>
                         <div className="ep-pos-menu-card__bottom">
                           <strong className="ep-pos-menu-card__price">{inr(activeMenuPrice(m.price))}</strong>
                           {q > 0 && (
@@ -7756,9 +7837,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 </button>
                 {!addMoreMode && (
                   <label className="ep-pos-advance-control">
-                    <span>Advance ₹</span>
+                    <span>Advance</span>
                     <input
-                      aria-label="Advance received"
+                      aria-label="Advance"
                       type="number"
                       min={0}
                       max={totalAmount}
@@ -7789,7 +7870,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 </div>
                 {addMoreMode && <div><span>Running / New items</span><strong>{inr(existingSubtotal)} / {inr(cartSubtotal)}</strong></div>}
               </div>}
-              <div className="ep-pos-amount-bar"><span>Amount to be paid</span><strong>{inr(addMoreMode ? grossSub : balanceDue)}</strong></div>
+              <div className="ep-pos-amount-bar"><span>Amount to be paid</span><strong>{inr(amountToBePaid)}</strong></div>
             </div>
             {!addMoreMode && (
               <div className="ep-pos-payment-controls">
@@ -7825,14 +7906,14 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                     </div>
                   </>
                 )}
-                {payMode === "due" && !canManagePartyDue && (
+                {payMode === "due" && !canManagePartyDue && balanceDue > 0 && (
                   <div className="ep-payment-inputs">
                     <input aria-label="Partial cash received" type="number" min={0} max={balanceDue} value={splitCash} onChange={event => setSplitCash(event.target.value)} placeholder="Cash received" />
                     <input aria-label="Partial online received" type="number" min={0} max={balanceDue} value={partialOnline} onChange={event => setPartialOnline(event.target.value)} placeholder="Online received" />
                     <span className="ep-pos-due-preview">Due {inr(partialAmounts.due)}</span>
                   </div>
                 )}
-                {existingOrder && payMode === "cash" && (
+                {existingOrder && payMode === "cash" && balanceDue > 0 && (
                   <>
                     <div className="ep-payment-inputs ep-pos-cash-inputs">
                       <input aria-label="Cash received" type="number" min={0} value={cashReceived} onChange={event => setCashReceived(event.target.value)} placeholder="Cash received" />
@@ -7846,19 +7927,21 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 )}
               </div>
             )}
-            <div className="ep-pos-desktop-tender" style={{ display: "none" }} aria-label="Quick cash tender">
-              <span>Cash tender</span>
-              {[["Exact", desktopTenderBase], ["₹500", 500], ["₹1000", 1000], ["₹2000", 2000]].map(([label, amount]) => (
-                <button key={label} type="button" aria-pressed={desktopTender === Number(amount)} onClick={() => setDesktopTender(Number(amount))}>{label}</button>
-              ))}
-              {desktopTender !== null && desktopTender > desktopTenderBase && (
-                <strong aria-live="polite">Return Change: {inr(desktopTender - desktopTenderBase)}</strong>
-              )}
-            </div>
+            {amountToBePaid > 0 && (
+              <div className="ep-pos-desktop-tender" style={{ display: "none" }} aria-label="Quick cash tender">
+                <span>Cash tender</span>
+                {[["Exact", desktopTenderBase], ["₹500", 500], ["₹1000", 1000], ["₹2000", 2000]].map(([label, amount]) => (
+                  <button key={label} type="button" aria-pressed={desktopTender === Number(amount)} onClick={() => setDesktopTender(Number(amount))}>{label}</button>
+                ))}
+                {desktopTender !== null && desktopTender > desktopTenderBase && (
+                  <strong aria-live="polite">Return Change: {inr(desktopTender - desktopTenderBase)}</strong>
+                )}
+              </div>
+            )}
             {(!existingOrder || addMoreMode) && (
               <div className="ep-pos-primary-actions">
-                <PrimaryButton className="ep-pos-place-order" onClick={handlePlaceOrder} disabled={cartItems.length === 0 || placing || advanceInvalid || partyPaidNowInvalid || (payMode === "due" && canManagePartyDue && !partyId)}>
-                  {placing ? <><Spinner /> {addMoreMode ? "Adding..." : "Placing..."}</> : addMoreMode ? "Add to Running KOT" : payMode === "due" && canManagePartyDue ? `Save ${inr(partyDueAmount)} due & print` : "Place an Order"}
+                <PrimaryButton className={`ep-pos-place-order${!addMoreMode && cartItems.length > 0 && billTotals.balance === 0 ? " is-paid-settle" : ""}`} onClick={handlePlaceOrder} disabled={cartItems.length === 0 || placing || advanceInvalid || partyPaidNowInvalid || (payMode === "due" && canManagePartyDue && !partyId)}>
+                  {placing ? <><Spinner /> {addMoreMode ? "Adding..." : "Placing..."}</> : addMoreMode ? "Add to Running KOT" : cartItems.length > 0 && billTotals.balance === 0 ? "Settle & Print Bill (PAID)" : payMode === "due" && canManagePartyDue ? `Save ${inr(partyDueAmount)} due & print` : "Place an Order"}
                 </PrimaryButton>
               </div>
             )}
@@ -7866,7 +7949,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               <div className="ep-pos-primary-actions">
                 {existingOrder.paid && <div style={{ padding: 8, borderRadius: 6, background: C.greenLight, color: C.green, fontWeight: 900, fontSize: 12, textAlign: "center", border: "1px solid " + C.green, marginBottom: 6 }}>PAID</div>}
                 {advanceInvalid && <small className="ep-pos-validation">Advance total se zyada hai ya valid number nahi hai.</small>}
-                {!existingOrder.paid && <button className="ep-pos-collect-pay" onClick={handlePaidPrint} disabled={placing || advanceInvalid || cashInvalid || partyPaidNowInvalid || (payMode === "due" && canManagePartyDue && !partyId)}>{placing ? <Spinner /> : payMode === "due" && canManagePartyDue ? `Save ${inr(partyDueAmount)} due & print` : balanceDue === 0 ? "Mark paid & print" : payMode === "due" ? `Record as due · ${inr(balanceDue)}` : `Collect ${inr(balanceDue)} & print${settleDiscount > 0 ? ` (${inr(settleDiscount)} discount)` : ""}`}</button>}
+                {(!existingOrder.paid || balanceDue === 0) && <button className={`ep-pos-collect-pay${balanceDue === 0 ? " is-paid-settle" : ""}`} onClick={handlePaidPrint} disabled={placing || advanceInvalid || cashInvalid || partyPaidNowInvalid || (balanceDue > 0 && payMode === "due" && canManagePartyDue && !partyId)}>{placing ? <Spinner /> : balanceDue === 0 ? "Settle & Print Bill (PAID)" : payMode === "due" && canManagePartyDue ? `Save ${inr(partyDueAmount)} due & print` : payMode === "due" ? `Record as due · ${inr(balanceDue)}` : `Collect ${inr(balanceDue)} & print${settleDiscount > 0 ? ` (${inr(settleDiscount)} discount)` : ""}`}</button>}
                 <div className="ep-pos-order-actions">
                   <button title="Save changes" aria-label="Save changes" onClick={handleSaveBill} disabled={placing || !!existingOrder.paid}>💾 Save</button>
                   <button title="Print KOT" aria-label="Print KOT" onClick={() => printKOT(existingOrder)} disabled={placing}>🧾 KOT</button>
