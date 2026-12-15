@@ -943,7 +943,7 @@ function BackupPanel({ onExport, busy, status, error }) {
   return (
     <div style={cardStyle}>
       <div style={{ color: "#FDBA74", fontWeight: 900, fontSize: 18 }}>One-Click Backup Export</div>
-      <div style={{ color: OWNER_MUTED, fontSize: 12, marginTop: 5 }}>Downloads browser-generated JSON and CSV exports for orders, menu, vendors, attendance, and expenses.</div>
+      <div style={{ color: OWNER_MUTED, fontSize: 12, marginTop: 5 }}>Downloads browser-generated JSON and CSV exports for orders, menu, inventory, inventory history, vendors, attendance, and expenses.</div>
       <button type="button" disabled={busy} onClick={onExport} style={{ ...actionStyle, marginTop: 14, background: OWNER_ORANGE, color: OWNER_DARK, opacity: busy ? 0.6 : 1 }}>
         {busy ? "Preparing backup…" : "⬇ Export JSON + CSV"}
       </button>
@@ -1075,9 +1075,11 @@ function OwnerFinanceToolsInner({ menu = [], orders = [] }) {
     setBackupError("");
     setBackupStatus("");
     try {
-      const [ordersSnap, menuSnap, vendorsSnap, attendanceSnap, expensesSnap] = await Promise.all([
+      const [ordersSnap, menuSnap, inventorySnap, inventoryHistorySnap, vendorsSnap, attendanceSnap, expensesSnap] = await Promise.all([
         getDocs(collection(db, "orders")),
         getDoc(doc(db, "settings", "menu")),
+        getDocs(collection(db, "inventory")),
+        getDocs(collection(db, "inventoryHistory")),
         getDocs(collection(db, "vendors")),
         getDocs(collection(db, "attendance")),
         getDocs(collection(db, "expenses")),
@@ -1086,6 +1088,8 @@ function OwnerFinanceToolsInner({ menu = [], orders = [] }) {
         exportedAt: new Date().toISOString(),
         orders: rowsFromSnapshot(ordersSnap),
         menu: menuSnap.exists() ? (menuSnap.data().items || menuSnap.data()) : [],
+        inventory: rowsFromSnapshot(inventorySnap),
+        inventoryHistory: rowsFromSnapshot(inventoryHistorySnap),
         vendors: rowsFromSnapshot(vendorsSnap),
         attendance: rowsFromSnapshot(attendanceSnap),
         expenses: rowsFromSnapshot(expensesSnap),

@@ -123,12 +123,14 @@ export async function saveVendorReceiptAndSyncInventory({
 
       transaction.set(item.inventoryRef, {
         ...inventoryData,
+        itemId: String(inventoryData.itemId || item.inventoryId),
         name: String(inventoryData.name || item.name).trim(),
         unit: inventoryUnit,
         expectedQty: numeric(inventoryData.expectedQty, priorQuantity) + inventoryQuantity,
         currentStock: nextQuantity,
         unitCost: Number.isFinite(unitCost) ? unitCost : Math.max(0, costPerInventoryUnit),
         updatedAt: receivedAt,
+        lastUpdated: receivedAt,
         updatedBy: receivedBy,
         lastVendorReceiptAt: receivedAt,
       }, { merge: true });

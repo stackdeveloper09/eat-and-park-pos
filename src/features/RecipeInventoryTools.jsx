@@ -192,6 +192,9 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
           if (!usage.size) return "no-recipe";
           const stockRefs = [...usage.keys()].map((id) => doc(db, "inventory", id));
           const stockSnapshots = await Promise.all(stockRefs.map((reference) => transaction.get(reference)));
+          const stateRef = doc(db, "inventory", "state");
+          const stateSnapshot = await transaction.get(stateRef);
+          const stateStock = stateSnapshot.exists() ? { ...(stateSnapshot.data().stock || {}) } : {};
           stockSnapshots.forEach((snapshot, index) => {
             if (!snapshot.exists()) throw new Error(`Add ${[...usage.values()][index].name} to inventory before settling recipe-linked bills.`);
             const expected = Number(snapshot.data().expectedQty);
@@ -200,6 +203,8 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
           const consumed = [];
           let calculatedFoodCost = 0;
           let hasCompleteFoodCost = true;
+          const now = Date.now();
+          const updatedBy = auth.currentUser?.uid || "system";
           stockSnapshots.forEach((snapshot, index) => {
             const { name, unit, quantity } = [...usage.values()][index];
             if (normalized(snapshot.data().unit) !== normalized(unit)) {
@@ -212,12 +217,26 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
             if (snapshot.data().unitCost !== null && snapshot.data().unitCost !== undefined
               && snapshot.data().unitCost !== "" && Number.isFinite(unitCost) && unitCost >= 0) calculatedFoodCost += quantity * unitCost;
             else hasCompleteFoodCost = false;
-            transaction.update(stockRefs[index], { expectedQty, currentStock, updatedAt: Date.now() });
+            const inventoryData = snapshot.data();
+            const itemId = String(inventoryData.itemId || stockRefs[index].id);
+            transaction.update(stockRefs[index], {
+              itemId,
+              name: String(inventoryData.name || name),
+              unit: String(inventoryData.unit || unit),
+              expectedQty,
+              currentStock,
+              updatedAt: now,
+              lastUpdated: now,
+              updatedBy,
+            });
+            stateStock[itemId] = currentStock;
+            stateStock[stockRefs[index].id] = currentStock;
             consumed.push({ material: name, quantity, unit });
           });
+          transaction.set(stateRef, { stock: stateStock, updatedAt: now, updatedBy }, { merge: true });
           transaction.update(orderRef, {
             calculatedFoodCost: hasCompleteFoodCost ? calculatedFoodCost : null,
-            calculatedFoodCostAt: Date.now(),
+            calculatedFoodCostAt: now,
             calculatedFoodCostStatus: hasCompleteFoodCost ? "calculated" : "missing_unit_cost",
           });
           transaction.set(markerRef, {
@@ -225,7 +244,7 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
             action: "recipe_inventory_deduction",
             consumed,
             amount: Number(currentOrder.data().finalTotal ?? currentOrder.data().total) || 0,
-            timestamp: Date.now(),
+            timestamp: now,
             locked: true,
           });
           return "deducted";

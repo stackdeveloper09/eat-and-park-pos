@@ -16,6 +16,16 @@ import OwnerFinanceTools from "./features/OwnerFinanceTools";
 import { DEFAULT_HAPPY_HOUR_OFFER, isHappyHourActive, isHappyHourEligible, normalizeHappyHourOffer } from "./lib/happyHour";
 import { buildOwnerHealthReport, readDailyBreakEvenTarget, readPhysicalCashCount } from "./features/ownerHealthReport";
 import { toLocalDateKey } from "./features/dayCloseMath";
+import {
+  inventoryStockDocumentId,
+  inventoryValue,
+  inventoryRowChanged,
+  manualStockChange,
+  normalizeInventoryName,
+  shouldMigrateInventoryBalance,
+  stockForInventoryRow,
+  stockFromDailyEntry,
+} from "./lib/manualInventory";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
@@ -9425,8 +9435,14 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
   const haptic = useHaptic();
   const [items, setItems] = useState(null);
   const [vendors, setVendors] = useState([]);
+  const [inventoryHistory, setInventoryHistory] = useState([]);
   const [date, setDate] = useState(invDateKey());
   const [rows, setRows] = useState({});
+  const [baselineRows, setBaselineRows] = useState({});
+  const [stockBalances, setStockBalances] = useState({});
+  const [stockDocIds, setStockDocIds] = useState({});
+  const [editedItems, setEditedItems] = useState([]);
+  const [legacyCarryDate, setLegacyCarryDate] = useState("");
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
   const loadedDateRef = useRef(null);
@@ -9457,6 +9473,17 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
     });
     return () => unsubscribe();
   }, [toast]);
+  useEffect(() => {
+    const unsubscribe = onSnapshot(
+      query(collection(db, "inventoryHistory"), orderBy("createdAt", "desc"), limit(50)),
+      snapshot => setInventoryHistory(snapshot.docs.map(entry => ({ id: entry.id, ...entry.data() }))),
+      error => {
+        console.error("Inventory history load failed:", error);
+        toast(`Stock history load nahi hui: ${getErrorMessage(error)}`, "error");
+      },
+    );
+    return () => unsubscribe();
+  }, [toast]);
 
   const ready = items !== null;
 
@@ -9469,18 +9496,168 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
     setLoadingDay(true);
     (async () => {
       try {
-        const [daySnap, stSnap] = await Promise.all([getDoc(doc(db, "inventory", "day_" + date)), getDoc(doc(db, "inventory", "state"))]);
+        const [inventorySnap, daySnap, stSnap] = await Promise.all([
+          getDocs(collection(db, "inventory")),
+          getDoc(doc(db, "inventory", "day_" + date)),
+          getDoc(doc(db, "inventory", "state")),
+        ]);
         if (cancelled) return;
         const entries = daySnap.exists() ? (daySnap.data().entries || {}) : {};
         const stock = stSnap.exists() ? (stSnap.data().stock || {}) : {};
+        const legacyDays = inventorySnap.docs
+          .filter(entry => /^day_\d{4}-\d{2}-\d{2}$/.test(entry.id))
+          .map(entry => ({
+            date: entry.id.slice(4),
+            entries: entry.data().entries || {},
+            updatedAt: Number(entry.data().updatedAt) || 0,
+          }))
+          .filter(entry => entry.date < date)
+          .sort((a, b) => b.date.localeCompare(a.date));
+        const latestLegacy = legacyDays[0] || null;
+        const namedDocs = new Map();
+        inventorySnap.docs.forEach(entry => {
+          const itemName = normalizeInventoryName(entry.data().name);
+          if (!itemName || entry.id === "items" || entry.id === "state" || entry.id.startsWith("day_")) return;
+          const previous = namedDocs.get(itemName);
+          if (!previous || entry.id.localeCompare(previous.id) < 0) namedDocs.set(itemName, entry);
+        });
         const next = {};
+        const nextBalances = {};
+        const nextStockDocIds = {};
+        const stockRecords = [];
+        const today = invDateKey();
+        const stateDate = String(stSnap.exists() ? stSnap.data().lastDate || "" : "");
+        const dayUpdatedAt = daySnap.exists() ? Number(daySnap.data().updatedAt) || 0 : 0;
+        const stateUpdatedAt = stSnap.exists() ? Number(stSnap.data().updatedAt) || 0 : 0;
         (items || []).forEach((it) => {
-          const e = entries[it.id];
-          if (e) next[it.id] = { open: invFmt(invNum(e.open)), inn: invFmt(invNum(e.inn)), close: invFmt(invNum(e.close)) };
-          else next[it.id] = { open: stock[it.id] !== undefined ? invFmt(invNum(stock[it.id])) : "", inn: "", close: "" };
+          const namedDoc = namedDocs.get(normalizeInventoryName(it.name));
+          const encodedId = inventoryStockDocumentId(it.name);
+          const encodedDoc = encodedId ? inventorySnap.docs.find(entry => entry.id === encodedId) : null;
+          const encodedMatches = encodedDoc && (!encodedDoc.data().name
+            || normalizeInventoryName(encodedDoc.data().name) === normalizeInventoryName(it.name));
+          const targetDoc = namedDoc || (encodedMatches ? encodedDoc : null);
+          const stockDocId = targetDoc?.id || (encodedDoc && !encodedMatches ? String(it.id) : encodedId || String(it.id));
+          const persistentStock = targetDoc
+            ? inventoryValue(targetDoc.data().currentStock ?? targetDoc.data().expectedQty)
+            : null;
+          const hasCurrentStock = targetDoc && inventoryValue(targetDoc.data().currentStock) !== null;
+          const stateStock = inventoryValue(stock[it.id]);
+          const exactEntry = entries[it.id];
+          const dailyStock = stockFromDailyEntry(exactEntry);
+          const legacyRecord = dailyStock !== null
+            ? { date, entries, updatedAt: dayUpdatedAt }
+            : legacyDays.find(record => stockFromDailyEntry(record.entries?.[it.id]) !== null) || null;
+          const legacyStock = stockFromDailyEntry(legacyRecord?.entries?.[it.id]);
+          const canUseState = stateStock !== null && (!stateDate || stateDate <= date)
+            && (!legacyRecord || stateDate >= legacyRecord.date);
+          const persistentUpdatedAt = targetDoc
+            ? Number(targetDoc.data().lastUpdated ?? targetDoc.data().updatedAt) || 0
+            : 0;
+          const legacyUpdatedAt = legacyRecord?.updatedAt || 0;
+          const liveStockIsNewer = persistentStock !== null && date === today
+            && (!legacyRecord || persistentUpdatedAt > legacyUpdatedAt);
+          const stateIsNewer = canUseState && date === today
+            && (!legacyRecord || stateUpdatedAt > legacyUpdatedAt);
+          const carryUpdatedAt = liveStockIsNewer
+            ? persistentUpdatedAt
+            : stateIsNewer ? stateUpdatedAt : legacyUpdatedAt;
+          const carryDate = liveStockIsNewer ? today : stateIsNewer ? stateDate : legacyRecord?.date || today;
+          const carryStock = liveStockIsNewer
+            ? persistentStock
+            : stateIsNewer ? stateStock
+              : legacyStock ?? (canUseState ? stateStock : null);
+          next[it.id] = exactEntry
+            ? { open: invFmt(invNum(exactEntry.open)), inn: invFmt(invNum(exactEntry.inn)), close: invFmt(invNum(exactEntry.close)) }
+            : { open: carryStock === null ? "" : invFmt(carryStock), inn: "", close: "" };
+          nextBalances[it.id] = date === today ? carryStock : dailyStock;
+          nextStockDocIds[it.id] = stockDocId;
+          stockRecords.push({ item: it, stockDocId, targetDoc, persistentStock, hasCurrentStock, persistentUpdatedAt, carryStock, carryUpdatedAt, carryDate });
         });
         setRows(next);
+        setBaselineRows(next);
+        setStockBalances(nextBalances);
+        setStockDocIds(nextStockDocIds);
+        setEditedItems([]);
+        setLegacyCarryDate(latestLegacy?.date || "");
         setDirty(false);
+
+        if (date === today) {
+          const migrationRecords = stockRecords.filter(record => (
+            record.carryStock !== null
+            && (!record.hasCurrentStock || shouldMigrateInventoryBalance(
+                record.persistentStock,
+                record.persistentUpdatedAt,
+                record.carryStock,
+                record.carryUpdatedAt,
+              ))
+          ));
+          if (migrationRecords.length) {
+            try {
+              await runTransaction(db, async tx => {
+                const refs = migrationRecords.map(record => doc(db, "inventory", record.stockDocId));
+                const stateRef = doc(db, "inventory", "state");
+                const [stateSnapshot, ...snapshots] = await Promise.all([
+                  tx.get(stateRef),
+                  ...refs.map(ref => tx.get(ref)),
+                ]);
+                const stateStock = stateSnapshot.exists() ? { ...(stateSnapshot.data().stock || {}) } : {};
+                const migrationHistory = [];
+                let migratedAny = false;
+                snapshots.forEach((snapshot, index) => {
+                  const { item, carryStock, carryUpdatedAt, carryDate, persistentUpdatedAt, persistentStock, stockDocId } = migrationRecords[index];
+                  if (snapshot.exists() && snapshot.data().name
+                    && normalizeInventoryName(snapshot.data().name) !== normalizeInventoryName(item.name)) return;
+                  const liveUpdatedAt = snapshot.exists()
+                    ? Number(snapshot.data().lastUpdated ?? snapshot.data().updatedAt) || 0
+                    : 0;
+                  if (!shouldMigrateInventoryBalance(
+                    inventoryValue(snapshot.data()?.currentStock),
+                    liveUpdatedAt,
+                    carryStock,
+                    carryUpdatedAt,
+                  )) return;
+                  const patch = {
+                    itemId: String(item.id),
+                    name: String(item.name),
+                    unit: String(item.unit || ""),
+                    currentStock: carryStock,
+                    expectedQty: carryStock,
+                    lastUpdated: carryUpdatedAt || Date.now(),
+                    updatedAt: carryUpdatedAt || Date.now(),
+                    updatedBy: "legacy-carry-forward",
+                  };
+                  tx.set(doc(db, "inventory", stockDocId), patch, { merge: true });
+                  migratedAny = true;
+                  stateStock[String(item.id)] = carryStock;
+                  stateStock[stockDocId] = carryStock;
+                  if (persistentStock !== null && persistentStock !== carryStock) {
+                    migrationHistory.push({
+                      itemId: String(item.id),
+                      name: String(item.name),
+                      unit: String(item.unit || ""),
+                      previousStock: persistentStock,
+                      quantityDelta: carryStock - persistentStock,
+                      currentStock: carryStock,
+                      action: "legacy_carry_forward",
+                      source: "legacy_migration",
+                      date: carryDate,
+                      createdAt: Date.now(),
+                      updatedBy: "legacy-carry-forward",
+                      ref: doc(collection(db, "inventoryHistory")),
+                    });
+                  }
+                });
+                if (migrationHistory.length) {
+                  migrationHistory.forEach(({ ref, ...entry }) => tx.set(ref, entry));
+                }
+                if (migratedAny) tx.set(stateRef, { stock: stateStock, updatedAt: Date.now(), updatedBy: "legacy-carry-forward" }, { merge: true });
+              });
+            } catch (migrationError) {
+              console.error("Legacy inventory carry-forward migration failed:", migrationError);
+              if (!cancelled) toast(`Purana stock dikh raha hai, lekin permanent migration nahi ho saki: ${getErrorMessage(migrationError)}`, "error");
+            }
+          }
+        }
       } catch (e) { if (!cancelled) toast("Day load error: " + e.message, "error"); }
       finally { if (!cancelled) setLoadingDay(false); }
     })();
@@ -9489,6 +9666,7 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
 
   const setField = (id, field, val) => {
     setRows((prev) => ({ ...prev, [id]: { ...(prev[id] || EMPTY_ROW), [field]: val } }));
+    setEditedItems(previous => previous.includes(id) ? previous : [...previous, id]);
     setDirty(true);
   };
 
@@ -9501,11 +9679,8 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
   const rowOf = (id) => rows[id] || EMPTY_ROW;
   const currentOf = (id) => {
     const r = rowOf(id);
-    const close = invNum(r.close);
-    if (close !== null) return close;
-    const open = invNum(r.open);
-    if (open === null) return null;
-    return open + (invNum(r.inn) || 0);
+    if (date === invDateKey() && !editedItems.includes(id) && stockBalances[id] !== undefined) return stockBalances[id];
+    return stockForInventoryRow(r, stockBalances[id] ?? null);
   };
   const usedOf = (id) => {
     const r = rowOf(id);
@@ -9521,6 +9696,7 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
   const save = async () => {
     if (saving || !ready) return;
     const entries = {};
+    const itemById = new Map((items || []).map(item => [item.id, item]));
     let negative = 0;
     (items || []).forEach((it) => {
       const r = rowOf(it.id);
@@ -9531,19 +9707,96 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
     });
     if (Object.keys(entries).length === 0) { toast("Kuch bhara nahi hai", "warning"); return; }
     if (negative > 0 && !window.confirm(negative + " item me closing, opening+aaya se zyada hai (khapat minus). Phir bhi save karein?")) return;
+    const today = invDateKey();
+    const isCurrentDate = date === today;
+    const changes = Object.entries(entries).map(([id, entry]) => {
+      const item = itemById.get(id);
+      const previousStock = isCurrentDate
+        ? inventoryValue(stockBalances[id])
+        : inventoryValue(entry.open);
+      const change = manualStockChange(item, entry, previousStock);
+      return change ? {
+        ...change,
+        incomingDelta: (inventoryValue(entry.inn) ?? 0) - (inventoryValue(baselineRows[id]?.inn) ?? 0),
+        changed: inventoryRowChanged(entry, baselineRows[id]),
+        stockDocId: stockDocIds[id] || inventoryStockDocumentId(item?.name) || id,
+      } : null;
+    }).filter(Boolean);
+    const historyWrites = changes
+      .filter(change => change.changed)
+      .map(change => ({ ...change, ref: doc(collection(db, "inventoryHistory")) }));
     setSaving(true);
     try {
       await runTransaction(db, async (tx) => {
         const stRef = doc(db, "inventory", "state");
-        const st = await tx.get(stRef);
+        const dayRef = doc(db, "inventory", "day_" + date);
+        const stockRefs = isCurrentDate
+          ? changes.map(change => doc(db, "inventory", change.stockDocId))
+          : [];
+        const [st, daySnap, ...stockSnaps] = await Promise.all([
+          tx.get(stRef),
+          tx.get(dayRef),
+          ...stockRefs.map(ref => tx.get(ref)),
+        ]);
         const stock = st.exists() ? { ...(st.data().stock || {}) } : {};
-        const lastDate = st.exists() ? (st.data().lastDate || "") : "";
-        Object.entries(entries).forEach(([id, e]) => { if (e.close !== null) stock[id] = e.close; });
-        tx.set(doc(db, "inventory", "day_" + date), { date, entries, updatedAt: Date.now(), by: waiterName || "Staff" });
-        if (date >= lastDate) tx.set(stRef, { stock, lastDate: date, updatedAt: Date.now() });
+        const lastDate = st.exists() ? String(st.data().lastDate || "") : "";
+        const savedEntries = {
+          ...(daySnap.exists() ? daySnap.data().entries || {} : {}),
+          ...entries,
+        };
+        const now = Date.now();
+        const updatedBy = String(waiterName || auth.currentUser?.uid || "Staff");
+
+        if (isCurrentDate) {
+          stockSnaps.forEach((snapshot, index) => {
+            const change = changes[index];
+            const live = snapshot.exists() ? snapshot.data() : {};
+            if (live.name && normalizeInventoryName(live.name) !== normalizeInventoryName(change.name)) {
+              throw new Error(`Inventory record conflict for ${change.name}; existing stock was not changed.`);
+            }
+            const patch = {
+              itemId: change.itemId,
+              name: change.name,
+              unit: change.unit,
+              currentStock: change.currentStock,
+              expectedQty: change.currentStock,
+              lastUpdated: now,
+              updatedAt: now,
+              updatedBy,
+            };
+            tx.set(stockRefs[index], patch, { merge: true });
+            stock[change.itemId] = change.currentStock;
+            stock[change.stockDocId] = change.currentStock;
+          });
+        }
+
+        tx.set(dayRef, { date, entries: savedEntries, updatedAt: now, by: updatedBy }, { merge: true });
+        historyWrites.forEach(change => tx.set(change.ref, {
+          itemId: change.itemId,
+          name: change.name,
+          unit: change.unit,
+          previousStock: change.previousStock,
+          quantityDelta: change.quantityDelta,
+          currentStock: change.currentStock,
+          incomingDelta: change.incomingDelta,
+          action: "manual_adjustment",
+          source: "daily_entry",
+          date,
+          createdAt: now,
+          updatedBy,
+        }));
+        if (isCurrentDate && date >= lastDate) {
+          tx.set(stRef, { stock, lastDate: date, updatedAt: now, updatedBy }, { merge: true });
+        }
       });
       haptic(30);
       setDirty(false);
+      setBaselineRows(rows);
+      setStockBalances(previous => ({
+        ...previous,
+        ...Object.fromEntries(changes.map(change => [change.itemId, change.currentStock])),
+      }));
+      setEditedItems([]);
       toast("Stock save ho gaya", "success");
     } catch (e) { toast(e.message, "error"); } finally { setSaving(false); }
   };
@@ -9675,17 +9928,23 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
     <div style={{ paddingBottom: dirty ? 80 : 0 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: isMobile ? 18 : 22, fontWeight: 800, color: C.ink }}>Saman Stock</h2>
+          <h2 style={{ margin: 0, fontSize: isMobile ? 18 : 22, fontWeight: 800, color: C.ink }}>Manual Inventory / Saman Stock</h2>
           <div style={{ fontSize: 12, color: lowItems.length ? C.red : C.gray, fontWeight: 700, marginTop: 2 }}>{lowItems.length ? lowItems.length + " item kam stock" : "Sab theek hai"}</div>
         </div>
         <input type="date" value={date} max={invDateKey()} onChange={(e) => changeDate(e.target.value)} style={{ padding: "8px 12px", border: "1px solid " + C.line, borderRadius: 8, fontSize: 13, background: C.card, color: C.ink, fontWeight: 700, outline: "none" }} />
       </div>
 
       <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-        {[["entry", "📝 Daily Entry"], ["order", "🛒 Order List" + (lowItems.length ? " (" + lowItems.length + ")" : "")]].map(([id, label]) => (
+        {[["entry", "📝 Stock Entry"], ["order", "🛒 Order List" + (lowItems.length ? " (" + lowItems.length + ")" : "")], ["history", "📜 Stock History"]].map(([id, label]) => (
           <button key={id} onClick={() => { haptic(); setView(id); }} style={{ flex: 1, padding: "10px 8px", borderRadius: 10, border: "1.5px solid " + (view === id ? C.gold : C.line), background: view === id ? C.gold : C.card, color: view === id ? "#fff" : C.gray, fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>{label}</button>
         ))}
       </div>
+
+      {date === invDateKey() && legacyCarryDate && (
+        <div role="status" style={{ marginBottom: 10, padding: 9, borderRadius: 8, background: C.cardAlt, color: C.gray, fontSize: 11 }}>
+          Purane daily stock records ({legacyCarryDate} tak) preserve hain; unka closing balance aaj ke opening stock me carry forward kiya gaya hai. Purane entries dekhne ke liye date selector use karein.
+        </div>
+      )}
 
       {view === "entry" && (
         <>
@@ -9785,6 +10044,26 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
               <button onClick={printOrder} style={{ padding: 13, border: "1.5px solid " + C.blue, borderRadius: 10, background: "transparent", color: C.blue, fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}>Print</button>
             </div>
           )}
+        </div>
+      )}
+
+      {view === "history" && (
+        <div style={{ display: "grid", gap: 7 }}>
+          {!inventoryHistory.length && <div style={{ padding: 24, textAlign: "center", color: C.gray, fontSize: 12 }}>Abhi manual stock change history nahi hai.</div>}
+          {inventoryHistory.map(entry => (
+            <div key={entry.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: 10, border: `1px solid ${C.line}`, borderRadius: 9, background: C.card }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ color: C.ink, fontWeight: 800, fontSize: 12 }}>{entry.name || entry.itemId}</div>
+                <div style={{ color: C.gray, fontSize: 10 }}>{entry.date || ""} · {entry.updatedBy || "Staff"} · {entry.action || "manual_adjustment"}</div>
+              </div>
+              <div style={{ flexShrink: 0, textAlign: "right" }}>
+                <div style={{ color: Number(entry.quantityDelta) >= 0 ? C.green : C.red, fontWeight: 900, fontFamily: "monospace", fontSize: 12 }}>
+                  {Number(entry.quantityDelta) > 0 ? "+" : ""}{invFmt(Number(entry.quantityDelta))} {entry.unit || ""}
+                </div>
+                <div style={{ color: C.gray, fontSize: 10 }}>Balance {invFmt(Number(entry.currentStock))} {entry.unit || ""}</div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

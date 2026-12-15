@@ -315,6 +315,27 @@ describe("other collections", () => {
   test("waiter cannot delete expense", () => assertFails(deleteDoc(doc(as("w1"), "expenses/e1"))));
   test("waiter can read inventory", () => assertSucceeds(getDoc(doc(as("w1"), "inventory/items"))));
   test("waiter cannot write inventory", () => assertFails(setDoc(doc(as("w1"), "inventory/items"), { list: [] })));
+  test("waiter can persist an inventory stock balance", () => assertSucceeds(setDoc(doc(as("w1"), "inventory/flour"), {
+    itemId: "flour", name: "Flour", unit: "kg", currentStock: 12, lastUpdated: Date.now(), updatedBy: "w1",
+  })));
+  test("staff can append but cannot modify or delete inventory history", async () => {
+    const ref = doc(as("w1"), "inventoryHistory/stock-entry-1");
+    const entry = {
+      itemId: "flour", name: "Flour", unit: "kg", previousStock: 10, quantityDelta: 2,
+      currentStock: 12, incomingDelta: 2, action: "manual_adjustment", source: "daily_entry",
+      date: todayIndiaKey(), createdAt: Date.now(), updatedBy: "w1",
+    };
+    await assertSucceeds(setDoc(ref, entry));
+    await assertSucceeds(setDoc(doc(as("w1"), "inventoryHistory/stock-migration-1"), {
+      ...entry,
+      action: "legacy_carry_forward",
+      source: "legacy_migration",
+      updatedBy: "legacy-carry-forward",
+    }));
+    await assertFails(updateDoc(ref, { currentStock: 13 }));
+    await assertFails(deleteDoc(ref));
+    await assertFails(setDoc(doc(anon(), "inventoryHistory/anonymous-entry"), entry));
+  });
   test("vendor can only query its own vendor profile", async () => {
     const vendorDb = asVendor("vendor-user-1", "9876543210");
     const ownProfile = await getDoc(doc(vendorDb, "vendors/vendor1"));
