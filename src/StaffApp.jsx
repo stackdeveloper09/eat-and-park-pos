@@ -646,7 +646,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root .ep-pos-order-panel { flex-basis: 500px; }
 }
 .ep-pos-root .ep-pos-order-footer { display: flex !important; flex: 0 0 auto !important; flex-shrink: 0 !important; flex-direction: column !important; align-items: stretch; gap: 4px; max-height: 55dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
-.ep-pos-root .ep-pos-order-items { display: flex; flex: 1 1 0; flex-direction: column; gap: 6px; min-height: 0; max-height: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 4px 4px 8px; }
+.ep-pos-root .ep-pos-order-middle { display: flex; flex: 1 1 0%; flex-direction: column; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.ep-pos-root .ep-pos-order-items { display: flex; flex: 1 0 auto; flex-direction: column; gap: 6px; min-height: 180px; max-height: none; overflow: visible; padding: 4px 4px 8px; }
 .ep-pos-root .ep-pos-order-items > .ep-pos-items-heading { flex: 0 0 auto; }
 .ep-pos-root .ep-pos-billing-rates { display: grid; flex: 0 0 34px; min-height: 34px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 34px; gap: 3px; padding: 0; border: 0; }
 .ep-pos-root .ep-pos-detail-trigger,
@@ -923,8 +924,10 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root.ep-billing-tab-payment .ep-billing-layout { flex: 1 1 auto; height: auto; overflow-x: hidden !important; overflow-y: auto !important; }
   .ep-pos-root.ep-billing-tab-order .ep-pos-order-panel,
   .ep-pos-root.ep-billing-tab-payment .ep-pos-order-panel { height: auto !important; min-height: 0; overflow: visible; flex: 0 0 auto; }
+  .ep-pos-root.ep-billing-tab-order .ep-pos-order-middle,
+  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-middle { flex: 0 0 auto; min-height: 0; max-height: none; overflow: visible !important; }
   .ep-pos-root.ep-billing-tab-order .ep-pos-order-items,
-  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-items { flex: 0 0 auto; min-height: auto; max-height: none; overflow: visible !important; }
+  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-items { flex: 0 0 auto; min-height: 180px; max-height: none; overflow: visible !important; }
   .ep-pos-root.ep-billing-tab-order .ep-pos-order-footer,
   .ep-pos-root.ep-billing-tab-payment .ep-pos-order-footer { flex: 0 0 auto !important; max-height: none; overflow: visible; }
   .ep-pos-root .ep-pos-order-header { min-height: 38px; max-height: none; }
@@ -968,9 +971,10 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 @media (min-width: 769px) {
   .ep-pos-root .ep-pos-order-panel { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden; }
   .ep-pos-root .ep-pos-order-header,
-  .ep-pos-root .ep-pos-customer { position: static; flex: 0 0 auto; }
-  .ep-pos-root .ep-pos-order-items { position: static; flex: 1 1 0; min-height: 0; max-height: none; overflow-x: hidden; overflow-y: auto; }
-  .ep-pos-root .ep-pos-order-footer { position: static; flex: 0 0 auto; max-height: 55dvh; margin-top: 8px; overflow-x: hidden; overflow-y: auto; }
+  .ep-pos-root .ep-pos-customer { position: static; flex: 0 0 auto; flex-shrink: 0; }
+  .ep-pos-root .ep-pos-order-middle { display: flex; flex: 1 1 0%; flex-direction: column; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+  .ep-pos-root .ep-pos-order-items { position: static; flex: 1 0 auto; min-height: 180px; max-height: none; overflow: visible; }
+  .ep-pos-root .ep-pos-order-footer { position: static; flex: 0 0 auto; flex-shrink: 0; max-height: 55dvh; margin-top: 8px; overflow-x: hidden; overflow-y: auto; }
 }
 @media (max-width: 768px) {
   .ep-pos-root .ep-pos-mode-row { display: flex; flex-wrap: nowrap; gap: 4px; min-height: 32px; overflow-x: auto; padding: 1px 0; }
@@ -1012,8 +1016,10 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
   .ep-pos-root.ep-billing-tab-payment .ep-pos-order-header,
   .ep-pos-root.ep-billing-tab-order .ep-pos-customer,
   .ep-pos-root.ep-billing-tab-payment .ep-pos-customer { position: static; flex: 0 0 auto; }
+  .ep-pos-root.ep-billing-tab-order .ep-pos-order-middle,
+  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-middle { position: static; display: flex; flex: 0 0 auto !important; flex-direction: column; height: auto !important; min-height: 0; max-height: none; overflow: visible !important; }
   .ep-pos-root.ep-billing-tab-order .ep-pos-order-items,
-  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-items { position: static; display: flex; flex: 0 0 auto !important; height: auto !important; min-height: 0; max-height: none; overflow: visible !important; }
+  .ep-pos-root.ep-billing-tab-payment .ep-pos-order-items { position: static; display: flex; flex: 0 0 auto !important; height: auto !important; min-height: 180px; max-height: none; overflow: visible !important; }
   .ep-pos-root.ep-billing-tab-order .ep-pos-order-footer,
   .ep-pos-root.ep-billing-tab-payment .ep-pos-order-footer { position: static; display: flex; flex: 0 0 auto !important; height: auto; max-height: none; margin-top: 12px; padding-top: 10px !important; overflow: visible; border-top: 1px solid var(--staff-border); }
 }
@@ -1534,6 +1540,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
     grid-row: 1 / -1;
     display: flex !important;
     flex: none;
+    flex-direction: column;
     width: 100% !important;
     min-width: 0;
     min-height: 0;
@@ -1542,20 +1549,29 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
     border-radius: 12px !important;
   }
   .ep-pos-root .ep-pos-order-header,
-  .ep-pos-root .ep-pos-customer { flex: 0 0 auto; }
+  .ep-pos-root .ep-pos-customer { flex: 0 0 auto; flex-shrink: 0; }
   .ep-pos-root .ep-pos-order-header { min-height: 34px; max-height: none; }
   .ep-pos-root .ep-pos-customer { height: auto; max-height: none; }
-  .ep-pos-root .ep-pos-order-items {
+  .ep-pos-root .ep-pos-order-middle {
     display: flex;
-    flex: 1 1 0;
+    flex: 1 1 0%;
+    flex-direction: column;
     min-height: 0;
-    max-height: none;
     overflow-x: hidden;
     overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .ep-pos-root .ep-pos-order-items {
+    display: flex;
+    flex: 1 0 auto;
+    min-height: 180px;
+    max-height: none;
+    overflow: visible;
   }
   .ep-pos-root .ep-pos-order-footer {
     display: flex !important;
-    flex: 0 1 auto !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
     flex-direction: column !important;
     gap: 4px;
     max-height: 54%;
@@ -8600,9 +8616,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           )}
         </div>
 
-        {/* Header, item scroller, and fixed billing footer form the three panel regions. */}
-        <div className="ep-order-panel ep-card ep-pos-order-panel" style={{ display: isMobile && mobileBillingTab === "menu" ? "none" : "flex", background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, boxShadow: "0 12px 32px rgba(0,0,0,0.16)", width: isMobile ? "100%" : 500, minHeight: isMobile ? 0 : 0, height: isMobile ? "100%" : "100%" }}>
-          <div className="ep-pos-order-header">
+        {/* Header, scrollable middle (customer + items), and fixed billing footer form the three panel regions. */}
+        <div className="ep-order-panel ep-card ep-pos-order-panel flex flex-col h-full min-h-0 overflow-hidden" style={{ display: isMobile && mobileBillingTab === "menu" ? "none" : "flex", flexDirection: "column", background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, boxShadow: "0 12px 32px rgba(0,0,0,0.16)", width: isMobile ? "100%" : 500, minHeight: 0, height: "100%", overflow: isMobile ? "visible" : "hidden" }}>
+          <div className="ep-pos-order-header shrink-0" style={{ flexShrink: 0 }}>
             <div style={{ minWidth: 0 }}>
               <strong>{addMoreMode ? "Add items" : existingOrder ? `Order #${existingOrder.id.slice(1, 9).toUpperCase()}` : "New Order"}</strong>
               <span>{orderModeLabel} · {cartItems.length} {cartItems.length === 1 ? "item" : "items"}</span>
@@ -8617,7 +8633,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               {isOwner && <button type="button" onClick={() => setAddMenuOpen(true)}>+ Menu</button>}
             </div>
           </div>
-          <div className="ep-order-customer ep-pos-customer">
+          <div className="ep-pos-order-middle flex-1 min-h-0 overflow-y-auto" style={{ display: "flex", flex: isMobile ? "0 0 auto" : "1 1 0%", flexDirection: "column", minHeight: 0, overflowX: "hidden", overflowY: isMobile ? "visible" : "auto", overscrollBehavior: "contain" }}>
+          <div className="ep-order-customer ep-pos-customer shrink-0" style={{ flexShrink: 0 }}>
             {partiesAvailable ? (
               <div className="ep-pos-party-picker">
                 <input
@@ -8683,7 +8700,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </select>
             </label>
             {orderMode === "delivery" && <div className="ep-pos-address"><input aria-label="Delivery address" placeholder="Delivery address" value={custAddress} onChange={e => setCustAddress(e.target.value)} /></div>}
-            {orderMode !== "dine_in" && (
+            {orderMode === "delivery" && (
               <div style={{ gridColumn: "1 / -1", display: "grid", gap: 6, padding: "6px 0" }}>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
                   <strong style={{ color: C.gray, fontSize: 10 }}>Delivery zone</strong>
@@ -8715,7 +8732,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </div>
             )}
           </div>
-          <div className="ep-order-items ep-pos-order-items" style={{ display: "flex", flex: "1 1 0", flexDirection: "column", gap: 4, minHeight: 0, overflowX: "hidden", overflowY: "auto" }}>
+          <div className="ep-order-items ep-pos-order-items min-h-[180px]" style={{ display: "flex", flex: "1 0 auto", flexDirection: "column", gap: 4, minHeight: 180, overflow: "visible" }}>
             {cartItems.length === 0 && <div className="ep-pos-empty-cart"><span>🧾</span><strong>Menu se item tap karo</strong><small>Selected dishes yahan dikhenge</small></div>}
             {cartItems.length > 0 && (
               <div className="ep-order-items-header ep-pos-items-heading" style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 8px", background: C.cardAlt, borderBottom: "1px solid " + C.line, fontSize: 10, fontWeight: 800, color: "#4b5563", letterSpacing: 0.5, textTransform: "uppercase" }}>
@@ -8794,8 +8811,9 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </div>
             )}
           </div>
-          {/* Summary and payment actions stay fixed below the independently scrolling item list. */}
-          <div className="ep-order-footer ep-pos-order-footer" style={{ flex: "0 0 auto", flexDirection: "column", alignItems: "stretch", padding: "2px 8px", background: C.light, borderTop: `1px solid ${C.line}`, boxShadow: "0 -6px 14px rgba(0,0,0,0.16)" }}>
+          </div>
+          {/* Summary and payment actions stay fixed below the independently scrolling middle region. */}
+          <div className="ep-order-footer ep-pos-order-footer shrink-0" style={{ flex: "0 0 auto", flexShrink: 0, flexDirection: "column", alignItems: "stretch", padding: "2px 8px", background: C.light, borderTop: `1px solid ${C.line}`, boxShadow: "0 -6px 14px rgba(0,0,0,0.16)" }}>
             {!addMoreMode && (
               <div className="ep-order-extras ep-pos-billing-rates">
                 <button type="button" className="ep-order-extras-row ep-pos-detail-trigger" onClick={() => { setDiscountDraft(String(discount || 0)); setDiscountReasonDraft(discountReason || ""); setBillingDetail("discount"); }}>
