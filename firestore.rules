@@ -981,6 +981,34 @@ service cloud.firestore {
       allow write: if isAdmin() || (isStaff() && id != 'items');
     }
 
+    match /inventoryHistory/{entryId} {
+      function validInventoryHistory(data) {
+        return data.keys().hasAll([
+            'itemId', 'name', 'unit', 'previousStock', 'quantityDelta',
+            'currentStock', 'action', 'source', 'date', 'createdAt', 'updatedBy'
+          ])
+          && data.keys().hasOnly([
+            'itemId', 'name', 'unit', 'previousStock', 'quantityDelta',
+            'currentStock', 'incomingDelta', 'action', 'source', 'date', 'createdAt', 'updatedBy'
+          ])
+          && data.itemId is string && data.itemId.size() <= 200
+          && data.name is string && data.name.size() > 0 && data.name.size() <= 200
+          && data.unit is string && data.unit.size() <= 30
+          && data.previousStock is number
+          && data.quantityDelta is number
+          && data.currentStock is number
+          && (!data.keys().hasAny(['incomingDelta']) || data.incomingDelta is number)
+          && data.action in ['manual_adjustment', 'legacy_carry_forward']
+          && data.source in ['daily_entry', 'legacy_migration']
+          && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && data.createdAt is int
+          && data.updatedBy is string && data.updatedBy.size() <= 120;
+      }
+      allow read: if isStaff();
+      allow create: if isStaff() && validInventoryHistory(request.resource.data);
+      allow update, delete: if false;
+    }
+
     match /recipes/{id} {
       allow read, write: if isAdmin();
     }
