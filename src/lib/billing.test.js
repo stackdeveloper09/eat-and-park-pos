@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  calcBillTotals, collectedAmount, outstandingDue, partialPayment, paymentBreakdown, splitPayment,
+  calcBillTotals, collectedAmount, orderCollectedBreakdown, outstandingDue, partialPayment, paymentBreakdown, splitPayment,
 } from "./billing.js";
 
 describe("calcBillTotals", () => {
@@ -126,5 +126,39 @@ describe("partialPayment", () => {
       received: 6000,
       due: 1509,
     });
+  });
+});
+
+describe("orderCollectedBreakdown", () => {
+  test("returns zero for unpaid open or unpaid due orders", () => {
+    expect(orderCollectedBreakdown({ finalTotal: 450, paid: false, payment: "cash" }))
+      .toEqual({ cash: 0, upi: 0, card: 0, split: 0 });
+    expect(orderCollectedBreakdown({ finalTotal: 450, paid: false, paymentStatus: "due" }))
+      .toEqual({ cash: 0, upi: 0, card: 0, split: 0 });
+  });
+
+  test("excludes post-bill party due settlements already tracked in partyLedger", () => {
+    expect(orderCollectedBreakdown({
+      finalTotal: 1000,
+      partyId: "p1",
+      paid: true,
+      paymentStatus: "paid",
+      settledFromDue: true,
+      settlementAmount: 1000,
+      amountPaid: 0,
+      duePaymentSplit: { cash: 0, online: 1000, card: 0 },
+    })).toEqual({ cash: 0, upi: 0, card: 0, split: 0 });
+  });
+
+  test("counts normal paid and partial cash/upi orders cleanly", () => {
+    expect(orderCollectedBreakdown({ finalTotal: 800, paid: true, payment: "upi" }))
+      .toEqual({ cash: 0, upi: 800, card: 0, split: 0 });
+    expect(orderCollectedBreakdown({
+      finalTotal: 800,
+      paid: false,
+      paymentStatus: "partial",
+      amountPaid: 300,
+      duePaymentMode: "cash",
+    })).toEqual({ cash: 300, upi: 0, card: 0, split: 0 });
   });
 });

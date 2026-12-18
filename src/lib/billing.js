@@ -162,3 +162,39 @@ export function paymentBreakdown(order) {
     split: 0,
   };
 }
+
+// Collected-only tender breakdown that ignores unpaid open/due orders and avoids
+// double-counting party due settlements already recorded in partyLedger.
+export function orderCollectedBreakdown(order) {
+  if (!order || order.status === "cancelled") {
+    return { cash: 0, upi: 0, card: 0, split: 0 };
+  }
+  const isPartyDue = Boolean(order.partyId)
+    && (order.settledFromDue || order.dueAmount != null
+      || order.paymentStatus === "due" || order.paymentStatus === "partial");
+  if (isPartyDue) {
+    if (Array.isArray(order.partyPaymentEvents)) {
+      return paymentBreakdown(order);
+    }
+    const initialPaid = Math.max(0, Number(order.amountPaid ?? order.advanceReceived) || 0);
+    if (initialPaid <= 0) return { cash: 0, upi: 0, card: 0, split: 0 };
+    const split = order.paymentSplit;
+    if (split && (Number(split.cash) > 0 || Number(split.online) > 0 || Number(split.card) > 0)) {
+      const cash = Math.min(initialPaid, Math.max(0, Number(split.cash) || 0));
+      const upi = Math.min(initialPaid - cash, Math.max(0, Number(split.online) || 0));
+      const card = Math.min(initialPaid - cash - upi, Math.max(0, Number(split.card) || 0));
+      return { cash, upi, card, split: Math.max(0, initialPaid - cash - upi - card) };
+    }
+    const mode = String(order.duePaymentMode || order.payment || "cash").toLowerCase();
+    return {
+      cash: mode === "cash" ? initialPaid : 0,
+      upi: mode === "upi" ? initialPaid : 0,
+      card: mode === "card" ? initialPaid : 0,
+      split: mode === "split" ? initialPaid : 0,
+    };
+  }
+  if (collectedAmount(order) <= 0) {
+    return { cash: 0, upi: 0, card: 0, split: 0 };
+  }
+  return paymentBreakdown(order);
+}

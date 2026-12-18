@@ -41,7 +41,7 @@ import {
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
-import { paymentBreakdown, partialPayment, splitPayment, roundBillAmount, outstandingDue, collectedAmount, partyCreditSalesMovement, partyLedgerTenderMovement } from "./lib/billing";
+import { paymentBreakdown, orderCollectedBreakdown, partialPayment, splitPayment, roundBillAmount, outstandingDue, collectedAmount, partyCreditSalesMovement, partyLedgerTenderMovement } from "./lib/billing";
 import {
   customerDueOrdersByPhone,
   customerDueSettlementPatch,
@@ -11314,7 +11314,7 @@ function calcStats(orders, expenses, menu = []) {
   const settleDiscount = sum(paid, (order) => order.settleDiscount);
   const pay = { cash: 0, upi: 0, card: 0, split: 0 };
   collectedOrders.forEach((o) => {
-    const breakdown = paymentBreakdown(o);
+    const breakdown = orderCollectedBreakdown(o);
     Object.keys(pay).forEach((mode) => { pay[mode] += breakdown[mode]; });
   });
   const expTotal = sum(expenses, (e) => e.amount);
@@ -12316,7 +12316,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
           }
         }
       } else {
-        const breakdown = paymentBreakdown(order);
+        const breakdown = orderCollectedBreakdown(order);
         Object.keys(paidTodayTotals).forEach(mode => { paidTodayTotals[mode] += breakdown[mode]; });
       }
     });
@@ -12329,8 +12329,12 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
           addTender(event.mode, event.amount);
         });
       } else {
-        const breakdown = paymentBreakdown(order);
-        Object.keys(paidTodayTotals).forEach(mode => { paidTodayTotals[mode] += breakdown[mode]; });
+        // Post-bill party due settlements are already counted via partyLedgerToday; only add initial at-bill advance if collected today.
+        const orderAt = toMillis(order.dueAt ?? order.createdAt);
+        if (orderAt >= t0 && orderAt < t0 + 86400000) {
+          const breakdown = orderCollectedBreakdown(order);
+          Object.keys(paidTodayTotals).forEach(mode => { paidTodayTotals[mode] += breakdown[mode]; });
+        }
       }
     });
     let partyLedgerToday = [];
@@ -12351,11 +12355,16 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
     const cashIn = paidTodayTotals.cash;
     const opening = Number(op) || 0;
     const counted = Number(cc) || 0;
+    const todayOrderTenders = s.valid.reduce((totals, order) => {
+      const breakdown = orderCollectedBreakdown(order);
+      Object.keys(totals).forEach(mode => { totals[mode] += Number(breakdown[mode]) || 0; });
+      return totals;
+    }, { cash: 0, upi: 0, card: 0, split: 0 });
     const dueOrderSales = s.valid
       .filter(order => !order.partyId && (order.paymentStatus === "due" || order.paymentStatus === "partial") && !order.paid)
       .reduce((total, order) => total + outstandingDue(order), 0);
-    const dueSales = dueOrderSales + partyCreditSales + paidTodayTotals.split;
-    const dailySales = cashIn + paidTodayTotals.upi + paidTodayTotals.card + dueSales;
+    const dueSales = dueOrderSales + partyCreditSales + todayOrderTenders.split;
+    const dailySales = todayOrderTenders.cash + todayOrderTenders.upi + todayOrderTenders.card + dueSales;
     const dailyProfit = dailySales - s.expTotal;
     const expected = opening + cashIn - cashExp;
     const cashDiff = counted - expected;
@@ -12399,12 +12408,12 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
 
   const dayOrders = orders.filter(order => order.status !== "cancelled" && invDateKey(new Date(toMillis(order.createdAt))) === from);
   const dayExpenses = expenses.filter(expense => String(expense.date || "") === from);
-  const dayCashOrders = dayOrders.filter(order => paymentBreakdown(order).cash > 0);
-  const dayUpiOrders = dayOrders.filter(order => paymentBreakdown(order).upi > 0);
+  const dayCashOrders = dayOrders.filter(order => orderCollectedBreakdown(order).cash > 0);
+  const dayUpiOrders = dayOrders.filter(order => orderCollectedBreakdown(order).upi > 0);
   const dayCashExpenses = dayExpenses.filter(expense => (expense.mode || "cash") === "cash");
   const dayUpiExpenses = dayExpenses.filter(expense => expense.mode === "upi");
   const dayTenderTotals = dayOrders.reduce((totals, order) => {
-    const breakdown = paymentBreakdown(order);
+    const breakdown = orderCollectedBreakdown(order);
     Object.keys(totals).forEach(mode => { totals[mode] += Number(breakdown[mode]) || 0; });
     return totals;
   }, { cash: 0, upi: 0, card: 0, split: 0 });
@@ -12728,21 +12737,28 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
           </div>
           {loading ? <div style={{ textAlign: "center", padding: 24, color: C.gray }}><Spinner color={G} /> Day Close data load ho raha hai...</div> : (
             <>
-              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)", gap: 12, marginBottom: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(4, 1fr)", gap: 12, marginBottom: 16 }}>
+                <div style={{ ...box, marginBottom: 0, color: C.ink }}>
+                  <div style={{ color: C.gray, fontSize: 11, fontWeight: 800 }}>Today's Bikri (Sales)</div>
+                  <strong style={{ display: "block", color: C.goldText || C.gold, fontSize: 22, marginTop: 6 }}>{inr(dayBikri)}</strong>
+                  <span style={{ display: "block", marginTop: 5, color: C.gray, fontSize: 12 }}>
+                    Cash + UPI{dayCardSales > 0 ? ` + Card ${inr(dayCardSales)}` : ""}{dayDueSales > 0 ? ` · Due ${inr(dayDueSales)}` : ""}
+                  </span>
+                </div>
                 <button type="button" onClick={() => setDrilldown({ title: "Kharcha · " + from, kind: "expense-groups", expenses: dayExpenses })} style={{ ...box, marginBottom: 0, textAlign: "left", cursor: "pointer", color: C.ink }}>
                   <div style={{ color: C.gray, fontSize: 11, fontWeight: 800 }}>Aaj ka Kharcha</div>
-                  <strong style={{ display: "block", color: C.red, fontSize: 22, marginTop: 6 }}>{inr(dayExpenses.reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0))}</strong>
-                  <span style={{ display: "block", marginTop: 5, color: C.gray, fontSize: 12 }}>Cash {inr(dayCashExpenses.reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0))} · UPI {inr(dayUpiExpenses.reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0))}</span>
+                  <strong style={{ display: "block", color: C.red, fontSize: 22, marginTop: 6 }}>{inr(dayKharcha)}</strong>
+                  <span style={{ display: "block", marginTop: 5, color: C.gray, fontSize: 12 }}>Cash {inr(dayCashKharcha)} · UPI {inr(dayUpiKharcha)}</span>
                 </button>
                 <button type="button" onClick={() => openOrderRecords("UPI Sales · " + from, dayUpiOrders)} style={{ ...box, marginBottom: 0, textAlign: "left", cursor: "pointer", color: C.ink }}>
                   <div style={{ color: C.gray, fontSize: 11, fontWeight: 800 }}>UPI Sales</div>
-                  <strong style={{ display: "block", color: C.blue, fontSize: 22, marginTop: 6 }}>{inr(dayUpiOrders.reduce((sum, order) => sum + paymentBreakdown(order).upi, 0))}</strong>
-                  <span style={{ display: "block", marginTop: 5, color: C.gray, fontSize: 12 }}>{dayUpiOrders.length} orders · tap to view</span>
+                  <strong style={{ display: "block", color: C.blue, fontSize: 22, marginTop: 6 }}>{inr(dayUpiSales)}</strong>
+                  <span style={{ display: "block", marginTop: 5, color: C.gray, fontSize: 12 }}>{dayUpiOrders.length} orders{dayPartyTenderTotals.upi > 0 ? ` · +Party ${inr(dayPartyTenderTotals.upi)}` : ""} · tap to view</span>
                 </button>
                 <button type="button" onClick={() => openOrderRecords("Cash Sales · " + from, dayCashOrders)} style={{ ...box, marginBottom: 0, textAlign: "left", cursor: "pointer", color: C.ink }}>
                   <div style={{ color: C.gray, fontSize: 11, fontWeight: 800 }}>Cash Sales</div>
-                  <strong style={{ display: "block", color: C.green, fontSize: 22, marginTop: 6 }}>{inr(dayCashOrders.reduce((sum, order) => sum + paymentBreakdown(order).cash, 0))}</strong>
-                  <span style={{ display: "block", marginTop: 5, color: C.gray, fontSize: 12 }}>{dayCashOrders.length} orders · tap to view</span>
+                  <strong style={{ display: "block", color: C.green, fontSize: 22, marginTop: 6 }}>{inr(dayCashSales)}</strong>
+                  <span style={{ display: "block", marginTop: 5, color: C.gray, fontSize: 12 }}>{dayCashOrders.length} orders{dayPartyTenderTotals.cash > 0 ? ` · +Party ${inr(dayPartyTenderTotals.cash)}` : ""} · tap to view</span>
                 </button>
               </div>
               <div style={{ ...box, border: "1.5px solid " + G }}>
@@ -12798,20 +12814,29 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
                 {closeHistoryMode === "day" ? (
                   <div style={{ marginTop: 10 }}>
                     <div style={{ color: C.gray, fontSize: 11, marginBottom: 7 }}>Selected date: {from}</div>
-                    {closes.filter(close => close.date === from).map(close => (
+                    {closes.filter(close => close.date === from).map(close => {
+                      const differsFromLive = Math.round(Number(close.revenue) || 0) !== Math.round(dayBikri)
+                        || Math.round(Number(close.systemCash ?? close.expectedCash) || 0) !== Math.round(liveSystemCash);
+                      return (
                       <div key={close.id} style={{ borderTop: `1px dashed ${C.line}`, padding: "10px 0" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 12, fontWeight: 700, color: C.ink }}>
                           <span>{close.date} · Bikri {inr(close.revenue)} · Kharcha {inr(close.expenses)}</span>
                           <span>System Cash {inr(close.systemCash ?? close.expectedCash)} · Fark {inr(close.fark ?? close.cashDiff)}</span>
                         </div>
                         <div style={{ color: C.gray, fontSize: 11, marginTop: 4 }}>Cash Out {inr(close.cashOut)}{close.cashOutNote ? ` · ${close.cashOutNote}` : ""} · Remaining {inr(close.remainingCash)}</div>
+                        {differsFromLive && (
+                          <div style={{ color: C.amber, fontSize: 11, marginTop: 4, fontWeight: 700 }}>
+                            Saved snapshot · Abhi live Bikri {inr(dayBikri)} aur System Cash {inr(liveSystemCash)} hai — update karne ke liye "Aaj ka din band karo" dabayein
+                          </div>
+                        )}
                         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
                           <button type="button" onClick={() => shareCloseRecord(close)} style={{ ...closeActionStyle, background: C.green, color: "#fff" }}>WhatsApp</button>
                           <button type="button" onClick={() => printCloseRecords([close], close.date)} style={closeActionStyle}>PDF / Print</button>
                           <button type="button" onClick={() => exportCloseRecords([close], `EatPark-DayClose-${close.date}.xls`)} style={closeActionStyle}>Excel</button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                     {!closes.some(close => close.date === from) && <div style={{ color: C.gray, fontSize: 12, padding: 8 }}>Is date ka Day Close record abhi save nahi hua.</div>}
                   </div>
                 ) : (
