@@ -1798,7 +1798,7 @@ const WaiterOrderPanel = memo(({ menu, table, setTable, onSubmit, onClose, onAdd
       h2,h4{text-align:center;margin:4px 0}
       .row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed #000}</style></head><body>
       <h2>${escapeHtml(RESTAURANT.name)}</h2>
-      <h4>WAITER ORDER — TABLE ${escapeHtml((o && o.table))}</h4>
+      <h4>WAITER ORDER — TABLE ${escapeHtml((order && order.table))}</h4>
       <p>Order: #${escapeHtml((order && order.id).toUpperCase())}<br/>Waiter: ${escapeHtml(order.waiter || "-")}<br/>Customer: ${escapeHtml(order.customer.name)}</p>
       <div style="margin-top:10px">
         ${order.items.map(it => `<div class="row"><span>${it.qty}x ${escapeHtml(it.name)}</span><span>₹${it.price * it.qty}</span></div>`).join('')}
@@ -1818,7 +1818,7 @@ const WaiterOrderPanel = memo(({ menu, table, setTable, onSubmit, onClose, onAdd
       .row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed #000}</style></head><body>
       <h2>${RESTAURANT.name}</h2>
       <h4>WAITER ORDER — TABLE ${(order && order.table)}</h4>
-      <p>Order: #${(o && o.id).toUpperCase()}<br/>Waiter: ${order.waiter || "-"}<br/>Customer: ${order.customer.name}</p>
+      <p>Order: #${(order && order.id).toUpperCase()}<br/>Waiter: ${order.waiter || "-"}<br/>Customer: ${order.customer.name}</p>
       <div style="margin-top:10px">
         ${order.items.map(it => `<div class="row"><span>${it.qty}x ${it.name}</span><span>₹${it.price * it.qty}</span></div>`).join('')}
       </div>
@@ -2304,7 +2304,7 @@ function printKotSlipGlobal(order) {
     const w = iframe.contentWindow;
     setTimeout(() => { try { document.body.removeChild(iframe); } catch (e) {} }, 60000);
     w.document.open();
-    w.document.write(`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><title>KOT</title><style>@page{margin:0}*{color:#000!important}body{font-family:Arial,sans-serif;width:280px;margin:0 auto;padding:8px;font-weight:700}h2,h3{text-align:center;margin:3px 0}.r{font-size:17px;padding:4px 0;border-bottom:1px dashed #000}.c{text-align:center;font-size:12px}</style></head><body><h2>KOT #${kot.kotNumber || 1}${kot.isRunning ? " (RUNNING)" : ""}</h2><h3>${(order && order.orderType) === "parcel" ? "PARCEL" : "TABLE " + escapeHtml(String((o && o.table)))}</h3><div class="c">${escapeHtml(now)} · #${escapeHtml((o && o.id).slice(1, 5).toUpperCase())}${order.waiter ? " · " + escapeHtml(order.waiter) : ""}</div><div style="margin-top:8px">${rows}</div>${order.notes ? `<div class="c" style="margin-top:8px">Note: ${escapeHtml(order.notes)}</div>` : ""}</body></html>`);
+    w.document.write(`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><title>KOT</title><style>@page{margin:0}*{color:#000!important}body{font-family:Arial,sans-serif;width:280px;margin:0 auto;padding:8px;font-weight:700}h2,h3{text-align:center;margin:3px 0}.r{font-size:17px;padding:4px 0;border-bottom:1px dashed #000}.c{text-align:center;font-size:12px}</style></head><body><h2>KOT #${kot.kotNumber || 1}${kot.isRunning ? " (RUNNING)" : ""}</h2><h3>${(order && order.orderType) === "parcel" ? "PARCEL" : "TABLE " + escapeHtml(String((order && order.table)))}</h3><div class="c">${escapeHtml(now)} · #${escapeHtml((order && order.id).slice(1, 5).toUpperCase())}${order.waiter ? " · " + escapeHtml(order.waiter) : ""}</div><div style="margin-top:8px">${rows}</div>${order.notes ? `<div class="c" style="margin-top:8px">Note: ${escapeHtml(order.notes)}</div>` : ""}</body></html>`);
     w.document.close();
     setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT print nahi ho paya: " + e.message); } }, 400);
   } catch (e) { console.error("KOT print error:", e); }
@@ -3174,7 +3174,7 @@ const mine = orders.filter((o) => o.createdBy === uid && !o.waiter && !o.takenBy
       const updatedItems = [...order.items, ...taggedItems];
       const addedTotal = taggedItems.reduce((s, it) => s + it.price * it.qty, 0);
       await updateDoc(doc(db, "orders", orderId), { kots: updatedKots, items: updatedItems, status: "new", lastKotAt: Date.now() });
-      const waText = `🍳 *RUNNING KOT* — Order #${orderId.slice(1, 5).toUpperCase()}\nTable ${tableNo}\n` + taggedItems.map(i => `• ${i.qty}x ${i.name}`).join("\n") + `\n\nAdditional: ₹${addedTotal}`;
+      const waText = `🍳 *RUNNING KOT* — Order #${orderId.slice(1, 5).toUpperCase()}\n${order.orderType === "parcel" ? "Parcel" : `Table ${order.table}`}\n` + taggedItems.map(i => `• ${i.qty}x ${i.name}`).join("\n") + `\n\nAdditional: ₹${addedTotal}`;
 /* WhatsApp band */      setRunningOrderId(null);
       showToast("🍳 New KOT sent to kitchen!", "success");
     } catch (e) { console.error(e); showToast("⚠️ Failed to add items", "error"); }
@@ -3190,7 +3190,7 @@ const mine = orders.filter((o) => o.createdBy === uid && !o.waiter && !o.takenBy
       const updatedItems = [...order.items, ...taggedItems];
       const addedTotal = taggedItems.reduce((s, it) => s + it.price * it.qty, 0);
       await updateDoc(doc(db, "orders", orderId), { kots: updatedKots, items: updatedItems, status: "new", lastKotAt: Date.now() });
-      const waText = `🍳 *RUNNING KOT* — Order #${orderId.slice(1, 5).toUpperCase()}\nTable ${tableNo}\n` + taggedItems.map(i => `• ${i.qty}x ${i.name}`).join("\n") + `\n\nAdditional: ₹${addedTotal}`;
+      const waText = `🍳 *RUNNING KOT* — Order #${orderId.slice(1, 5).toUpperCase()}\n${order.orderType === "parcel" ? "Parcel" : `Table ${order.table}`}\n` + taggedItems.map(i => `• ${i.qty}x ${i.name}`).join("\n") + `\n\nAdditional: ₹${addedTotal}`;
      // WhatsApp notification band
          return order; setRunningOrderId(null);
       showToast("🍳 New KOT sent to kitchen!", "success");
@@ -5786,7 +5786,7 @@ function StaffView({ menu = [], orders, advanceStatus, requestPinPrompt, calls, 
     const kots = order.kots?.length ? order.kots : [{ kotNumber: 1, items: order.items }];
     const itemsHtml = kots.map(kot => `<div style="margin-top:10px;border-top:1px dashed #000;padding-top:6px"><strong>KOT #${kot.kotNumber}${kot.isRunning ? ' (RUNNING)' : ''}</strong>${kot.items.map(it => `<div>${it.qty}x ${it.name}</div>`).join('')}</div>`).join('');
     const totalAmount = order.items.reduce((s, it) => s + (it.price * it.qty), 0) + (order.deliveryFee || 0) - (order.loyaltyDiscount || 0);
-    w.document.write(`<html><head><title>KOT</title><style>body{font-family:monospace;font-size:12px;padding:10px;width:260px}h2,h4{text-align:center;margin:4px 0}</style></head><body><h2>${RESTAURANT.name}</h2><h4>${(o && o.orderType) === 'parcel' ? 'PARCEL' : `TABLE ${(o && o.table)}`}</h4><p>Order: #${(o && o.id).toUpperCase()}<br/>Customer: ${order.customer.name}</p>${itemsHtml}<div style="text-align:right;font-weight:bold;margin-top:10px">Total: ₹${totalAmount}</div><script>window.print();setTimeout(()=>window.close(),500)</script></body></html>`);
+    w.document.write(`<html><head><title>KOT</title><style>body{font-family:monospace;font-size:12px;padding:10px;width:260px}h2,h4{text-align:center;margin:4px 0}</style></head><body><h2>${RESTAURANT.name}</h2><h4>${(order && order.orderType) === 'parcel' ? 'PARCEL' : `TABLE ${(order && order.table)}`}</h4><p>Order: #${(order && order.id).toUpperCase()}<br/>Customer: ${order.customer.name}</p>${itemsHtml}<div style="text-align:right;font-weight:bold;margin-top:10px">Total: ₹${totalAmount}</div><script>window.print();setTimeout(()=>window.close(),500)</script></body></html>`);
     w.document.close();
   };
 

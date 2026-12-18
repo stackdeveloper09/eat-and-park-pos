@@ -1042,12 +1042,13 @@ export default function Staff({ C, isMobile }) {
   }, [dailyTaskRecords, month, todayIST]);
 
   const advanceHistory = useMemo(() => allAdvances.filter((advance) => (
-    (advanceFilterStaff === "all" || getStaffId(advance) === advanceFilterStaff)
+    (advanceFilterStaff === "all" || resolveCanonicalStaffId(getStaffId(advance)) === advanceFilterStaff)
     && (advanceFilterMonth === "all" || getAdvancePayrollMonth(advance) === advanceFilterMonth)
   )).sort((a, b) => String(b.date || getAdvancePayrollMonth(b)).localeCompare(String(a.date || getAdvancePayrollMonth(a)))), [
     advanceFilterMonth,
     advanceFilterStaff,
     allAdvances,
+    resolveCanonicalStaffId,
   ]);
   const approvedAdvanceSummary = useMemo(() => {
     const byStaff = new Map();
@@ -1067,7 +1068,7 @@ export default function Staff({ C, isMobile }) {
       month: [...byStaff.values()].reduce((total, entry) => total + entry.month, 0),
       overall: [...byStaff.values()].reduce((total, entry) => total + entry.overall, 0),
     };
-  }, [allAdvances, month]);
+  }, [allAdvances, month, resolveCanonicalStaffId]);
 
   const pendingRequests = useMemo(
     () => allAdvances
