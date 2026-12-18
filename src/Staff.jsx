@@ -29,6 +29,7 @@ import {
   isAttendanceLate,
   isLateFineApplicable,
   isValidDateKey,
+  LATE_FINE_PER_DAY,
   normalizeAttendanceRadiusMeters,
   RESTAURANT_LOCATION,
 } from "./lib/staffPayroll";
