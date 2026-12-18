@@ -3193,11 +3193,33 @@ function StaffAppInner() {
         toast("Welcome back!", "success");
       }
     } catch (err) {
+      let detail = "";
+      if (err?.code === "permission-denied" && auth.currentUser) {
+        try {
+          const token = await auth.currentUser.getIdToken(true);
+          const projectId = db?.app?.options?.projectId || "";
+          const resp = await fetch(
+            `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/staff/${auth.currentUser.uid}`,
+            { headers: { Authorization: `Bearer ${token}` } },
+          );
+          const bodyText = await resp.text();
+          let reason = bodyText;
+          try {
+            const parsed = JSON.parse(bodyText);
+            reason = parsed?.error?.message || parsed?.error?.status || bodyText;
+          } catch (_) {}
+          detail = resp.ok
+            ? ` (REST 200 OK on ${projectId}; SDK WebChannel blocked)`
+            : ` (${projectId} HTTP ${resp.status}: ${String(reason).slice(0, 140)})`;
+        } catch (probeErr) {
+          detail = ` (probe failed: ${probeErr?.message || "unknown"})`;
+        }
+      }
       const msg = ["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(err.code) ? "Email ya password galat hai"
         : err.code === "auth/too-many-requests" ? "Bahut zyada try ho gaye, thodi der baad try karo"
         : err.code === "auth/network-request-failed" ? "Internet check karo"
         : err.code === "permission-denied"
-          ? `Missing or insufficient permissions (Firestore staff/${auth.currentUser?.uid || "uid"} read blocked).`
+          ? `Missing or insufficient permissions (Firestore staff/${auth.currentUser?.uid || "uid"} read blocked)${detail}`
         : err.message;
       setLoginError(msg);
     } finally {

@@ -2,12 +2,7 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, setPersistence, browserLocalPersistence, onAuthStateChanged } from "firebase/auth";
 import { getFunctions } from "firebase/functions";
-import {
-  initializeFirestore,
-  memoryLocalCache,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-} from "firebase/firestore";
+import { initializeFirestore, memoryLocalCache } from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -23,24 +18,14 @@ const app = initializeApp(firebaseConfig);
 // Auth Fix (Vite build white-screen issue)
 export const auth = getAuth(app);
 export const functions = getFunctions(app);
-setPersistence(auth, browserLocalPersistence).catch((error) => {
+export const persistenceReady = setPersistence(auth, browserLocalPersistence).catch((error) => {
   console.error("Auth persistence error:", error);
 });
 
-let firestore;
-try {
-  firestore = initializeFirestore(app, {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
-  });
-} catch (error) {
-  console.warn("Firestore IndexedDB persistence unavailable; using memory cache:", error);
-  firestore = initializeFirestore(app, {
-    localCache: memoryLocalCache(),
-  });
-}
-export const db = firestore;
+// Use isolated per-tab memory cache so multi-tab anonymous/customer sessions on "/" never desync Staff/Admin Auth tokens in IndexedDB.
+export const db = initializeFirestore(app, {
+  localCache: memoryLocalCache(),
+});
 
 // authReady promise — App.js isko await karta hai
 export const authReady = new Promise((resolve) => {
