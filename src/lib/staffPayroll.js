@@ -125,17 +125,56 @@ export function dateRangeInclusive(fromDate, toDate) {
   return dates;
 }
 
+export const LATE_FINE_PER_DAY = 100;
+
 export function attendanceDayValue(status) {
   switch (String(status || "").trim().toLowerCase()) {
     case "present": return 1;
     case "late": return 1;
     case "half day":
     case "half-day":
-    case "half_day": return 0.5;
+    case "half_day":
+    case "halfday": return 0.5;
     case "paid leave":
+    case "paid_leave":
+    case "paid-leave":
     case "leave": return 1;
     default: return 0;
   }
+}
+
+export function normalizeAttendanceStatus(record) {
+  const status = String(record?.status || "").trim().toLowerCase();
+  if (status === "pending_approval" || status === "pending approval") return "Pending approval";
+  if (status === "late") return "Late";
+  if (status === "half day" || status === "half-day" || status === "half_day" || status === "halfday") return "Half Day";
+  if (status === "paid leave" || status === "paid_leave" || status === "paid-leave" || status === "leave") return "Paid Leave";
+  if (status === "unpaid leave" || status === "unpaid_leave" || status === "unpaid-leave") return "Unpaid Leave";
+  if (status === "absent") return "Absent";
+  if (status === "present") return "Present";
+  if (record?.action === "present") return "Present";
+  return "";
+}
+
+export function isAttendanceLate(record, shift = null) {
+  const status = normalizeAttendanceStatus(record);
+  if (status === "Late") return true;
+  if (status === "Absent" || status === "Paid Leave" || status === "Unpaid Leave" || status === "Pending approval") {
+    return false;
+  }
+  if (typeof record?.late === "boolean") return record.late;
+  const lateMinutes = Number(record?.lateMinutes || 0);
+  const rawGrace = record?.lateGraceMinutes ?? shift?.lateGraceMinutes;
+  const graceMinutes = rawGrace !== "" && rawGrace != null && Number.isFinite(Number(rawGrace))
+    ? Number(rawGrace)
+    : 10;
+  return Number.isFinite(lateMinutes) && lateMinutes > 0 && lateMinutes >= graceMinutes;
+}
+
+export function isLateFineApplicable(record, shift = null) {
+  const status = normalizeAttendanceStatus(record);
+  if (status !== "Present" && status !== "Late") return false;
+  return isAttendanceLate(record, shift);
 }
 
 export function calculateSalaryBalance(payable, paid) {
@@ -155,12 +194,16 @@ export function calculateStaffSalary({
   presentDays,
   totalApprovedAdvance,
   paidLeaveDays = 0,
+  lateFineDays = 0,
+  lateFinePerDay = LATE_FINE_PER_DAY,
 }) {
   if (!Number.isFinite(monthlySalary) || monthlySalary < 0
     || !Number.isFinite(presentDays) || presentDays < 0
     || !Number.isFinite(paidLeaveDays) || paidLeaveDays < 0
-    || !Number.isFinite(totalApprovedAdvance) || totalApprovedAdvance < 0) {
-    throw new RangeError("Salary, present days, and approved advance must be valid non-negative values.");
+    || !Number.isFinite(totalApprovedAdvance) || totalApprovedAdvance < 0
+    || !Number.isFinite(lateFineDays) || lateFineDays < 0
+    || !Number.isFinite(lateFinePerDay) || lateFinePerDay < 0) {
+    throw new RangeError("Salary, present days, approved advance, and late fine values must be valid non-negative values.");
   }
 
   const earnedLeaves = presentDays >= 28 ? 4
@@ -171,15 +214,21 @@ export function calculateStaffSalary({
   const perDaySalary = monthlySalary / 30;
   const totalPaidDays = presentDays + paidLeaveDays + earnedLeaves;
   const grossSalary = totalPaidDays * (monthlySalary / 30);
-  const finalPayable = Math.round(Math.max(0, grossSalary - totalApprovedAdvance));
+  const lateFineAmount = Math.round(lateFineDays * lateFinePerDay);
+  const totalDeductions = totalApprovedAdvance + lateFineAmount;
+  const netAfterLateFine = Math.max(0, grossSalary - lateFineAmount);
+  const finalPayable = Math.round(Math.max(0, grossSalary - totalDeductions));
 
   return {
     perDaySalary,
     earnedLeaves,
     totalPaidDays,
     grossSalary,
+    lateFineDays,
+    lateFinePerDay,
+    lateFineAmount,
     totalApprovedAdvance,
     finalPayable,
-    carryForwardAdvance: Math.max(0, totalApprovedAdvance - grossSalary),
+    carryForwardAdvance: Math.max(0, totalApprovedAdvance - netAfterLateFine),
   };
 }

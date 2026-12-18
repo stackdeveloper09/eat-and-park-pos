@@ -26,6 +26,8 @@ import {
   dateRangeInclusive,
   daysInMonth,
   getAdvancePayrollMonth,
+  isAttendanceLate,
+  isLateFineApplicable,
   isValidDateKey,
   normalizeAttendanceRadiusMeters,
   RESTAURANT_LOCATION,
@@ -39,6 +41,8 @@ import {
   indiaTimeInput,
   getTodayIST,
   indiaMonthKey,
+  resolveEffectiveStatus,
+  resolveShiftId,
 } from "./lib/staffShifts";
 import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServerTime";
 import { ROLES } from "./lib/roles";
@@ -100,7 +104,10 @@ const getErrorMessage = (error) => (
 );
 
 function getStaffId(record) {
-  return record.staffId || record.uid || "";
+  const direct = String(record?.staffId || record?.uid || record?.userId || "").trim();
+  if (direct) return direct;
+  const match = /^(.+)_(\d{4}-\d{2}-\d{2})$/.exec(String(record?.id || ""));
+  return match ? match[1] : "";
 }
 
 function displayStaffName(member) {
@@ -122,21 +129,27 @@ function staffPhone(member) {
 function staffMonthlySalary(member) {
   const raw = member?.monthlySalary ?? member?.salary ?? member?.monthlySalaryValue;
   if (raw === null || raw === undefined || raw === "") return "";
-  const numeric = Number(raw);
-  return Number.isFinite(numeric) ? numeric : "";
+  const cleaned = typeof raw === "string" ? raw.replace(/[₹,\s]/g, "") : raw;
+  if (cleaned === "") return "";
+  const numeric = Number(cleaned);
+  return Number.isFinite(numeric) && numeric >= 0 ? numeric : "";
+}
+
+function resolveMemberMonthlySalary(member, legacyPayrollByStaff) {
+  const payrollEntry = legacyPayrollByStaff?.[member.id]
+    || (member?.uid ? legacyPayrollByStaff?.[member.uid] : null)
+    || (member?.staffId ? legacyPayrollByStaff?.[member.staffId] : null);
+  const payrollSalary = staffMonthlySalary(payrollEntry);
+  const profileSalary = staffMonthlySalary(member);
+  if (payrollSalary !== "" && payrollSalary > 0) return payrollSalary;
+  if (profileSalary !== "" && profileSalary > 0) return profileSalary;
+  if (payrollSalary !== "") return payrollSalary;
+  if (profileSalary !== "") return profileSalary;
+  return 0;
 }
 
 function staffShiftId(member, shifts = DEFAULT_SHIFTS) {
-  const direct = typeof member?.shift === "string"
-    ? String(member.shift).trim()
-    : String(member?.shiftId || member?.shift_id || "").trim();
-  if (direct) return direct;
-  const shiftName = String(member?.shiftName || (typeof member?.shift === "object" ? member.shift?.name : "") || "").trim().toLowerCase();
-  if (shiftName) {
-    const match = Object.entries(shifts).find(([, shift]) => String(shift.name || "").toLowerCase() === shiftName);
-    if (match) return match[0];
-  }
-  return "";
+  return resolveShiftId(member, shifts);
 }
 
 function normalizeStaffMember(member, shifts = DEFAULT_SHIFTS) {
@@ -166,15 +179,8 @@ function canReceiveStaffNotification(member) {
     && NOTIFICATION_RECIPIENT_ROLES.includes(String(member.role || "").toLowerCase());
 }
 
-function normalizedAttendanceStatus(record) {
-  if (record.action === "present") return "Present";
-  const status = String(record.status || "").trim().toLowerCase();
-  if (status === "pending_approval") return "Pending approval";
-  if (status === "late") return "Late";
-  if (status === "half day" || status === "half-day" || status === "half_day") return "Half Day";
-  if (status === "paid leave" || status === "leave") return "Paid Leave";
-  if (status === "absent") return "Absent";
-  return status === "present" ? "Present" : "";
+function normalizedAttendanceStatus(record, shift = null) {
+  return resolveEffectiveStatus(record, shift);
 }
 
 function attendanceSource(record) {
@@ -569,9 +575,14 @@ export default function Staff({ C, isMobile }) {
 
   useEffect(() => {
     const unsubscribe = onSnapshot(collection(db, "staffPayroll"), (snapshot) => {
-      setLegacyPayroll(Object.fromEntries(
-        snapshot.docs.map((payrollDoc) => [payrollDoc.id, payrollDoc.data()]),
-      ));
+      const payrollMap = {};
+      snapshot.docs.forEach((payrollDoc) => {
+        const data = payrollDoc.data();
+        payrollMap[payrollDoc.id] = data;
+        const altId = String(data?.uid || data?.staffId || "").trim();
+        if (altId && !payrollMap[altId]) payrollMap[altId] = data;
+      });
+      setLegacyPayroll(payrollMap);
     }, (error) => {
       console.error("Legacy staff payroll load failed:", error);
       setLoadError(`Payroll data load nahi hua: ${getErrorMessage(error)}`);
@@ -800,20 +811,45 @@ export default function Staff({ C, isMobile }) {
     () => members.filter((member) => member.active !== false),
     [members],
   );
+  const membersById = useMemo(
+    () => new Map(members.map((member) => [member.id, member])),
+    [members],
+  );
+  const resolveCanonicalStaffId = useMemo(() => {
+    const aliasToMemberId = new Map();
+    members.forEach((member) => {
+      aliasToMemberId.set(member.id, member.id);
+      [member.uid, member.staffId, member.authUid].forEach((alias) => {
+        const trimmed = String(alias || "").trim();
+        if (trimmed && !aliasToMemberId.has(trimmed)) aliasToMemberId.set(trimmed, member.id);
+      });
+    });
+    return (rawId) => {
+      const key = String(rawId || "").trim();
+      return aliasToMemberId.get(key) || key;
+    };
+  }, [members]);
 
   const allAttendanceRecords = useMemo(() => {
     const recordsByStaffDate = new Map();
     [...gpsAttendance, ...manualAttendance].forEach((record) => {
-      const staffId = getStaffId(record);
+      const rawStaffId = getStaffId(record);
+      const staffId = resolveCanonicalStaffId(rawStaffId);
       if (!staffId || !record.date) return;
       const key = `${staffId}_${record.date}`;
-      const status = normalizedAttendanceStatus(record);
+      const member = membersById.get(staffId);
+      const shift = shifts[record.shiftId] || shifts[member?.shiftId] || null;
+      const status = normalizedAttendanceStatus(record, shift);
       if (!status) return;
+      const late = isAttendanceLate({ ...record, status }, shift);
+      const lateFineApplicable = isLateFineApplicable({ ...record, status, late }, shift);
       const normalized = {
         ...record,
+        staffId,
         status,
         source: attendanceSource(record),
-        late: record.late === true || status === "Late" || Number(record.lateMinutes || 0) > 0,
+        late,
+        lateFineApplicable,
         effectiveCheckOutAt: derivedCheckOutAt(record, todayIST, attendanceServerMinutes),
       };
       const current = recordsByStaffDate.get(key);
@@ -827,27 +863,29 @@ export default function Staff({ C, isMobile }) {
       }
     });
     return recordsByStaffDate;
-  }, [attendanceServerMinutes, gpsAttendance, manualAttendance, todayIST]);
+  }, [attendanceServerMinutes, gpsAttendance, manualAttendance, membersById, resolveCanonicalStaffId, shifts, todayIST]);
 
   const attendanceStatsByStaff = useMemo(() => {
     const stats = new Map();
     allAttendanceRecords.forEach((record) => {
       if (!record.date?.startsWith(`${month}-`)) return;
-      const staffId = getStaffId(record);
+      const staffId = resolveCanonicalStaffId(getStaffId(record));
       const current = stats.get(staffId) || {
         presentDays: 0,
         paidLeaveDays: 0,
         lateDays: 0,
+        lateFineDays: 0,
         pendingApprovalDays: 0,
       };
       if (record.status === "Pending approval") current.pendingApprovalDays += 1;
       else if (record.status === "Paid Leave") current.paidLeaveDays += 1;
       else current.presentDays += attendanceDayValue(record.status);
       if (record.late) current.lateDays += 1;
+      if (record.lateFineApplicable) current.lateFineDays += 1;
       stats.set(staffId, current);
     });
     return stats;
-  }, [allAttendanceRecords, month]);
+  }, [allAttendanceRecords, month, resolveCanonicalStaffId]);
 
   const attendanceMonthlySummary = useMemo(() => {
     const summary = { present: 0, halfDay: 0, absent: 0, leave: 0, late: 0, pending: 0 };
@@ -866,7 +904,7 @@ export default function Staff({ C, isMobile }) {
   const approvedAdvanceTotals = useMemo(() => {
     const totals = new Map();
     [...advanceRequests, ...legacyAdvances].forEach((advance) => {
-      const staffId = getStaffId(advance);
+      const staffId = resolveCanonicalStaffId(getStaffId(advance));
       const amount = Number(advance.amount);
       if (!staffId
         || String(advance.status || "").toLowerCase() !== "approved"
@@ -876,12 +914,12 @@ export default function Staff({ C, isMobile }) {
       totals.set(staffId, (totals.get(staffId) || 0) + amount);
     });
     return totals;
-  }, [advanceRequests, legacyAdvances, month]);
+  }, [advanceRequests, legacyAdvances, month, resolveCanonicalStaffId]);
 
   const approvedAdvancesByStaff = useMemo(() => {
     const advancesByStaff = new Map();
     [...advanceRequests, ...legacyAdvances].forEach((advance) => {
-      const staffId = getStaffId(advance);
+      const staffId = resolveCanonicalStaffId(getStaffId(advance));
       if (!staffId
         || String(advance.status || "").toLowerCase() !== "approved"
         || getAdvancePayrollMonth(advance) !== month) return;
@@ -895,12 +933,27 @@ export default function Staff({ C, isMobile }) {
       return String(dateB).localeCompare(String(dateA));
     }));
     return advancesByStaff;
-  }, [advanceRequests, legacyAdvances, month]);
+  }, [advanceRequests, legacyAdvances, month, resolveCanonicalStaffId]);
 
-  const payrollMembers = useMemo(() => activeMembers.filter((member) => {
-    const monthlySalary = Number(legacyPayroll[member.id]?.monthlySalary ?? member.monthlySalary ?? 0);
-    return Number.isFinite(monthlySalary) && monthlySalary > 0;
-  }), [activeMembers, legacyPayroll]);
+  const payrollMembers = useMemo(() => members.filter((member) => {
+    const monthlySalary = resolveMemberMonthlySalary(member, legacyPayroll);
+    const hasActivity = attendanceStatsByStaff.has(member.id)
+      || approvedAdvanceTotals.has(member.id)
+      || salaryPayments.some((payment) => resolveCanonicalStaffId(getStaffId(payment)) === member.id && payment.month === month)
+      || salaryCarryForwards.some((entry) => resolveCanonicalStaffId(getStaffId(entry)) === member.id && entry.month === month);
+    if (member.active === false) return hasActivity;
+    if (monthlySalary > 0 || hasActivity) return true;
+    return !["admin", "owner"].includes(String(member.role || "").toLowerCase());
+  }), [
+    attendanceStatsByStaff,
+    approvedAdvanceTotals,
+    legacyPayroll,
+    members,
+    month,
+    resolveCanonicalStaffId,
+    salaryCarryForwards,
+    salaryPayments,
+  ]);
   const selectedMember = members.find((member) => member.id === selectedMemberId) || null;
 
   const allAdvances = useMemo(
@@ -908,23 +961,29 @@ export default function Staff({ C, isMobile }) {
     [advanceRequests, legacyAdvances],
   );
   const payrollRows = useMemo(() => payrollMembers.map((member) => {
-    const stats = attendanceStatsByStaff.get(member.id) || { presentDays: 0, paidLeaveDays: 0 };
+    const stats = attendanceStatsByStaff.get(member.id) || {
+      presentDays: 0,
+      paidLeaveDays: 0,
+      lateDays: 0,
+      lateFineDays: 0,
+    };
     const approvedAdvance = approvedAdvanceTotals.get(member.id) || 0;
-    const monthlySalary = Number(legacyPayroll[member.id]?.monthlySalary ?? member.monthlySalary ?? 0);
+    const monthlySalary = resolveMemberMonthlySalary(member, legacyPayroll);
     const salary = calculateStaffSalary({
       monthlySalary,
       presentDays: stats.presentDays,
       paidLeaveDays: stats.paidLeaveDays,
+      lateFineDays: stats.lateFineDays || 0,
       totalApprovedAdvance: approvedAdvance,
       daysInPayPeriod: daysInMonth(month),
     });
     const carryForwardIn = salaryCarryForwards
-      .filter((entry) => entry.staffId === member.id
+      .filter((entry) => resolveCanonicalStaffId(getStaffId(entry)) === member.id
         && entry.month === month
         && String(entry.status || "active").toLowerCase() === "active")
       .reduce((total, entry) => total + Number(entry.amount || 0), 0);
     const paid = salaryPayments
-      .filter((payment) => payment.staffId === member.id
+      .filter((payment) => resolveCanonicalStaffId(getStaffId(payment)) === member.id
         && payment.month === month
         && String(payment.status || "paid").toLowerCase() !== "cancelled")
       .reduce((total, payment) => total + Number(payment.amount || 0), 0);
@@ -948,15 +1007,17 @@ export default function Staff({ C, isMobile }) {
     legacyPayroll,
     month,
     payrollMembers,
+    resolveCanonicalStaffId,
     salaryCarryForwards,
     salaryPayments,
   ]);
   const payrollSummary = useMemo(() => payrollRows.reduce((summary, row) => ({
     gross: summary.gross + row.salary.grossSalary,
+    lateFine: summary.lateFine + row.salary.lateFineAmount,
     advances: summary.advances + row.approvedAdvance,
     paid: summary.paid + row.paid,
     payable: summary.payable + row.balanceDue,
-  }), { gross: 0, advances: 0, paid: 0, payable: 0 }), [payrollRows]);
+  }), { gross: 0, lateFine: 0, advances: 0, paid: 0, payable: 0 }), [payrollRows]);
   const taskProgressByStaff = useMemo(() => {
     const records = new Map();
     dailyTaskRecords.filter((record) => record.date === progressDate)
@@ -991,7 +1052,7 @@ export default function Staff({ C, isMobile }) {
     const byStaff = new Map();
     allAdvances.forEach((advance) => {
       if (String(advance.status || "").toLowerCase() !== "approved") return;
-      const staffId = getStaffId(advance);
+      const staffId = resolveCanonicalStaffId(getStaffId(advance));
       if (!staffId) return;
       const amount = Number(advance.amount || 0);
       if (!Number.isFinite(amount) || amount < 0) return;
@@ -1571,11 +1632,27 @@ export default function Staff({ C, isMobile }) {
     }
   };
 
+  const evaluateStatusForTime = (staffId, date, status, inTime) => {
+    if (!inTime || !date || !["Present", "Late"].includes(status)) return status;
+    const member = membersById.get(staffId);
+    const shiftId = member?.shiftId || "";
+    const shift = shifts[shiftId];
+    const checkInAt = attendanceTimestamp(date, inTime);
+    if (!checkInAt || !shift) return status;
+    try {
+      const automatic = autoStatus(checkInAt, shift, null);
+      return automatic.status === "Half Day" ? "Half Day" : status;
+    } catch {
+      return status;
+    }
+  };
+
   const saveAttendance = async (
     staffId,
     date,
     status,
     inTime = attendanceForm.checkInTime,
+    { autoHalfDay = false } = {},
   ) => {
     setActionError("");
     if (!staffId || !isValidDateKey(date) || date > todayIST || !ATTENDANCE_STATUSES.includes(status)) {
@@ -1596,20 +1673,37 @@ export default function Staff({ C, isMobile }) {
         if (!window.confirm(`Already marked as ${existingStatus}, replace?`)) return;
       }
       const currentRecord = allAttendanceRecords.get(`${staffId}_${date}`);
-      const member = members.find((entry) => entry.id === staffId);
+      const member = membersById.get(staffId);
       const shiftId = member?.shiftId || currentRecord?.shiftId || "";
       const shift = shifts[shiftId];
       const checkInAt = inTime
         ? attendanceTimestamp(date, inTime)
         : currentRecord?.checkInAt || null;
       const checkOutAt = currentRecord?.checkOutAt || null;
-      const automatic = checkInAt && shift
-        ? autoStatus(checkInAt, shift, checkOutAt)
-        : null;
+      let automatic = null;
+      if (checkInAt && shift) {
+        try {
+          automatic = autoStatus(checkInAt, shift, checkOutAt);
+        } catch (shiftError) {
+          console.warn("Auto shift status evaluation skipped:", shiftError);
+        }
+      }
+      const effectiveStatus = autoHalfDay && automatic?.status === "Half Day" && ["Present", "Late"].includes(status)
+        ? "Half Day"
+        : status;
+      const halfDayThreshold = shift?.halfDayLateMinutes !== "" && shift?.halfDayLateMinutes != null && Number(shift.halfDayLateMinutes) > 0
+        ? Number(shift.halfDayLateMinutes)
+        : 30;
+      const lateGraceThreshold = shift?.lateGraceMinutes !== "" && shift?.lateGraceMinutes != null && Number.isFinite(Number(shift.lateGraceMinutes))
+        ? Number(shift.lateGraceMinutes)
+        : 10;
+      const earlyLeaveThreshold = shift?.earlyLeaveHours !== "" && shift?.earlyLeaveHours != null && Number.isFinite(Number(shift.earlyLeaveHours))
+        ? Number(shift.earlyLeaveHours)
+        : 2;
       const attendanceData = {
         staffId,
         date,
-        status,
+        status: effectiveStatus,
         markedBy: "admin",
         source: "manual",
         ...(checkInAt ? { checkInAt } : {}),
@@ -1627,23 +1721,23 @@ export default function Staff({ C, isMobile }) {
           shiftEndTime: shift.endTime,
           breakStart: shift.breakStart || "",
           breakEnd: shift.breakEnd || "",
-          halfDayLateMinutes: Number(shift.halfDayLateMinutes ?? 30),
-          lateGraceMinutes: Number(shift.lateGraceMinutes ?? 10),
-          earlyLeaveHours: Number(shift.earlyLeaveHours ?? 2),
+          halfDayLateMinutes: halfDayThreshold,
+          lateGraceMinutes: lateGraceThreshold,
+          earlyLeaveHours: earlyLeaveThreshold,
         } : {}),
         ...(automatic ? {
-          late: status === "Late" || automatic.late,
+          late: effectiveStatus === "Late" || automatic.late,
           lateMinutes: automatic.lateMinutes,
           earlyLeave: automatic.earlyLeave,
           ...(checkOutAt ? { workedMinutes: calculateWorkedMinutes(checkInAt, checkOutAt, shift) } : {}),
-        } : {}),
+        } : effectiveStatus === "Late" ? { late: true } : {}),
       };
       const batch = writeBatch(db);
       batch.set(attendanceRef, attendanceData);
       batch.set(doc(collection(db, "notifications")), {
         userId: staffId,
         title: "Attendance updated",
-        message: `Admin updated your attendance for ${date} to ${status}.`,
+        message: `Admin updated your attendance for ${date} to ${effectiveStatus}.`,
         read: false,
         createdAt: Date.now(),
       });
@@ -1657,7 +1751,7 @@ export default function Staff({ C, isMobile }) {
         ...form,
         staffId,
         date,
-        status,
+        status: effectiveStatus,
         checkInTime: checkInAt ? indiaTimeInput(checkInAt) : "",
       }));
       setActionError("");
@@ -1672,10 +1766,36 @@ export default function Staff({ C, isMobile }) {
     setActionError("");
     setBusyId(`review-${record.id}`);
     try {
+      const staffId = resolveCanonicalStaffId(getStaffId(record));
+      const member = membersById.get(staffId);
+      const shiftId = record.shiftId || member?.shiftId || "";
+      const shift = shifts[shiftId];
+      let automatic = null;
+      if (approve && record.checkInAt && shift) {
+        try {
+          automatic = autoStatus(record.checkInAt, shift, record.checkOutAt || null);
+        } catch (shiftError) {
+          console.warn("Pending attendance autoStatus skipped:", shiftError);
+        }
+      }
+      const nextStatus = approve ? (automatic?.status || "Present") : "absent";
       await updateDoc(doc(db, "attendance", record.id), {
-        status: approve ? "present" : "absent",
+        status: nextStatus,
         markedBy: approve ? "admin_approved" : "admin",
         verified: approve,
+        ...(approve && automatic ? {
+          late: automatic.late,
+          lateMinutes: automatic.lateMinutes,
+          earlyLeave: automatic.earlyLeave,
+          ...(shift ? {
+            shiftId,
+            shiftName: shift.name,
+            shiftStartTime: shift.startTime,
+            shiftEndTime: shift.endTime,
+            halfDayLateMinutes: Number(shift.halfDayLateMinutes) > 0 ? Number(shift.halfDayLateMinutes) : 30,
+            lateGraceMinutes: Number.isFinite(Number(shift.lateGraceMinutes)) && shift.lateGraceMinutes !== "" ? Number(shift.lateGraceMinutes) : 10,
+          } : {}),
+        } : {}),
         reviewedAt: serverTimestamp(),
         reviewedBy: auth.currentUser.uid,
       });
@@ -1693,6 +1813,7 @@ export default function Staff({ C, isMobile }) {
       attendanceForm.date,
       attendanceForm.status,
       attendanceForm.checkInTime,
+      { autoHalfDay: Boolean(attendanceForm.checkInTime) },
     );
   };
 
@@ -2173,7 +2294,7 @@ export default function Staff({ C, isMobile }) {
         ))}
       </nav>
 
-      {actionError && activeTab !== "payroll" && (
+      {actionError && (
         <div role="alert" style={{ marginBottom: 12, padding: 12, color: "#FCA5A5", background: "#451A1A", borderRadius: 10, fontSize: 13 }}>
           {actionError}
         </div>
@@ -3084,16 +3205,17 @@ export default function Staff({ C, isMobile }) {
             </label>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 9, marginBottom: 14 }}>
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(5, 1fr)", gap: 9, marginBottom: 14 }}>
             {[
               ["Total Gross", payrollSummary.gross],
+              ["Total Late Fines", payrollSummary.lateFine],
               ["Total Advances", payrollSummary.advances],
               ["Total Paid", payrollSummary.paid],
               ["Total Payable", payrollSummary.payable],
             ].map(([label, amount]) => (
               <div key={label} style={cardStyle}>
                 <div style={{ color: C.gray, fontSize: 11 }}>{label} · {month}</div>
-                <strong style={{ display: "block", color: label === "Total Payable" ? C.gold : C.ink, fontSize: 17, marginTop: 5 }}>{formatCurrency(amount)}</strong>
+                <strong style={{ display: "block", color: label === "Total Payable" ? C.gold : label === "Total Late Fines" && amount > 0 ? "#FCA5A5" : C.ink, fontSize: 17, marginTop: 5 }}>{formatCurrency(amount)}</strong>
               </div>
             ))}
           </div>
@@ -3127,7 +3249,7 @@ export default function Staff({ C, isMobile }) {
                 ? <div style={{ color: C.gray, fontSize: 12 }}>Koi attendance pending nahi hai.</div>
                 : <div style={{ display: "grid", gap: 8 }}>
                   {pendingApprovalAttendance.map((record) => {
-                    const member = members.find((entry) => entry.id === getStaffId(record));
+                    const member = membersById.get(resolveCanonicalStaffId(getStaffId(record)));
                     const busy = busyId === `review-${record.id}`;
                     const distance = record.distanceMeters ?? record.lastKnownCoords?.distanceMeters;
                     const accuracy = record.accuracyMeters ?? record.lastKnownCoords?.accuracy;
@@ -3159,14 +3281,29 @@ export default function Staff({ C, isMobile }) {
           <form onSubmit={handleMarkAttendance} style={{ ...cardStyle, display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(160px, 1fr) minmax(140px, 160px) minmax(130px, 150px) minmax(110px, 130px) auto", gap: 10, alignItems: "end", marginBottom: 14 }}>
             <label style={labelStyle}>
               Staff member
-              <select required value={attendanceForm.staffId} onChange={(event) => setAttendanceForm((form) => ({ ...form, staffId: event.target.value }))} style={inputStyle}>
+              <select required value={attendanceForm.staffId} onChange={(event) => {
+                const nextStaffId = event.target.value;
+                setAttendanceForm((form) => ({
+                  ...form,
+                  staffId: nextStaffId,
+                  checkInTime: "",
+                  status: form.status === "Half Day" ? "Present" : form.status,
+                }));
+              }} style={inputStyle}>
                 <option value="">Select staff</option>
-                {activeMembers.map((member) => <option key={member.id} value={member.id}>{displayStaffName(member)}</option>)}
+                {activeMembers.map((member) => <option key={member.id} value={member.id}>{displayStaffName(member) || member.email || member.phone || member.id}</option>)}
               </select>
             </label>
             <label style={labelStyle}>
               Attendance date
-              <input required type="date" max={todayIST} value={attendanceForm.date} onChange={(event) => setAttendanceForm((form) => ({ ...form, date: event.target.value }))} style={inputStyle} />
+              <input required type="date" max={todayIST} value={attendanceForm.date} onChange={(event) => {
+                const nextDate = event.target.value;
+                setAttendanceForm((form) => ({
+                  ...form,
+                  date: nextDate,
+                  status: evaluateStatusForTime(form.staffId, nextDate, form.status, form.checkInTime),
+                }));
+              }} style={inputStyle} />
             </label>
             <label style={labelStyle}>
               Status
@@ -3176,7 +3313,16 @@ export default function Staff({ C, isMobile }) {
             </label>
             <label style={labelStyle}>
               In time (optional)
-              <input type="time" value={attendanceForm.checkInTime} onChange={(event) => setAttendanceForm((form) => ({ ...form, checkInTime: event.target.value }))} style={inputStyle} />
+              <input type="time" value={attendanceForm.checkInTime} onChange={(event) => {
+                const nextInTime = event.target.value;
+                setAttendanceForm((form) => ({
+                  ...form,
+                  checkInTime: nextInTime,
+                  status: nextInTime
+                    ? evaluateStatusForTime(form.staffId, form.date, form.status === "Half Day" ? "Present" : form.status, nextInTime)
+                    : form.status,
+                }));
+              }} style={inputStyle} />
             </label>
             <button type="submit" disabled={busyId === "attendance" || !activeMembers.length} style={buttonStyle}>
               {busyId === "attendance" ? "Saving..." : "Save Attendance"}
@@ -3187,10 +3333,10 @@ export default function Staff({ C, isMobile }) {
             <div style={{ color: C.gray, padding: 12 }}>Attendance data load ho raha hai...</div>
           )}
           <div style={{ ...cardStyle, overflowX: "auto", padding: 0 }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1050, color: C.ink, fontSize: 12 }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1120, color: C.ink, fontSize: 12 }}>
               <thead>
                 <tr style={{ background: C.cardAlt, textAlign: "left", color: C.gray }}>
-                  {["Staff", "Present days", "Paid leave", "Earned leaves", "Paid days", "Monthly salary", "Per day", "Gross salary", "Approved advances", "Carry forward advance", "Final payable", "Paid", "Balance due", "Status", "Payment"].map((heading) => (
+                  {["Staff", "Present days", "Paid leave", "Earned leaves", "Paid days", "Monthly salary", "Per day", "Gross salary", "Late fine", "Approved advances", "Carry forward advance", "Final payable", "Paid", "Balance due", "Status", "Payment"].map((heading) => (
                     <th key={heading} style={{ padding: 11, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{heading}</th>
                   ))}
                 </tr>
@@ -3217,7 +3363,7 @@ export default function Staff({ C, isMobile }) {
                       style={{ cursor: "pointer" }}
                     >
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, fontWeight: 800, whiteSpace: "nowrap" }}>
-                        {displayStaffName(member)}
+                        {displayStaffName(member) || member.email || member.phone || member.id}
                         <small style={{ display: "block", marginTop: 4, color: C.gray, fontWeight: 500 }}>
                           {dutyRoleLabels[member.dutyRole] || "Unassigned"} · Monthly tasks {monthlyTaskProgressByStaff.get(member.id)?.total
                             ? `${Math.round((monthlyTaskProgressByStaff.get(member.id).done / monthlyTaskProgressByStaff.get(member.id).total) * 100)}%`
@@ -3231,6 +3377,10 @@ export default function Staff({ C, isMobile }) {
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{formatCurrency(monthlySalary)}</td>
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{formatCurrency(salary.perDaySalary)}</td>
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{formatCurrency(salary.grossSalary)}</td>
+                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: salary.lateFineAmount > 0 ? "#FCA5A5" : C.gray }}>
+                        {salary.lateFineAmount > 0 ? `− ${formatCurrency(salary.lateFineAmount)}` : formatCurrency(0)}
+                        {salary.lateFineDays > 0 && <small style={{ display: "block" }}>{salary.lateFineDays} × ₹{LATE_FINE_PER_DAY}</small>}
+                      </td>
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>− {formatCurrency(approvedAdvance)}</td>
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: payrollRow.carryForwardIn > 0 ? C.gold : C.gray }}>{formatCurrency(payrollRow.carryForwardIn)}</td>
                       <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: C.gold, fontWeight: 900 }}>{formatCurrency(payrollRow.payable)}</td>
@@ -3249,6 +3399,8 @@ export default function Staff({ C, isMobile }) {
                           attendanceDays={presentDays}
                           paidLeaveDays={paidLeaveDays}
                           grossSalary={salary.grossSalary}
+                          lateFineDays={salary.lateFineDays}
+                          lateFineDeduction={salary.lateFineAmount}
                           advanceDeduction={approvedAdvance}
                           netPayout={payrollRow.payable}
                           payoutDate={`${nextMonthKey(month)}-12`}
@@ -3272,33 +3424,34 @@ export default function Staff({ C, isMobile }) {
                   );
                 })}
                 {!payrollRows.length && (
-                  <tr><td colSpan={15} style={{ padding: 18, color: C.gray, textAlign: "center" }}>No active staff with monthly salary above ₹0.</td></tr>
+                  <tr><td colSpan={16} style={{ padding: 18, color: C.gray, textAlign: "center" }}>No staff profiles available for this month.</td></tr>
                 )}
               </tbody>
             </table>
           </div>
 
           {selectedMember && (() => {
-            const stats = attendanceStatsByStaff.get(selectedMember.id) || { presentDays: 0, paidLeaveDays: 0 };
+            const stats = attendanceStatsByStaff.get(selectedMember.id) || { presentDays: 0, paidLeaveDays: 0, lateDays: 0, lateFineDays: 0 };
             const approvedAdvance = approvedAdvanceTotals.get(selectedMember.id) || 0;
-            const monthlySalary = Number(legacyPayroll[selectedMember.id]?.monthlySalary ?? selectedMember.monthlySalary ?? 0);
+            const monthlySalary = resolveMemberMonthlySalary(selectedMember, legacyPayroll);
             const payrollRow = payrollRows.find((entry) => entry.member.id === selectedMember.id);
             const salary = calculateStaffSalary({
               monthlySalary,
               presentDays: stats.presentDays,
               paidLeaveDays: stats.paidLeaveDays,
+              lateFineDays: stats.lateFineDays || 0,
               totalApprovedAdvance: approvedAdvance,
               daysInPayPeriod: daysInMonth(month),
             });
             const payable = Math.round(payrollRow?.payable ?? salary.finalPayable);
             const paid = payrollRow?.paid ?? salaryPayments
-              .filter((payment) => payment.staffId === selectedMember.id
+              .filter((payment) => resolveCanonicalStaffId(getStaffId(payment)) === selectedMember.id
                 && payment.month === month
                 && String(payment.status || "paid").toLowerCase() !== "cancelled")
               .reduce((total, payment) => total + Number(payment.amount || 0), 0);
             const balanceDue = payrollRow?.balanceDue ?? calculateSalaryBalance(payable, paid).balanceDue;
             const paymentHistory = salaryPayments
-              .filter((payment) => payment.staffId === selectedMember.id && payment.month === month)
+              .filter((payment) => resolveCanonicalStaffId(getStaffId(payment)) === selectedMember.id && payment.month === month)
               .sort((a, b) => String(b.date).localeCompare(String(a.date)));
             const calendarCount = daysInMonth(month);
             const firstWeekday = new Date(`${month}-01T00:00:00`).getDay();
@@ -3324,17 +3477,26 @@ export default function Staff({ C, isMobile }) {
                     <button type="button" onClick={() => setSelectedMemberId("")} aria-label="Close payroll details" style={{ ...buttonStyle, padding: "7px 11px" }}>Close</button>
                   </header>
 
-                  <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(5, minmax(0, 1fr))", gap: 8 }}>
+                  {actionError && (
+                    <div role="alert" style={{ marginTop: 12, padding: 10, color: "#FCA5A5", background: "#451A1A", borderRadius: 9, fontSize: 12 }}>
+                      {actionError}
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(6, minmax(0, 1fr))", gap: 8 }}>
                     {[
                       ["Per day", salary.perDaySalary],
                       ["Gross", salary.grossSalary],
+                      [`Late fine (${salary.lateFineDays}d)`, salary.lateFineAmount > 0 ? -salary.lateFineAmount : 0],
                       ["Advances", approvedAdvance],
                       ["Final payable", payable],
                       ["Balance due", balanceDue],
                     ].map(([label, amount]) => (
                       <div key={label} style={{ background: C.cardAlt, padding: 10, borderRadius: 9 }}>
                         <div style={{ color: C.gray, fontSize: 11 }}>{label}</div>
-                        <strong style={{ display: "block", color: label === "Final payable" ? C.gold : C.ink, marginTop: 4 }}>{formatCurrency(amount)}</strong>
+                        <strong style={{ display: "block", color: label === "Final payable" ? C.gold : amount < 0 ? "#FCA5A5" : C.ink, marginTop: 4 }}>
+                          {amount < 0 ? `− ${formatCurrency(Math.abs(amount))}` : formatCurrency(amount)}
+                        </strong>
                       </div>
                     ))}
                   </div>
@@ -3382,7 +3544,7 @@ export default function Staff({ C, isMobile }) {
                           {record?.checkInAt && <span style={{ display: "block", fontSize: 7 }}>In {formatIndiaTime(record.checkInAt)}</span>}
                           {(record?.effectiveCheckOutAt || record?.checkOutAt) && <span style={{ display: "block", fontSize: 7 }}>Out {formatIndiaTime(record.effectiveCheckOutAt || record.checkOutAt)}</span>}
                           {record?.shiftName && <span style={{ display: "block", fontSize: 7 }}>{record.shiftName}</span>}
-                          {record?.late && <span style={{ display: "block", fontSize: 7, color: C.gold }}>Late {record.lateMinutes || 0}m</span>}
+                          {record?.late && <span style={{ display: "block", fontSize: 7, color: C.gold }}>Late {record.lateMinutes || 0}m{record.lateFineApplicable ? ` · −₹${LATE_FINE_PER_DAY}` : ""}</span>}
                           {(record?.autoCheckout || record?.effectiveCheckOutAt) && <span style={{ display: "block", fontSize: 7, color: C.green }}>Auto checkout</span>}
                           {record?.earlyLeave && <span style={{ display: "block", fontSize: 7, color: C.gold }}>Early leave</span>}
                         </button>

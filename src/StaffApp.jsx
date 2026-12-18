@@ -16,6 +16,7 @@ import OwnerFinanceTools from "./features/OwnerFinanceTools";
 import { DEFAULT_HAPPY_HOUR_OFFER, isHappyHourActive, isHappyHourEligible, normalizeHappyHourOffer } from "./lib/happyHour";
 import { buildOwnerHealthReport, readDailyBreakEvenTarget, readPhysicalCashCount } from "./features/ownerHealthReport";
 import { toLocalDateKey } from "./features/dayCloseMath";
+import { getTodayIST } from "./lib/staffShifts";
 import { ADMIN_ROLES, normalizeRole } from "./lib/roles";
 import { assertEditable, resolveVendorId } from "./lib/guards";
 import { partitionBillsByVendor } from "./lib/vendorImport";
@@ -11523,12 +11524,12 @@ function AttendanceView({ C, isMobile, isOwner }) {
   const [loadError, setLoadError] = useState("");
   const [staffDetailsOpen, setStaffDetailsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyDate, setHistoryDate] = useState(invDateKey());
+  const [historyDate, setHistoryDate] = useState(() => getTodayIST());
   const [historyStaffId, setHistoryStaffId] = useState("");
   const [historyRows, setHistoryRows] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
-  const today = invDateKey();
+  const today = getTodayIST();
 
   useEffect(() => {
     if (!isOwner) { setLoading(false); return; }
@@ -11602,25 +11603,37 @@ function AttendanceView({ C, isMobile, isOwner }) {
     return unsubscribe;
   }, [historyDate, historyOpen, isOwner]);
 
+  const resolveMemberAttendanceId = useMemo(() => {
+    const aliasMap = new Map();
+    staffMembers.forEach((member) => {
+      aliasMap.set(member.id, member.id);
+      [member.uid, member.staffId, member.authUid].forEach((alias) => {
+        const trimmed = String(alias || "").trim();
+        if (trimmed && !aliasMap.has(trimmed)) aliasMap.set(trimmed, member.id);
+      });
+    });
+    return (rawId) => aliasMap.get(String(rawId || "").trim()) || String(rawId || "").trim();
+  }, [staffMembers]);
   const todayGroups = useMemo(
-    () => new Map(groupStaffAttendance(todayRows).map((group) => [group.uid, group])),
-    [todayRows],
+    () => new Map(groupStaffAttendance(todayRows).map((group) => [resolveMemberAttendanceId(group.uid), group])),
+    [resolveMemberAttendanceId, todayRows],
   );
   const todayAttendanceByStaff = useMemo(() => {
     const recordsByStaff = new Map();
     todayAttendanceRecords.forEach((record) => {
-      const staffId = record.staffId || record.uid;
+      const rawStaffId = record.staffId || record.uid;
+      const staffId = resolveMemberAttendanceId(rawStaffId);
       if (!staffId) return;
       const current = recordsByStaff.get(staffId);
       if (!current || record.id === `${staffId}_${today}`) recordsByStaff.set(staffId, record);
     });
     return recordsByStaff;
-  }, [today, todayAttendanceRecords]);
+  }, [resolveMemberAttendanceId, today, todayAttendanceRecords]);
   const filteredHistory = useMemo(
     () => groupStaffAttendance(historyRows)
-      .filter((group) => !historyStaffId || group.uid === historyStaffId)
+      .filter((group) => !historyStaffId || resolveMemberAttendanceId(group.uid) === historyStaffId)
       .sort((a, b) => a.name.localeCompare(b.name)),
-    [historyRows, historyStaffId],
+    [historyRows, historyStaffId, resolveMemberAttendanceId],
   );
 
   if (!isOwner) return <div style={{ textAlign: "center", padding: 50, color: C.gray }}><div style={{ fontSize: 44 }}>🔒</div><div style={{ fontWeight: 800, marginTop: 8 }}>Staff payroll sirf owner dekh sakta hai</div></div>;
@@ -11661,10 +11674,10 @@ function AttendanceView({ C, isMobile, isOwner }) {
                 const group = todayGroups.get(member.id);
                 const attendance = todayAttendanceByStaff.get(member.id);
                 const attendanceStatus = String(attendance?.status || "").toLowerCase();
-                const hasAttendanceStatus = ["present", "half day", "half-day", "absent", "paid leave", "leave"]
+                const hasAttendanceStatus = ["present", "late", "half day", "half-day", "half_day", "halfday", "absent", "paid leave", "leave"]
                   .includes(attendanceStatus);
                 const present = hasAttendanceStatus
-                  ? ["present", "half day", "half-day"].includes(attendanceStatus)
+                  ? ["present", "late", "half day", "half-day", "half_day", "halfday"].includes(attendanceStatus)
                   : Boolean(group?.isPresent);
                 return (
                   <article key={member.id} style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 10, padding: 14 }}>

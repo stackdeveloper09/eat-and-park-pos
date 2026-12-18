@@ -5,6 +5,8 @@ import {
   calculateWorkedMinutes,
   DEFAULT_SHIFTS,
   indiaDateKey,
+  resolveEffectiveStatus,
+  resolveShiftId,
 } from "./staffShifts";
 
 describe("automatic shift attendance", () => {
@@ -44,5 +46,25 @@ describe("automatic shift attendance", () => {
 
     const morningOut = attendanceTimestamp("2026-11-22", "22:00");
     expect(calculateWorkedMinutes(checkIn, morningOut, DEFAULT_SHIFTS.morning)).toBe(600);
+  });
+
+  test("parses 12-hour and single-digit time strings and resolves legacy shift fields", () => {
+    expect(autoStatus("10:35 AM", { startTime: "10:00 AM", halfDayLateMinutes: 30, lateGraceMinutes: 10 })).toMatchObject({
+      status: "Half Day",
+      late: true,
+      lateMinutes: 35,
+    });
+    expect(autoStatus("9:30", { startTime: "9:00", halfDayLateMinutes: 30, lateGraceMinutes: 10 })).toMatchObject({
+      status: "Half Day",
+      late: true,
+      lateMinutes: 30,
+    });
+    expect(resolveShiftId({ shift: "morning" }, DEFAULT_SHIFTS)).toBe("morning");
+    expect(resolveShiftId({ shiftName: "Late" }, DEFAULT_SHIFTS)).toBe("late");
+  });
+
+  test("recalculates legacy staff late check-in as Half Day without overriding admin manual Present", () => {
+    expect(resolveEffectiveStatus({ status: "present", markedBy: "staff", lateMinutes: 35 }, DEFAULT_SHIFTS.morning)).toBe("Half Day");
+    expect(resolveEffectiveStatus({ status: "Present", markedBy: "admin", lateMinutes: 35 }, DEFAULT_SHIFTS.morning)).toBe("Present");
   });
 });

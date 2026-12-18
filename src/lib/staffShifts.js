@@ -41,15 +41,15 @@ function timestampValue(value) {
   if (value instanceof Date) return value.getTime();
   if (typeof value?.toMillis === "function") return value.toMillis();
   if (typeof value?.toDate === "function") return value.toDate().getTime();
-  if (typeof value === "string" && /^\d{1,2}:\d{2}$/.test(value)) return null;
+  if (typeof value === "string" && timeMinutes(value) != null) return null;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
 function partsInIndia(value) {
-  if (typeof value === "string" && /^\d{1,2}:\d{2}$/.test(value)) {
+  if (typeof value === "string") {
     const minutes = timeMinutes(value);
-    return minutes == null ? null : { date: indiaDateKey(), minutes };
+    if (minutes != null) return { date: indiaDateKey(), minutes };
   }
   const timestamp = timestampValue(value);
   if (timestamp == null) return null;
@@ -70,8 +70,46 @@ function partsInIndia(value) {
 }
 
 function timeMinutes(value) {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || ""));
-  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+  const raw = String(value || "").trim();
+  const twelveHourMatch = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?\s*(am|pm)$/i.exec(raw);
+  if (twelveHourMatch) {
+    const hour12 = Number(twelveHourMatch[1]);
+    const minute = Number(twelveHourMatch[2]);
+    const meridiem = twelveHourMatch[3].toLowerCase();
+    if (hour12 < 1 || hour12 > 12) return null;
+    const hour24 = meridiem === "am"
+      ? (hour12 === 12 ? 0 : hour12)
+      : (hour12 === 12 ? 12 : hour12 + 12);
+    return hour24 * 60 + minute;
+  }
+  const twentyFourHourMatch = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?$/.exec(raw);
+  if (!twentyFourHourMatch) return null;
+  const hour = Number(twentyFourHourMatch[1]);
+  const minute = Number(twentyFourHourMatch[2]);
+  if (hour < 0 || hour > 23) return null;
+  return hour * 60 + minute;
+}
+
+export function resolveShiftId(member, shifts = DEFAULT_SHIFTS) {
+  const shiftMap = shifts && typeof shifts === "object" ? shifts : DEFAULT_SHIFTS;
+  const direct = typeof member?.shift === "string"
+    ? String(member.shift).trim()
+    : String(member?.shiftId || member?.shift_id || "").trim();
+  if (direct) {
+    if (shiftMap[direct]) return direct;
+    const lowerDirect = direct.toLowerCase();
+    const keyMatch = Object.keys(shiftMap).find((key) => key.toLowerCase() === lowerDirect);
+    if (keyMatch) return keyMatch;
+    const nameMatch = Object.entries(shiftMap).find(([, shift]) => String(shift?.name || "").trim().toLowerCase() === lowerDirect);
+    if (nameMatch) return nameMatch[0];
+    return direct;
+  }
+  const shiftName = String(member?.shiftName || (typeof member?.shift === "object" ? member.shift?.name : "") || "").trim().toLowerCase();
+  if (shiftName) {
+    const match = Object.entries(shiftMap).find(([, shift]) => String(shift?.name || "").trim().toLowerCase() === shiftName);
+    if (match) return match[0];
+  }
+  return "";
 }
 
 function timestampForIndia(dateKey, time) {
@@ -156,6 +194,40 @@ export function autoStatus(checkIn, shift, checkOut = null) {
     lateMinutes,
     earlyLeave,
   };
+}
+
+export function resolveEffectiveStatus(record, shift = null) {
+  const raw = String(record?.status || "").trim().toLowerCase();
+  let status = "";
+  if (raw === "pending_approval" || raw === "pending approval") status = "Pending approval";
+  else if (raw === "late") status = "Late";
+  else if (raw === "half day" || raw === "half-day" || raw === "half_day" || raw === "halfday") status = "Half Day";
+  else if (raw === "paid leave" || raw === "paid_leave" || raw === "paid-leave" || raw === "leave") status = "Paid Leave";
+  else if (raw === "unpaid leave" || raw === "unpaid_leave" || raw === "unpaid-leave") status = "Unpaid Leave";
+  else if (raw === "absent") status = "Absent";
+  else if (raw === "present") status = "Present";
+  else if (record?.action === "present") status = "Present";
+  if (!status) return "";
+
+  const markedBy = String(record?.markedBy || "").trim().toLowerCase();
+  if (status === "Present" && markedBy !== "admin" && record?.source !== "leave") {
+    const rawThreshold = record?.halfDayLateMinutes ?? shift?.halfDayLateMinutes;
+    const halfDayLateMinutes = rawThreshold !== "" && rawThreshold != null && Number(rawThreshold) > 0
+      ? Number(rawThreshold)
+      : 30;
+    let lateMinutes = Number.isFinite(Number(record?.lateMinutes)) ? Number(record.lateMinutes) : null;
+    if (lateMinutes == null && record?.checkInAt && shift?.startTime) {
+      try {
+        lateMinutes = autoStatus(record.checkInAt, shift, record.checkOutAt).lateMinutes;
+      } catch {
+        lateMinutes = null;
+      }
+    }
+    if (lateMinutes != null && lateMinutes >= halfDayLateMinutes) {
+      return "Half Day";
+    }
+  }
+  return status;
 }
 
 export function calculateWorkedMinutes(checkIn, checkOut, shift) {

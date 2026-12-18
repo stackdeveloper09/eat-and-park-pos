@@ -10,6 +10,9 @@ import {
   getSalaryAdvanceBreakdown,
   getSalaryAdvanceDateRange,
   haversineDistanceMeters,
+  isAttendanceLate,
+  isLateFineApplicable,
+  LATE_FINE_PER_DAY,
   normalizeAttendanceRadiusMeters,
   isValidDateKey,
   RESTAURANT_LOCATION,
@@ -95,8 +98,38 @@ describe("staff salary", () => {
       earnedLeaves: 4,
       totalPaidDays: 34,
       grossSalary: 34000,
+      lateFineDays: 0,
+      lateFinePerDay: 100,
+      lateFineAmount: 0,
       totalApprovedAdvance: 5000,
       finalPayable: 29000,
+      carryForwardAdvance: 0,
+    });
+  });
+
+  test("deducts ₹100 per applicable late day without double-deducting Half Day or grace-period entries", () => {
+    expect(LATE_FINE_PER_DAY).toBe(100);
+    expect(isAttendanceLate({ status: "Present", late: false, lateMinutes: 5 })).toBe(false);
+    expect(isLateFineApplicable({ status: "Present", late: false, lateMinutes: 5 })).toBe(false);
+    expect(isLateFineApplicable({ status: "Present", late: true, lateMinutes: 15 })).toBe(true);
+    expect(isLateFineApplicable({ status: "Late" })).toBe(true);
+    expect(isLateFineApplicable({ status: "Half Day", late: true, lateMinutes: 45 })).toBe(false);
+    expect(isLateFineApplicable({ status: "Absent", late: true, lateMinutes: 60 })).toBe(false);
+
+    expect(calculateStaffSalary({
+      monthlySalary: 30000,
+      presentDays: 10,
+      lateFineDays: 3,
+      totalApprovedAdvance: 500,
+    })).toMatchObject({
+      earnedLeaves: 1,
+      totalPaidDays: 11,
+      grossSalary: 11000,
+      lateFineDays: 3,
+      lateFinePerDay: 100,
+      lateFineAmount: 300,
+      totalApprovedAdvance: 500,
+      finalPayable: 10200,
       carryForwardAdvance: 0,
     });
   });
@@ -129,6 +162,9 @@ describe("staff salary", () => {
       earnedLeaves: 0,
       totalPaidDays: 3.5,
       grossSalary: 3.5 * (31000 / 30),
+      lateFineDays: 0,
+      lateFinePerDay: 100,
+      lateFineAmount: 0,
       totalApprovedAdvance: 6000,
       finalPayable: 0,
       carryForwardAdvance: 6000 - 3.5 * (31000 / 30),

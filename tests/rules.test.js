@@ -1045,6 +1045,11 @@ describe("other collections", () => {
       shiftId: "morning", shiftName: "Morning", late: false, lateMinutes: 0, earlyLeave: false,
     }));
     await assertSucceeds(getDocs(query(collection(as("w1"), "attendance"), where("staffId", "==", "w1"))));
+    await assertSucceeds(setDoc(doc(as("w2"), `attendance/w2_${today}`), {
+      staffId: "w2", date: today, status: "Half Day", source: "gps", markedBy: "staff",
+      distanceMeters: 80, accuracyMeters: 25, checkInAt: Date.now(), verified: true,
+      shiftId: "morning", shiftName: "Morning", late: true, lateMinutes: 35, earlyLeave: false,
+    }));
     await assertFails(addDoc(collection(as("w1"), "attendance"), {
       staffId: "w1", date: today, status: "present", source: "gps", markedBy: "staff",
       distanceMeters: 80, accuracyMeters: 25, checkInAt: Date.now(), verified: true,

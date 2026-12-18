@@ -24,6 +24,8 @@ import {
   getSalaryAdvanceDateRange,
   getSalaryAdvanceBreakdown,
   haversineDistanceMeters,
+  isAttendanceLate,
+  isLateFineApplicable,
   isValidDateKey,
   normalizeAttendanceRadiusMeters,
   RESTAURANT_LOCATION,
@@ -34,6 +36,8 @@ import {
   formatIndiaTime,
   getTodayIST,
   isShiftRestTime,
+  resolveEffectiveStatus,
+  resolveShiftId,
 } from "./lib/staffShifts";
 import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServerTime";
 import "./AttendanceApp.css";
@@ -144,11 +148,13 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const [salaryPayments, setSalaryPayments] = useState([]);
   const [salaryCarryForwards, setSalaryCarryForwards] = useState([]);
   const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [uidAttendanceRecords, setUidAttendanceRecords] = useState([]);
   const [todayAttendanceRecord, setTodayAttendanceRecord] = useState(null);
   const [todayAttendanceLoadedDate, setTodayAttendanceLoadedDate] = useState("");
   const [todayAttendanceLoadError, setTodayAttendanceLoadError] = useState("");
   const [legacyAttendanceRecords, setLegacyAttendanceRecords] = useState([]);
   const [advanceRecords, setAdvanceRecords] = useState([]);
+  const [uidAdvanceRecords, setUidAdvanceRecords] = useState([]);
   const [legacyAdvanceRecords, setLegacyAdvanceRecords] = useState([]);
   const [payrollAdvanceRecords, setPayrollAdvanceRecords] = useState([]);
   const [legacyPayrollAdvanceRecords, setLegacyPayrollAdvanceRecords] = useState([]);
@@ -258,6 +264,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const locale = language === "hi" ? "hi-IN" : "en-IN";
   const localizeAttendanceStatus = (status) => ({
     Present: t("present"),
+    Late: t("late"),
     "Half Day": t("halfDay"),
     Absent: t("absent"),
     "Paid Leave": t("paidLeave"),
@@ -270,7 +277,8 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     cancelled: t("cancelledStatus"),
   })[String(status || "").toLowerCase()] || status;
   const markDataLoaded = (key) => setDataLoaded((current) => ({ ...current, [key]: true }));
-  const staffShift = shifts[staff?.shiftId] || null;
+  const resolvedStaffShiftId = resolveShiftId(staff, shifts);
+  const staffShift = shifts[resolvedStaffShiftId] || null;
   const currentUserNotifications = useMemo(() => [
     ...notifications
       .filter((notification) => notification.userId === staffUid)
@@ -287,30 +295,56 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
 
   const attendanceHistory = useMemo(() => {
     const recordsByDate = new Map();
-    attendanceRecords.forEach((record) => {
+    const seenIds = new Set();
+    [...attendanceRecords, ...uidAttendanceRecords].forEach((record) => {
+      if (record.id && seenIds.has(record.id)) return;
+      if (record.id) seenIds.add(record.id);
       if (!record.date) return;
+      const shift = shifts[record.shiftId] || staffShift || null;
+      const status = resolveEffectiveStatus(record, shift);
+      if (!status) return;
+      const late = isAttendanceLate({ ...record, status }, shift);
+      const lateFineApplicable = isLateFineApplicable({ ...record, status, late }, shift);
       const current = recordsByDate.get(record.date);
       const source = record.source || (record.distanceMeters != null ? "gps" : "manual");
-      const normalized = { ...record, source };
+      const normalized = { ...record, status, late, lateFineApplicable, source };
       const sourcePriority = { gps: 0, manual: 1, leave: 2 };
-      if (!current || sourcePriority[source] > sourcePriority[current.source]) {
+      const currentIsCanonical = current?.id === `${staffUid}_${record.date}`;
+      const normalizedIsCanonical = normalized.id === `${staffUid}_${record.date}`;
+      if (!current
+        || (source === current.source && normalizedIsCanonical && !currentIsCanonical)
+        || sourcePriority[source] > sourcePriority[current.source]) {
         recordsByDate.set(record.date, normalized);
       }
     });
     legacyAttendanceRecords.forEach((record) => {
-      if (record.date && record.action === "present" && !recordsByDate.has(record.date)) {
-        recordsByDate.set(record.date, { ...record, status: "Present", source: "gps" });
-      }
+      if (!record.date || recordsByDate.has(record.date)) return;
+      const shift = shifts[record.shiftId] || staffShift || null;
+      const status = resolveEffectiveStatus(record, shift) || (record.action === "present" ? "Present" : "");
+      if (!status) return;
+      const late = isAttendanceLate({ ...record, status }, shift);
+      const lateFineApplicable = isLateFineApplicable({ ...record, status, late }, shift);
+      recordsByDate.set(record.date, { ...record, status, late, lateFineApplicable, source: "gps" });
     });
     return [...recordsByDate.values()]
       .filter((record) => record.status || record.action === "present")
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [attendanceRecords, legacyAttendanceRecords]);
+  }, [attendanceRecords, legacyAttendanceRecords, shifts, staffShift, staffUid, uidAttendanceRecords]);
 
   const advanceHistory = useMemo(
-    () => [...advanceRecords, ...legacyAdvanceRecords]
-      .sort((a, b) => timestampMillis(b.createdAt) - timestampMillis(a.createdAt)),
-    [advanceRecords, legacyAdvanceRecords],
+    () => {
+      const seen = new Set();
+      return [...advanceRecords, ...uidAdvanceRecords, ...legacyAdvanceRecords]
+        .filter((advance) => {
+          const key = `${advance.collectionName || "adv"}_${advance.id || ""}`;
+          if (!advance.id) return true;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .sort((a, b) => timestampMillis(b.createdAt) - timestampMillis(a.createdAt));
+    },
+    [advanceRecords, legacyAdvanceRecords, uidAdvanceRecords],
   );
   const payrollAdvanceHistory = useMemo(
     () => [...payrollAdvanceRecords, ...legacyPayrollAdvanceRecords],
@@ -321,9 +355,15 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     && leave.fromDate <= leaveForm.toDate
     && leave.toDate >= leaveForm.fromDate
   ));
+  const fallbackTodayAttendance = useMemo(
+    () => attendanceHistory.find((record) => record.date === today) || null,
+    [attendanceHistory, today],
+  );
   const todayAttendance = optimisticAttendance?.date === today
     ? optimisticAttendance
-    : todayAttendanceRecord?.date === today ? todayAttendanceRecord : null;
+    : todayAttendanceRecord?.date === today
+      ? todayAttendanceRecord
+      : fallbackTodayAttendance;
   const checklistForToday = dailyTaskRecord?.date === today && dailyTaskRecord.staffId === staffUid
     ? dailyTaskRecord
     : null;
@@ -339,7 +379,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const adminAttendanceBlocksCheckIn = Boolean(
     todayAttendance
     && !todayAttendance.checkInAt
-    && ["present", "leave", "paid leave"].includes(String(todayAttendance.status || "").toLowerCase())
+    && ["present", "half day", "half-day", "half_day", "leave", "paid leave"].includes(String(todayAttendance.status || "").toLowerCase())
     && (String(todayAttendance.markedBy || "").toLowerCase() === "admin"
       || todayAttendance.source === "manual"),
   );
@@ -375,20 +415,38 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       }));
   });
   const attendanceSummary = [...attendanceByDate.values()].reduce((summary, record) => {
-    const status = String(record.status || (record.action === "present" ? "Present" : "")).toLowerCase();
+    const shift = shifts[record.shiftId] || staffShift || null;
+    const effective = resolveEffectiveStatus(record, shift);
+    const status = effective.toLowerCase();
     if (status === "present" || status === "late") summary.present += 1;
-    else if (["half day", "half-day", "half_day"].includes(status)) summary.halfDay += 1;
+    else if (status === "half day") summary.halfDay += 1;
     else if (status === "absent") summary.absent += 1;
-    else if (["paid leave", "unpaid leave", "leave"].includes(status)) summary.leave += 1;
-    if (record.late === true || status === "late" || Number(record.lateMinutes || 0) > 0) summary.late += 1;
+    else if (["paid leave", "unpaid leave"].includes(status)) summary.leave += 1;
+    if (isAttendanceLate({ ...record, status: effective }, shift)) summary.late += 1;
     return summary;
   }, { present: 0, halfDay: 0, absent: 0, leave: 0, late: 0 });
-  const selectedPresentDays = selectedMonthRecords.reduce((total, record) => (
-    total + (record.status === "Paid Leave" ? 0
-      : attendanceDayValue(record.status || (record.action === "present" ? "Present" : "")))
-  ), 0);
-  const selectedPaidLeaveDays = selectedMonthRecords.filter((record) => record.status === "Paid Leave").length;
-  const salaryMonthlyAmount = Number(staff?.monthlySalary ?? payroll?.monthlySalary ?? 0);
+  const selectedPresentDays = selectedMonthRecords.reduce((total, record) => {
+    const shift = shifts[record.shiftId] || staffShift || null;
+    const effective = resolveEffectiveStatus(record, shift);
+    return total + (effective === "Paid Leave" ? 0 : attendanceDayValue(effective));
+  }, 0);
+  const selectedPaidLeaveDays = selectedMonthRecords.filter((record) => (
+    resolveEffectiveStatus(record, shifts[record.shiftId] || staffShift || null) === "Paid Leave"
+  )).length;
+  const selectedLateFineDays = selectedMonthRecords.filter((record) => (
+    isLateFineApplicable(record, shifts[record.shiftId] || staffShift || null)
+  )).length;
+  const salaryMonthlyAmount = (() => {
+    const candidates = [staff?.monthlySalary, staff?.salary, staff?.monthlySalaryValue, payroll?.monthlySalary]
+      .map((raw) => {
+        if (raw === null || raw === undefined || raw === "") return NaN;
+        const cleaned = typeof raw === "string" ? raw.replace(/[₹,\s]/g, "") : raw;
+        return Number(cleaned);
+      })
+      .filter((value) => Number.isFinite(value) && value >= 0);
+    const positive = candidates.find((value) => value > 0);
+    return positive ?? candidates[0] ?? 0;
+  })();
   const salaryAdvanceBreakdown = getSalaryAdvanceBreakdown(payrollAdvanceHistory, selectedMonth);
   const [salaryYear, salaryMonthNumber] = selectedMonth.split("-").map(Number);
   const salaryPayoutDate = new Date(Date.UTC(salaryYear, salaryMonthNumber, 12));
@@ -402,6 +460,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     monthlySalary: salaryMonthlyAmount,
     presentDays: selectedPresentDays,
     paidLeaveDays: selectedPaidLeaveDays,
+    lateFineDays: selectedLateFineDays,
     totalApprovedAdvance: salaryAdvanceBreakdown.currentMonth + salaryAdvanceBreakdown.nextMonthFirstTwelveDays,
   });
   const salaryCarryIn = salaryCarryForwards
@@ -761,6 +820,8 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
 
     setPayrollAdvanceRecords([]);
     setLegacyPayrollAdvanceRecords([]);
+    setUidAttendanceRecords([]);
+    setUidAdvanceRecords([]);
     setPayrollAdvancesLoadFailed(false);
     setLegacyPayrollAdvancesLoadFailed(false);
 
@@ -774,6 +835,17 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         markDataLoaded("attendance");
         console.error("Staff attendance history load failed:", error);
         setProfileError(`Attendance history load nahi hui: ${getErrorMessage(error)}`);
+      },
+    );
+    const unsubscribeUidAttendance = onSnapshot(
+      query(collection(db, "attendance"), where("uid", "==", staffUid)),
+      (snapshot) => {
+        setUidAttendanceRecords(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })));
+      },
+      (error) => {
+        if (error?.code !== "permission-denied") {
+          console.warn("Legacy uid attendance history load skipped:", error);
+        }
       },
     );
     const unsubscribeLegacyAttendance = onSnapshot(
@@ -793,7 +865,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       (snapshot) => {
         setAdvanceRecords(snapshot.docs.map((entry) => {
           const data = entry.data();
-          return { id: entry.id, ...data, source: data.source || "request" };
+          return { id: entry.id, ...data, collectionName: "advances", source: data.source || "request" };
         }));
         markDataLoaded("advances");
       },
@@ -801,6 +873,20 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         markDataLoaded("advances");
         console.error("Staff advance history load failed:", error);
         setProfileError(`Advance history load nahi hui: ${getErrorMessage(error)}`);
+      },
+    );
+    const unsubscribeUidAdvances = onSnapshot(
+      query(collection(db, "advances"), where("uid", "==", staffUid)),
+      (snapshot) => {
+        setUidAdvanceRecords(snapshot.docs.map((entry) => {
+          const data = entry.data();
+          return { id: entry.id, ...data, collectionName: "advances", source: data.source || "request" };
+        }));
+      },
+      (error) => {
+        if (error?.code !== "permission-denied") {
+          console.warn("Legacy uid advances load skipped:", error);
+        }
       },
     );
     const unsubscribeLegacyAdvances = onSnapshot(
@@ -981,8 +1067,10 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
 
     return () => {
       unsubscribeAttendance();
+      unsubscribeUidAttendance();
       unsubscribeLegacyAttendance();
       unsubscribeAdvances();
+      unsubscribeUidAdvances();
       unsubscribeLegacyAdvances();
       unsubscribePayrollAdvances();
       unsubscribeLegacyPayrollAdvances();
@@ -1027,6 +1115,9 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     addRow("Present days", selectedPresentDays);
     addRow("Paid leave days", selectedPaidLeaveDays);
     addRow("Gross salary", money(salaryCalculation.grossSalary));
+    if (salaryCalculation.lateFineAmount > 0) {
+      addRow(`Late fine (${salaryCalculation.lateFineDays} days x Rs. ${LATE_FINE_PER_DAY})`, `- ${money(salaryCalculation.lateFineAmount)}`);
+    }
     addRow("Advance (approved)", `- ${money(salaryCalculation.totalApprovedAdvance)}`);
     addRow("Current-month advances", money(salaryAdvanceBreakdown.currentMonth));
     addRow("Next-month advances (1st–12th)", money(salaryAdvanceBreakdown.nextMonthFirstTwelveDays));
@@ -1118,7 +1209,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     const existingStatus = String(existing?.status || "").trim().toLowerCase();
     const adminMarked = ["admin", "admin_approved"].includes(String(existing?.markedBy || "").toLowerCase())
       || (existing?.source === "manual" && String(existing?.markedBy || "").toLowerCase() !== "staff");
-    if (adminMarked && ["present", "leave", "paid leave"].includes(existingStatus)) {
+    if (adminMarked && ["present", "half day", "half-day", "half_day", "leave", "paid leave"].includes(existingStatus)) {
       throw new Error("Admin ne aaj ki attendance set ki hai");
     }
     return { checkInAt, date, existing };
@@ -1216,7 +1307,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
 
   const saveAttendanceRecord = async ({
     context,
-    status = "present",
+    status = "Present",
     verified,
     verifyReason = "",
     position = null,
@@ -1224,18 +1315,31 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     accuracy = null,
     skipGeofence = false,
   }) => {
-    const shiftId = staff?.shiftId || "";
+    const shiftId = resolveShiftId(staff, shifts);
     const shift = shifts[shiftId];
-    const result = shift ? autoStatus(context.checkInAt, shift) : null;
-    const coords = position ? {
-      latitude: Number.parseFloat(position.coords.latitude),
-      longitude: Number.parseFloat(position.coords.longitude),
-      accuracy: Number.parseFloat(position.coords.accuracy),
+    let result = null;
+    if (shift) {
+      try {
+        result = autoStatus(context.checkInAt, shift);
+      } catch (shiftError) {
+        console.warn("Auto shift status evaluation skipped:", shiftError);
+      }
+    }
+    const effectiveStatus = status === "pending_approval"
+      ? "pending_approval"
+      : (result?.status || "Present");
+    const rawLat = position ? Number.parseFloat(position.coords.latitude) : NaN;
+    const rawLng = position ? Number.parseFloat(position.coords.longitude) : NaN;
+    const rawCoordAcc = position ? Number.parseFloat(position.coords.accuracy) : NaN;
+    const coords = Number.isFinite(rawLat) && Number.isFinite(rawLng) ? {
+      latitude: rawLat,
+      longitude: rawLng,
+      accuracy: Number.isFinite(rawCoordAcc) ? rawCoordAcc : (Number.isFinite(accuracy) ? accuracy : 0),
     } : null;
     const record = {
       staffId: staffUid,
       date: context.date,
-      status,
+      status: effectiveStatus,
       source: skipGeofence ? "manual" : "gps",
       markedBy: "staff",
       verified,
@@ -1259,9 +1363,11 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     setOptimisticAttendance(record);
     setPendingAttendanceDraft(null);
     setGpsPermissionDenied(false);
-    setNotice(status === "pending_approval"
+    setNotice(effectiveStatus === "pending_approval"
       ? "GPS verify nahi ho paya. Aapki attendance admin approval ke liye bhej di gayi hai."
-      : t("gpsCheckinSaved"));
+      : effectiveStatus === "Half Day"
+        ? t("halfDayMarked")
+        : t("gpsCheckinSaved"));
   };
 
   const ensureDailyTaskChecklist = useCallback(async (date) => {
@@ -1953,8 +2059,9 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
             {todayAttendance
               ? String(todayAttendance.status || "").toLowerCase() === "pending_approval"
                 ? "Pending approval"
-                : todayAttendance.checkInAt ? `${t("present")} · In: ${formatIndiaTime(todayAttendance.checkInAt)}`
-                  : todayAttendance.status || t("present")
+                : todayAttendance.checkInAt
+                  ? `${localizeAttendanceStatus(resolveEffectiveStatus(todayAttendance, shifts[todayAttendance.shiftId] || staffShift) || "Present")} · In: ${formatIndiaTime(todayAttendance.checkInAt)}`
+                  : localizeAttendanceStatus(resolveEffectiveStatus(todayAttendance, shifts[todayAttendance.shiftId] || staffShift) || "Present")
               : t("notCheckedIn")}
           </div>
           {todayAttendance?.late && (
@@ -2407,11 +2514,12 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
                 [t("perDay"), salaryCalculation.perDaySalary],
                 [t("presentDays"), selectedPresentDays],
                 [t("gross"), salaryCalculation.grossSalary],
+                [language === "hi" ? `देरी जुर्माना (${salaryCalculation.lateFineDays} दिन)` : `Late fine (${salaryCalculation.lateFineDays}d)`, salaryCalculation.lateFineAmount > 0 ? -salaryCalculation.lateFineAmount : 0],
                 [t("advances"), salaryCalculation.totalApprovedAdvance],
                 [t("paid"), salaryPaid],
                 [t("balance"), salaryBalance],
               ].map(([label, amount]) => (
-                <div key={label}><small>{label}</small><strong>{label === t("presentDays") ? amount : formatCurrency(amount)}</strong></div>
+                <div key={label}><small>{label}</small><strong>{label === t("presentDays") ? amount : amount < 0 ? `− ${formatCurrency(Math.abs(amount))}` : formatCurrency(amount)}</strong></div>
               ))}
             </div>
             : <div style={{ color: "#9ba8ba", marginTop: 14 }}>{t("salaryHidden")}</div>}
@@ -2450,6 +2558,8 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
                 attendanceDays={selectedPresentDays}
                 paidLeaveDays={selectedPaidLeaveDays}
                 grossSalary={salaryCalculation.grossSalary}
+                lateFineDays={salaryCalculation.lateFineDays}
+                lateFineDeduction={salaryCalculation.lateFineAmount}
                 advanceDeduction={salaryCalculation.totalApprovedAdvance}
                 advanceDetails={`Current month: ${formatCurrency(salaryAdvanceBreakdown.currentMonth)}; next month 1st–12th: ${formatCurrency(salaryAdvanceBreakdown.nextMonthFirstTwelveDays)}`}
                 netPayout={salaryPayable}

@@ -39,6 +39,8 @@ function SalarySlipToolsInner({
   attendanceDays,
   paidLeaveDays = 0,
   grossSalary,
+  lateFineDays = 0,
+  lateFineDeduction = 0,
   advanceDeduction,
   advanceDetails = "",
   netPayout,
@@ -62,13 +64,16 @@ function SalarySlipToolsInner({
     [hindi ? "उपस्थिति दिवस" : "Attendance days", attendanceDays ?? 0],
     [hindi ? "वेतन सहित अवकाश" : "Paid leave days", paidLeaveDays],
     [hindi ? "सकल वेतन" : "Gross salary", money(grossSalary)],
+    ...(Number(lateFineDeduction) > 0
+      ? [[hindi ? `देरी जुर्माना (${lateFineDays || 0} दिन × ₹100)` : `Late fine (${lateFineDays || 0} days × ₹100)`, `− ${money(lateFineDeduction)}`]]
+      : []),
     [hindi ? "13वीं–12वीं advance कटौती" : "Advance deduction (13th–12th cycle)", `− ${money(advanceDeduction)}`],
     ...(advanceDetails ? [[hindi ? "Advance विवरण" : "Advance breakdown", advanceDetails]] : []),
     [hindi ? "12 तारीख भुगतान" : "12th payout date", payoutDate || "—"],
     [hindi ? "शुद्ध देय" : "Net payout", money(netPayout)],
     ...(paidAmount == null ? [] : [[hindi ? "भुगतान" : "Paid", money(paidAmount)]]),
     ...(balanceDue == null ? [] : [[hindi ? "शेष" : "Balance due", money(balanceDue)]]),
-  ], [advanceDeduction, advanceDetails, attendanceDays, balanceDue, grossSalary, hindi, month, monthlySalary, paidAmount, paidLeaveDays, payoutDate, perDayRate, staffName, staffRole, netPayout]);
+  ], [advanceDeduction, advanceDetails, attendanceDays, balanceDue, grossSalary, hindi, lateFineDays, lateFineDeduction, month, monthlySalary, paidAmount, paidLeaveDays, payoutDate, perDayRate, staffName, staffRole, netPayout]);
   const message = ["Eat & Park · Salary Slip", ...rows.map(([label, value]) => `${label}: ${value}`)].join("\n");
 
   const share = () => {
