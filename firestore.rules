@@ -419,7 +419,7 @@ service cloud.firestore {
     }
 
     match /staff/{uid} {
-      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
       allow create: if isAdmin()
         && request.resource.data.keys().hasAll(['name', 'role', 'monthlySalary', 'active'])
         && request.resource.data.keys().hasOnly(['name', 'role', 'monthlySalary', 'active', 'shiftId', 'phone', 'skipGeofence', 'dutyRole'])
@@ -457,7 +457,7 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 40
         && request.resource.data.active is bool
         && request.resource.data.order is int;
-      allow delete: if isAdmin();
+      allow delete: if isAdminOrOwner();
     }
 
     match /taskTemplates/{taskId} {
@@ -479,7 +479,7 @@ service cloud.firestore {
         && request.resource.data.active is bool
         && request.resource.data.requirePhoto is bool
         && request.resource.data.requireNote is bool;
-      allow delete: if isAdmin();
+      allow delete: if isAdminOrOwner();
     }
 
     match /dailyTasks/{taskId} {
@@ -524,7 +524,7 @@ service cloud.firestore {
             ? (request.resource.data.tasks.size() == resource.data.tasks.size()
               && request.resource.data.get('templatesInitialized', true) == true)
             : request.resource.data.get('templatesInitialized', false) == true));
-      allow delete: if isAdmin();
+      allow delete: if isAdminOrOwner();
     }
 
     match /staffPayroll/{uid} {
@@ -771,7 +771,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt'])
         && request.resource.data.read == true
         && request.resource.data.readAt == request.time;
-      allow delete: if isAdmin();
+      allow delete: if isAdminOrOwner();
     }
 
     match /notifications/{id} {
@@ -853,43 +853,39 @@ service cloud.firestore {
         || (isStaff()
           && id == resource.data.staffId + '_' + resource.data.date
           && resource.data.staffId == request.auth.uid
-          && resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-          && resource.data.get('checkInAt', null) is number
-          && resource.data.get('checkOutAt', null) == null
-          && request.resource.data.staffId == resource.data.staffId
-          && request.resource.data.date == resource.data.date
-          && request.resource.data.checkOutAt is timestamp
-          && request.resource.data.checkOutAt == timestamp.value(resource.data.date + 'T16:30:00Z')
-          && request.time >= request.resource.data.checkOutAt
-          && request.resource.data.autoCheckout == true
-          && !('incomplete' in request.resource.data)
-          && !('checkOutMissed' in request.resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['checkOutAt', 'autoCheckout', 'incomplete', 'checkOutMissed', 'status'])
-          && (request.resource.data.status == resource.data.status
-            || (resource.data.get('status', '') == 'checkout_missed'
-              && request.resource.data.status == 'Present')))
-        || (isStaff()
-          && id == resource.data.staffId + '_' + resource.data.date
-          && resource.data.staffId == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['incomplete', 'checkOutMissed', 'status'])
-          && !('incomplete' in request.resource.data)
-          && !('checkOutMissed' in request.resource.data)
-          && (request.resource.data.status == resource.data.status
-            || (resource.data.get('status', '') == 'checkout_missed'
-              && request.resource.data.status == 'Present')))
-        || (isStaff()
-          && id == resource.data.staffId + '_' + resource.data.date
-          && resource.data.staffId == request.auth.uid
-          && resource.data.get('checkInAt', null) == null
-          && (resource.data.get('markedBy', '') in ['Admin', 'admin']
-            || (resource.data.get('source', '') == 'manual' && resource.data.get('markedBy', '') == ''))
-          && resource.data.get('status', '') in ['Absent', 'absent', '']
-          && request.resource.data.staffId == request.auth.uid
-          && request.resource.data.date == resource.data.date
-          && validStaffAttendance(id));
-      allow delete: if isAdmin()
+          && (
+            (resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+              && resource.data.get('checkInAt', null) is number
+              && resource.data.get('checkOutAt', null) == null
+              && request.resource.data.staffId == resource.data.staffId
+              && request.resource.data.date == resource.data.date
+              && request.resource.data.checkOutAt is timestamp
+              && request.resource.data.checkOutAt == timestamp.value(resource.data.date + 'T16:30:00Z')
+              && request.time >= request.resource.data.checkOutAt
+              && request.resource.data.autoCheckout == true
+              && !('incomplete' in request.resource.data)
+              && !('checkOutMissed' in request.resource.data)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['checkOutAt', 'autoCheckout', 'incomplete', 'checkOutMissed', 'status'])
+              && (request.resource.data.status == resource.data.status
+                || (resource.data.get('status', '') == 'checkout_missed'
+                  && request.resource.data.status == 'Present')))
+            || (request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['incomplete', 'checkOutMissed', 'status'])
+              && !('incomplete' in request.resource.data)
+              && !('checkOutMissed' in request.resource.data)
+              && (request.resource.data.status == resource.data.status
+                || (resource.data.get('status', '') == 'checkout_missed'
+                  && request.resource.data.status == 'Present')))
+            || (resource.data.get('checkInAt', null) == null
+              && (resource.data.get('markedBy', '') in ['Admin', 'admin']
+                || (resource.data.get('source', '') == 'manual' && resource.data.get('markedBy', '') == ''))
+              && resource.data.get('status', '') in ['Absent', 'absent', '']
+              && request.resource.data.staffId == request.auth.uid
+              && request.resource.data.date == resource.data.date
+              && validStaffAttendance(id))
+          ));
+      allow delete: if isAdminOrOwner()
         || ((isStaff() || isDelivery())
           && resource.data.staffId == request.auth.uid
           && resource.data.source == 'leave'

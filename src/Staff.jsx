@@ -383,7 +383,7 @@ export default function Staff({ C, isMobile }) {
       return time(b.createdAt) - time(a.createdAt);
     });
   }, [members, staffNotifications]);
-  const canEditShifts = currentAdminRole === "admin" || currentAdminRole === "owner";
+  const canEditShifts = ["admin", "owner"].includes(String(currentAdminRole || "").toLowerCase());
   const whatsappPhone = createdStaffCredentials?.phone
     ? String(createdStaffCredentials.phone).replace(/\D/g, "")
     : "";
