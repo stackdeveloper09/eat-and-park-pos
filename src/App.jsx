@@ -918,6 +918,67 @@ function categoryImage(category) {
   const hit = CATEGORY_IMG.find(([k]) => c.includes(k));
   return IMG(hit ? hit[1] : DEFAULT_IMG_ID);
 }
+
+const DISPLAY_CATEGORY_ORDER = [
+  "Starters & Snacks",
+  "Soups",
+  "Momos & Rolls",
+  "Chinese & Noodles",
+  "Pizza, Burgers & Pasta",
+  "Soya Chaap",
+  "Paneer",
+  "Mushroom",
+  "Chicken",
+  "Mutton",
+  "Fish",
+  "Egg",
+  "Dal & Veg Mains",
+  "Thali",
+  "Biryani & Rice",
+  "Breads & Roti",
+  "Combos",
+  "Shakes & Drinks",
+  "Desserts",
+];
+
+function resolveDisplayCategory(item) {
+  const sub = String(item?.subCategory || "").trim();
+  const orig = String(item?.category || "").trim();
+  const raw = (sub || orig).toLowerCase();
+  const name = String(item?.name || "").toLowerCase();
+
+  if (raw.includes("combo")) return "Combos";
+  if (raw.includes("thali")) return "Thali";
+  if (raw.includes("soup")) return "Soups";
+  if (raw.includes("momo") || raw.includes("roll")) return "Momos & Rolls";
+  if (raw.includes("biryani") || raw.includes("rice") || raw.includes("pulao")) return "Biryani & Rice";
+  if (raw.includes("pizza") || raw.includes("burger") || raw.includes("pasta") || raw.includes("sandwich")) return "Pizza, Burgers & Pasta";
+  if (raw.includes("soya") || raw.includes("chaap")) return "Soya Chaap";
+  if (raw.includes("shake") || raw.includes("drink") || raw.includes("beverage")) return "Shakes & Drinks";
+  if (raw.includes("dessert") || raw.includes("sweet")) return "Desserts";
+
+  if (raw.includes("dal") || raw.includes("roti") || raw.includes("chole") || raw.includes("bread") || raw.includes("naan")) {
+    if (/\b(roti|naan|paratha|kulcha|bread)\b/.test(name)) return "Breads & Roti";
+    if (/\bsalad\b/.test(name)) return "Starters & Snacks";
+    return "Dal & Veg Mains";
+  }
+
+  if (raw.includes("maggi") || raw.includes("corn") || raw.includes("fries") || raw.includes("snack") || raw.includes("starter") || raw.includes("chaat")) {
+    return "Starters & Snacks";
+  }
+
+  if (raw.includes("chicken") || /\b(chicken|murgh|tangdi|lollypop|lollipop|wings)\b/.test(name)) return "Chicken";
+  if (/\bpaneer\b/.test(name)) return "Paneer";
+  if (/\bmushroom\b/.test(name)) return "Mushroom";
+  if (/\bmutton\b/.test(name)) return "Mutton";
+  if (/\bfish\b/.test(name)) return "Fish";
+  if (raw.includes("chinese") || raw.includes("noodle") || raw.includes("chowmein")) return "Chinese & Noodles";
+  if (/\b(egg|omelette|bhurji)\b/.test(name)) return "Egg";
+  if (raw.includes("tandoor")) return "Starters & Snacks";
+  if (raw.includes("paneer") || raw.includes("mushroom")) return "Dal & Veg Mains";
+
+  return sub || orig || "Specials";
+}
 function dishImage(name, category) {
   const n = String(name || "");
   const hit = DISH_IMG_RULES.find(([re]) => re.test(n));
@@ -2692,14 +2753,37 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   cartRef.current = cart;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-    const visibleCategories = useMemo(() => {
+  const baseVisibleMenu = useMemo(() => {
     const hidden = settings?.hiddenCategories || [];
-    const actualMenuCats = Array.from(new Set(menu.map((m) => m.category).filter(Boolean)));
-    const matched = categories.filter((c) => actualMenuCats.includes(c) && !hidden.includes(c));
-    const extras = actualMenuCats.filter((c) => !categories.includes(c) && !hidden.includes(c));
-    const finalCats = [...matched, ...extras];
-    return finalCats.length > 0 ? finalCats : actualMenuCats;
-  }, [categories, menu, settings?.hiddenCategories]);
+    const vegMode = !!settings?.vegMode;
+    return menu.filter((m) => (
+      (!vegMode || m.veg)
+      && (!vegOnly || m.veg)
+      && [m.category, ...(m.alsoIn || [])].some((c) => !hidden.includes(c))
+    ));
+  }, [menu, settings?.hiddenCategories, settings?.vegMode, vegOnly]);
+  const visibleCategoryCards = useMemo(() => {
+    const grouped = new Map();
+    baseVisibleMenu.forEach((m) => {
+      const displayCat = resolveDisplayCategory(m);
+      const entry = grouped.get(displayCat) || { name: displayCat, count: 0, image: "" };
+      entry.count += 1;
+      if (!entry.image && m.image) entry.image = m.image;
+      grouped.set(displayCat, entry);
+    });
+    const orderRank = new Map(DISPLAY_CATEGORY_ORDER.map((c, idx) => [c, idx]));
+    return [...grouped.values()]
+      .map((entry) => ({ ...entry, image: entry.image || categoryImage(entry.name) }))
+      .sort((a, b) => {
+        const ra = orderRank.has(a.name) ? orderRank.get(a.name) : Number.MAX_SAFE_INTEGER;
+        const rb = orderRank.has(b.name) ? orderRank.get(b.name) : Number.MAX_SAFE_INTEGER;
+        return ra - rb || a.name.localeCompare(b.name);
+      });
+  }, [baseVisibleMenu]);
+  const visibleCategories = useMemo(
+    () => visibleCategoryCards.map((c) => c.name),
+    [visibleCategoryCards],
+  );
   useEffect(() => {
     if (visibleCategories.length > 0 && !visibleCategories.includes(category)) setCategory(visibleCategories[0]);
   }, [visibleCategories, category]);
@@ -2769,17 +2853,13 @@ useEffect(() => {
 }, [showWaiterMode]);
 
   const filteredItems = useMemo(() => {
-    const _hid = settings?.hiddenCategories || [];
-    const _veg = !!settings?.vegMode;
-    const _vis = (m) => (!_veg || m.veg) && [m.category, ...(m.alsoIn || [])].some((c) => !_hid.includes(c));
-    let items = (searchQuery.trim() ? menu : menu.filter((m) => m.category === category || (m.alsoIn || []).includes(category))).filter(_vis);
-    items = items.filter((m) => {
-      if (vegOnly && !m.veg) return false;
-if (searchQuery.trim() && smartSearchScore(m, searchQuery) <= 0) return false;      return true;
-    });
-    if (searchQuery.trim()) items = [...items].sort((a, b) => smartSearchScore(b, searchQuery) - smartSearchScore(a, searchQuery));
+    const q = searchQuery.trim();
+    let items = q
+      ? baseVisibleMenu.filter((m) => smartSearchScore(m, q) > 0)
+      : baseVisibleMenu.filter((m) => resolveDisplayCategory(m) === category);
+    if (q) items = [...items].sort((a, b) => smartSearchScore(b, q) - smartSearchScore(a, q));
     return items;
-  }, [menu, category, searchQuery, vegOnly, settings]);
+  }, [baseVisibleMenu, category, searchQuery]);
 
   let emptyReason = 'category_empty';
   if (vegOnly) emptyReason = 'veg_filtered';
@@ -4067,12 +4147,12 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
       {!searchQuery.trim() && !catPickerOpen && (
         <div style={{ position: "sticky", top: 60, zIndex: 50, display: "flex", alignItems: "center", gap: 8, padding: "10px 14px", background: "#fff", borderBottom: "1px solid #EEEEEE" }}>
-          <button onClick={() => setCatPickerOpen(true)} style={{ flexShrink: 0, minHeight: 44, padding: "0 14px", borderRadius: 14, border: "1.5px solid #C2410C", background: "#fff", color: "#C2410C", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>← Categories</button>
+          <button type="button" onClick={() => { setCatPickerOpen(true); setCustomerTab("home"); }} style={{ flexShrink: 0, minHeight: 44, padding: "0 14px", borderRadius: 14, border: "1.5px solid #C2410C", background: "#fff", color: "#C2410C", fontWeight: 600, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}>← Back to Categories</button>
           <div className="enp-hs" style={{ display: "flex", gap: 8, overflowX: "auto", flex: 1 }}>
             {visibleCategories.map((c) => {
               const on = category === c;
               return (
-                <button key={c} onClick={() => setCategory(c)} className="ep-chip" aria-pressed={on} style={{ minHeight: 44, background: on ? "#FFF3EA" : "#F4F4F5", color: on ? "#C2410C" : "#1F1F1F", borderColor: on ? "#C2410C" : "#EEEEEE", boxShadow: "none", fontWeight: 600 }}>{c}</button>
+                <button type="button" key={c} onClick={() => setCategory(c)} className="ep-chip" aria-pressed={on} style={{ minHeight: 44, background: on ? "#FFF3EA" : "#F4F4F5", color: on ? "#C2410C" : "#1F1F1F", borderColor: on ? "#C2410C" : "#EEEEEE", boxShadow: "none", fontWeight: 600 }}>{c}</button>
               );
             })}
           </div>
@@ -4125,32 +4205,64 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
       {!searchQuery.trim() && catPickerOpen && (
         <div style={{ padding: "18px 14px 0" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-            <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 17, fontWeight: 700, color: "#1F1F1F" }}>Explore Categories</div>
-            <button type="button" onClick={() => setCatPickerOpen(false)} style={{ border: 0, background: "transparent", color: "#C2410C", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>View all</button>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 12 }}>
+            <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 18, fontWeight: 700, color: "#1F1F1F" }}>Menu Categories</div>
+            <span style={{ fontSize: 12, color: "#6B6B6B", fontWeight: 500 }}>{visibleCategoryCards.length} categories</span>
           </div>
-          <div className="enp-hs" style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 4 }}>
-            {visibleCategories.map((c) => {
-              const catItems = menu.filter(m => m.category === c || (m.alsoIn || []).includes(c));
-              const img = (catItems.find(x => x.image) || {}).image;
-              return (
-                <button key={c} onClick={() => { setCategory(c); setCatPickerOpen(false); }} style={{ position: "relative", height: 112, width: 82, maxWidth: "25%", borderRadius: 16, border: "1px solid #EEEEEE", overflow: "hidden", cursor: "pointer", padding: 8, background: ["#E8F5E9", "#FFEDE0", "#EFE9FB", "#FFF6D6"][visibleCategories.indexOf(c) % 4], flexShrink: 0 }}>
-                  <div style={{ width: 56, height: 56, borderRadius: "50%", background: "#fff", margin: "0 auto 8px", display: "grid", placeItems: "center", overflow: "hidden", border: "1px solid #EEEEEE" }}>
-                    {img ? <img src={img} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 24 }}>🍽️</span>}
-                  </div>
-                  <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 12, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", textAlign: "center" }}>{c}</div>
-                </button>
-              );
-            })}
-          </div>
+          {visibleCategoryCards.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "36px 20px", color: "#6B6B6B", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16 }}>
+              <div style={{ fontSize: 40, marginBottom: 10 }}>{EMPTY_STATES[emptyReason].icon}</div>
+              <div style={{ fontWeight: 600, fontSize: 16, color: "#1F1F1F", marginBottom: 6 }}>{EMPTY_STATES[emptyReason].title}</div>
+              <div style={{ fontSize: 13, lineHeight: 1.5, color: "#6B6B6B" }}>{EMPTY_STATES[emptyReason].subtitle}</div>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+              {visibleCategoryCards.map((cat, idx) => {
+                const pastel = ["#FFF3EA", "#E8F5E9", "#EFE9FB", "#FFF6D6"][idx % 4];
+                return (
+                  <button
+                    type="button"
+                    key={cat.name}
+                    onClick={() => { setCategory(cat.name); setCatPickerOpen(false); setCustomerTab("menu"); }}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                      minHeight: 126,
+                      padding: "12px 10px",
+                      borderRadius: 16,
+                      border: "1px solid #EEEEEE",
+                      background: "#fff",
+                      boxShadow: "0 4px 14px rgba(31,31,31,0.04)",
+                      cursor: "pointer",
+                      textAlign: "center",
+                    }}
+                  >
+                    <div style={{ width: 60, height: 60, borderRadius: "50%", background: pastel, display: "grid", placeItems: "center", overflow: "hidden", border: "1px solid #EEEEEE", flexShrink: 0 }}>
+                      {cat.image ? <img src={cat.image} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 26 }}>🍽️</span>}
+                    </div>
+                    <div style={{ minWidth: 0, width: "100%" }}>
+                      <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.25, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{cat.name}</div>
+                      <div style={{ marginTop: 3, fontSize: 11, fontWeight: 600, color: "#C2410C" }}>{cat.count} item{cat.count === 1 ? "" : "s"}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      <div style={{ padding: "14px 14px 0", display: (catPickerOpen && !searchQuery.trim()) ? "block" : "block" }}>
-        {!searchQuery.trim() && filteredItems.length > 0 && (
+      {(searchQuery.trim() || !catPickerOpen) && (
+      <div style={{ padding: "14px 14px 0" }}>
+        {filteredItems.length > 0 && (
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-            <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 18, fontWeight: 600, color: "#1F1F1F" }}>{category}</div>
-            <div style={{ fontSize: 12, color: "#6B6B6B", fontWeight: 500 }}>{filteredItems.length} items</div>
+            <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 18, fontWeight: 600, color: "#1F1F1F" }}>
+              {searchQuery.trim() ? `Search: "${searchQuery.trim()}"` : category}
+            </div>
+            <div style={{ fontSize: 12, color: "#6B6B6B", fontWeight: 500 }}>{filteredItems.length} item{filteredItems.length === 1 ? "" : "s"}</div>
           </div>
         )}
         {filteredItems.length === 0 && (
@@ -4196,6 +4308,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           })}
         </div>
       </div>
+      )}
 
       <div style={{ textAlign: "center", padding: "30px 20px 70px", fontSize: 12, color: "#6B6B6B", lineHeight: 1.7 }}>
         📍 {RESTAURANT.address}<br />📞 {RESTAURANT.phones.join(" · ")}
