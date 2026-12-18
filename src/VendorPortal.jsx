@@ -19,6 +19,7 @@ import {
   calculateVendorDue,
   getVendorRequirementStatus,
   getConfirmedVendorPaymentTotal,
+  openingBalanceForLedgerSlice,
 } from "./lib/vendorLedger";
 import { blobToDataUrl, compressVendorPhoto } from "./lib/vendorMedia";
 import {
@@ -71,6 +72,9 @@ const VENDOR_COPY = {
     noPaymentRequests: "No payment requests match these filters.",
     noTransactions: "No transactions in this date range.",
     passbookTitle: "Passbook · running balance", paid: "Paid", balance: "Balance",
+    remainingBalance: "Remaining balance", advanceBalance: "Advance",
+    openingBalanceRow: "Opening balance", beforeEntries: "Before shown entries",
+    notDeductedYet: "Not deducted from balance yet",
     allMessages: "All", unread: "Unread", read: "Read", messageHelp: "Send a question to the restaurant or read its announcements and replies.",
     messageInput: "Message the restaurant", messagePlaceholder: "Ask about a stock rate, approval, or payment…",
     sendMessage: "Send message", sendingMessage: "Sending message…", noMessages: "No messages match these filters.",
@@ -138,6 +142,9 @@ const VENDOR_COPY = {
     noPaymentRequests: "इस फ़िल्टर में कोई भुगतान अनुरोध नहीं है।",
     noTransactions: "इस तारीख में कोई लेन-देन नहीं है।",
     passbookTitle: "पासबुक · बाकी रकम", paid: "भुगतान हुआ", balance: "बाकी",
+    remainingBalance: "शेष बाकी", advanceBalance: "एडवांस",
+    openingBalanceRow: "शुरुआती बाकी", beforeEntries: "दिखाए गए लेन-देन से पहले",
+    notDeductedYet: "अभी बाकी से घटाया नहीं गया",
     allMessages: "सभी", unread: "नए", read: "पढ़े गए", messageHelp: "रेस्टोरेंट को सवाल भेजें या उनके संदेश और सूचनाएँ पढ़ें।",
     messageInput: "रेस्टोरेंट को संदेश", messagePlaceholder: "स्टॉक की कीमत, मंजूरी या भुगतान के बारे में पूछें…",
     sendMessage: "संदेश भेजें", sendingMessage: "संदेश भेज रहे हैं…", noMessages: "इस फ़िल्टर में कोई संदेश नहीं है।",
@@ -1563,17 +1570,48 @@ export default function VendorPortal() {
               {activeSection === "ledger" && <section id="vendor-passbook" className="vendor-portal-section" aria-label={t("passbook")}>
                 <h2 className="vendor-portal-section-title">{t("passbookTitle")}</h2>
                 <div className="vendor-portal-passbook-hero">
-                  <div><small>{t("balance")}</small><StatusBadge value={totalDue <= 0 ? t("settled") : t("dueStatus")} language={language} /></div>
-                  <strong className="vendor-portal-passbook-balance">{currency(totalDue)}</strong>
+                  <div>
+                    <small>{t("remainingBalance")}</small>
+                    <StatusBadge value={totalDue <= 0 ? t("settled") : t("dueStatus")} language={language} />
+                  </div>
+                  <strong className="vendor-portal-passbook-balance">
+                    {totalDue < 0 ? `${t("advanceBalance")} ${currency(Math.abs(totalDue))}` : currency(totalDue)}
+                  </strong>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8, margin: "10px 0 14px", padding: "10px 12px", borderRadius: 12, background: "rgba(15, 23, 42, 0.45)", border: "1px solid rgba(148, 163, 184, 0.18)", fontSize: 12 }}>
+                  <div><small className="vendor-portal-muted">{t("openingDue")}</small><div><strong>{currency(vendor?.openingDue || 0)}</strong></div></div>
+                  <div><small className="vendor-portal-muted">{t("supplyLabel")}</small><div><strong>+{currency(purchaseTotal + receivedStockTotal)}</strong></div></div>
+                  <div><small className="vendor-portal-muted">{t("totalPaid")}</small><div><strong>−{currency(paidTotal)}</strong></div></div>
+                  <div><small className="vendor-portal-muted">{t("remainingBalance")}</small><div><strong>{totalDue < 0 ? `${t("advanceBalance")} ${currency(Math.abs(totalDue))}` : currency(totalDue)}</strong></div></div>
                 </div>
                 <div className="vendor-portal-month-groups">
+                  {filteredLedger.length > 0 && (() => {
+                    const sliceOpening = openingBalanceForLedgerSlice(filteredLedger, vendor?.openingDue);
+                    return (
+                      <article className="vendor-portal-ledger-row" style={{ opacity: 0.9 }}>
+                        <span className="vendor-portal-ledger-icon" aria-hidden="true">•</span>
+                        <div className="vendor-portal-ledger-content">
+                          <strong className="vendor-portal-ledger-description">{t("openingBalanceRow")}</strong>
+                          <div className="vendor-portal-muted vendor-portal-ledger-meta">{t("beforeEntries")}</div>
+                        </div>
+                        <div className="vendor-portal-ledger-side">
+                          <strong>{sliceOpening < 0 ? `${t("advanceBalance")} ${currency(Math.abs(sliceOpening))}` : currency(sliceOpening)}</strong>
+                        </div>
+                      </article>
+                    );
+                  })()}
                   {groupedLedger.map((month) => (
                     <section className="vendor-portal-month-group" key={month.key}>
                       <h3>{month.label}</h3>
                       {month.days.map((day) => (
                         <div className="vendor-portal-day-group" key={`${month.key}-${day.key || "unknown"}`}>
                           <h4>{day.label}</h4>
-                          {day.entries.map((item) => (
+                          {day.entries.map((item) => {
+                            const isUnconfirmedPayment = item.kind === "payment" && Number(item.delta) === 0;
+                            const balanceText = item.balance < 0
+                              ? `${t("advanceBalance")} ${currency(Math.abs(item.balance))}`
+                              : `${t("remainingBalance")} ${currency(item.balance)}`;
+                            return (
                             <article key={`${item.kind}-${item.id}`} className="vendor-portal-ledger-row">
                               <span className={`vendor-portal-ledger-icon ${item.kind === "payment" ? "is-payment" : "is-supply"}`} aria-hidden="true">
                                 {item.kind === "payment" ? "↙" : "▦"}
@@ -1584,6 +1622,7 @@ export default function VendorPortal() {
                                   {item.kind === "payment" ? String(item.mode || "cash").toUpperCase() : t("stockRequests")}
                                   {item.reference ? ` · ${item.reference}` : ""}
                                   {item.rateByVendor ? ` · ${t("rateByVendor")}` : ""}
+                                  {isUnconfirmedPayment ? ` · ${t("notDeductedYet")}` : ""}
                                 </div>
                                 <StatusBadge
                                   value={item.kind === "payment"
@@ -1596,13 +1635,14 @@ export default function VendorPortal() {
                                 <strong className={`vendor-portal-ledger-amount ${item.kind === "payment" && item.delta < 0 ? "is-payment" : item.kind === "purchase" && item.delta > 0 ? "is-supply" : ""}`}>
                                   {ledgerDisplayAmount(item)}
                                 </strong>
-                                <small>{t("balance")} {currency(item.balance)}</small>
+                                <small>{balanceText}</small>
                                 <button type="button" className="vendor-portal-receipt-button"
                                   aria-label={`${t("viewReceipt")}: ${item.description}`}
                                   onClick={() => setSelectedLedgerEntry(item)}>↗</button>
                               </div>
                             </article>
-                          ))}
+                          );
+                          })}
                         </div>
                       ))}
                     </section>

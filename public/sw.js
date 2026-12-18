@@ -1,4 +1,4 @@
-const CACHE_NAME = "eat-and-park-shell-v4";
+const CACHE_NAME = "eat-and-park-shell-v5";
 const APP_PAGES = ["/", "/staff", "/delivery", "/attendance", "/vendor", "/vendor/"];
 
 self.addEventListener("install", (event) => {

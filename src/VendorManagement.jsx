@@ -14,6 +14,7 @@ import {
   getReceivedVendorRequirements,
   getConfirmedVendorPayments,
   getConfirmedVendorPaymentTotal,
+  openingBalanceForLedgerSlice,
 } from "./lib/vendorLedger";
 import {
   collectVendorCategories, DEFAULT_VENDOR_CATEGORIES, vendorCategory, VENDOR_ITEM_TEMPLATES,
@@ -51,6 +52,17 @@ const money = (value) => new Intl.NumberFormat("en-IN", {
 }).format(Number(value) || 0);
 const displayedDue = (value) => Math.max(0, Number(value) || 0);
 const advanceDue = (value) => Math.max(0, -(Number(value) || 0));
+const remainingBalanceLabel = (balance) => {
+  const num = Number(balance) || 0;
+  return num < 0 ? `Advance ${money(Math.abs(num))}` : `Remaining ${money(num)}`;
+};
+const formatLedgerDelta = (entry) => {
+  const delta = Number(entry?.delta) || 0;
+  if (entry?.kind === "payment" && delta === 0) {
+    return `${money(Math.abs(Number(entry.amount) || 0))}`;
+  }
+  return `${delta < 0 ? "−" : "+"}${money(Math.abs(delta))}`;
+};
 const stampDate = (value) => {
   if (typeof value === "string" && value) return value;
   return value ? new Date(Number(value)).toISOString().slice(0, 10) : todayKey();
@@ -307,6 +319,20 @@ export default function VendorManagement({
     const purchaseTotal = vendorExpenses.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0)
       + receivedStock;
     const paidTotal = getConfirmedVendorPaymentTotal(vendorPayments, vendorPaymentRequests);
+    const vendorLedgerEntries = buildVendorLedger({
+      openingDue: vendor.openingDue,
+      expenses: vendorExpenses,
+      requirements: vendorRequirements,
+      payments: vendorPayments,
+      paymentRequests: vendorPaymentRequests,
+    });
+    const disputedCount = vendorLedgerEntries.filter((entry) =>
+      entry.kind === "payment" && entry.paymentStatus === "Disputed").length
+      + vendorPaymentRequests.filter((request) =>
+        String(request.status || "").toLowerCase() === "disputed"
+        && !vendorPayments.some((payment) => payment.paymentRequestId === request.id)).length;
+    const awaitingConfirmationCount = vendorLedgerEntries.filter((entry) =>
+      entry.kind === "payment" && entry.paymentStatus === "Awaiting confirmation").length;
     return {
       ...vendor,
       category: vendorCategory(vendor),
@@ -321,6 +347,8 @@ export default function VendorManagement({
       receivedStock,
       purchases: purchaseTotal,
       paid: paidTotal,
+      disputedCount,
+      awaitingConfirmationCount,
     };
   }), [vendors, expenses, requirements, payments, paymentRequests]);
   const activeVendors = vendorRows.filter((vendor) => vendor.active !== false);
@@ -1440,33 +1468,76 @@ export default function VendorManagement({
   const selectedVendor = (id) => formatVendorName(vendorNameForId(id));
   const ledgerStatusMatches = (entry) => statusFilter === "all"
     || (statusFilter === "Paid" && entry.kind === "payment" && entry.paymentStatus === "Confirmed")
+    || (["Awaiting confirmation", "Disputed"].includes(statusFilter)
+      && entry.kind === "payment" && entry.paymentStatus === statusFilter)
     || (["Received", "Partial", "Approved"].includes(statusFilter)
       && entry.kind === "purchase" && entry.status === statusFilter);
-  const renderLedgerEntries = (entries) => {
+  const renderLedgerEntries = (entries, baseOpeningDue = 0) => {
     const visibleEntries = entries.filter(ledgerStatusMatches);
     if (!visibleEntries.length) {
       return <div style={{ color: "#8592a7", padding: "14px 0", fontSize: 12 }}>No transactions match the filters.</div>;
     }
-    return visibleEntries.map((entry) => (
-      <div key={`${entry.kind}-${entry.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "11px 0", borderTop: "1px solid #293448" }}>
-        <div>
-          <div style={{ fontWeight: 750, fontSize: 12 }}>
-            {entry.description} <Status value={entry.kind === "payment" ? entry.paymentStatus : getVendorRequirementStatus(entry)} />
-            {entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
-          </div>
-          <div style={{ color: "#8592a7", fontSize: 10, marginTop: 4 }}>
-            {entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}
-            {entry.note ? ` · ${entry.note}` : ""}{entry.reference ? ` · Ref ${entry.reference}` : ""}
-          </div>
+    const sliceOpening = openingBalanceForLedgerSlice(entries, baseOpeningDue);
+    return (
+      <>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 0", borderTop: "1px solid #293448", color: "#9ba8ba", fontSize: 11 }}>
+          <span>Opening Balance (Before period)</span>
+          <strong style={{ fontFamily: "monospace", color: sliceOpening < 0 ? "#80d6ad" : "#f5f7fb" }}>
+            {remainingBalanceLabel(sliceOpening)}
+          </strong>
         </div>
-        <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-          <div style={{ color: entry.delta < 0 ? "#80d6ad" : "#ffd09b", fontFamily: "monospace", fontWeight: 850 }}>
-            {entry.delta < 0 ? "−" : "+"}{money(Math.abs(entry.delta))}
-          </div>
-          <div style={{ color: "#9ba8ba", fontSize: 10 }}>Balance {money(entry.balance)}</div>
-        </div>
-      </div>
-    ));
+        {visibleEntries.map((entry) => {
+          const isUnconfirmedPayment = entry.kind === "payment" && Number(entry.delta) === 0;
+          const amountColor = isUnconfirmedPayment ? "#9ba8ba" : entry.delta < 0 ? "#80d6ad" : "#ffd09b";
+          const hasDetails = (Array.isArray(entry.items) && entry.items.length > 0) || entry.photo?.dataUrl;
+          return (
+            <div key={`${entry.kind}-${entry.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "11px 0", borderTop: "1px solid #293448" }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontWeight: 750, fontSize: 12 }}>
+                  {entry.description} <Status value={entry.kind === "payment" ? entry.paymentStatus : getVendorRequirementStatus(entry)} />
+                  {entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
+                </div>
+                <div style={{ color: "#8592a7", fontSize: 10, marginTop: 4 }}>
+                  {entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}
+                  {entry.note ? ` · ${entry.note}` : ""}{entry.reference ? ` · Ref ${entry.reference}` : ""}
+                  {isUnconfirmedPayment ? " · Not deducted from balance yet" : ""}
+                </div>
+                {hasDetails && (
+                  <details style={{ marginTop: 6, fontSize: 11, color: "#c4ccda" }}>
+                    <summary style={{ cursor: "pointer", color: "#9ba8ba", fontSize: 10 }}>View items & bill details</summary>
+                    {Array.isArray(entry.items) && entry.items.length > 0 && (
+                      <div style={{ marginTop: 4, display: "grid", gap: 3 }}>
+                        {entry.items.map((item, idx) => (
+                          <div key={`${entry.id}-item-${idx}`} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                            <span>{item.name} ({item.receivedQuantity ?? item.quantity ?? "-"} {item.unit || ""})</span>
+                            <span style={{ fontFamily: "monospace" }}>
+                              {item.unitPrice != null ? `@ ${money(item.unitPrice)}/${item.rateUnit || item.unit || "unit"} · ` : ""}
+                              {item.total != null ? money(item.total) : "—"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {entry.photo?.dataUrl && (
+                      <img src={entry.photo.dataUrl} alt="Vendor bill" style={{ marginTop: 6, maxWidth: 200, borderRadius: 8, border: "1px solid #293448" }} />
+                    )}
+                  </details>
+                )}
+              </div>
+              <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                <div style={{ color: amountColor, fontFamily: "monospace", fontWeight: 850 }}>
+                  {formatLedgerDelta(entry)}
+                </div>
+                {isUnconfirmedPayment && <div style={{ color: "#9ba8ba", fontSize: 9 }}>({entry.paymentStatus})</div>}
+                <div style={{ color: entry.balance < 0 ? "#80d6ad" : "#9ba8ba", fontSize: 10, fontWeight: 650 }}>
+                  {remainingBalanceLabel(entry.balance)}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </>
+    );
   };
   const ledgerMonthLabel = (month) => new Date(
     Number(month.slice(0, 4)),
@@ -1479,10 +1550,16 @@ export default function VendorManagement({
     setLedgerVendorId(id);
   };
   const shareVendorStatement = (vendor, entries) => {
+    const sliceOpening = openingBalanceForLedgerSlice(entries, vendor.openingDue);
     const message = [
       `Vendor statement · ${formatVendorName(vendor.name)}`,
-      ...entries.map((entry) => `${entry.date} · ${entry.description} · ${money(entry.delta)}`),
-      `Current due: ${money(displayedDue(vendor.due))}`,
+      `Opening balance: ${remainingBalanceLabel(sliceOpening)}`,
+      ...entries.map((entry) => {
+        const bal = entry.balance < 0 ? `Advance ${money(advanceDue(entry.balance))}` : money(entry.balance);
+        const statusNote = entry.kind === "payment" && Number(entry.delta) === 0 ? ` [${entry.paymentStatus} - not deducted]` : "";
+        return `${entry.date} · ${entry.description}${statusNote} · ${formatLedgerDelta(entry)} · Bal: ${bal}`;
+      }),
+      `Remaining due: ${money(displayedDue(vendor.due))}`,
       ...(advanceDue(vendor.due) > 0 ? [`Advance: ${money(advanceDue(vendor.due))}`] : []),
     ].join("\n");
     const url = whatsappUrl(vendor.phone, message);
@@ -1868,6 +1945,22 @@ export default function VendorManagement({
                 }}>
                   <span className="vendor-status">{vendor.loginEnabled === true ? "SMS OTP" : "Login off"}</span>
                 </button>
+                {vendor.disputedCount > 0 && (
+                  <button type="button" className="vendor-account-badge" onClick={(event) => {
+                    event.stopPropagation();
+                    openVendorDrawer(vendor.id, "Ledger");
+                  }}>
+                    <Status value="Disputed" />
+                  </button>
+                )}
+                {vendor.awaitingConfirmationCount > 0 && (
+                  <button type="button" className="vendor-account-badge" onClick={(event) => {
+                    event.stopPropagation();
+                    openVendorDrawer(vendor.id, "Ledger");
+                  }}>
+                    <Status value="Awaiting confirmation" />
+                  </button>
+                )}
               </div>
             </div>
             <div className="vendor-account-last-transaction">Last transaction · {vendorLastTransactionDate(vendor.id)}</div>
@@ -2167,6 +2260,20 @@ export default function VendorManagement({
           <label className="vendor-labeled-field">Reference / UTR
             <input className={field} maxLength={200} value={paymentForm.reference} onChange={(event) => setPaymentForm({ ...paymentForm, reference: event.target.value })} placeholder="Reference / UTR" />
           </label>
+          {(() => {
+            const previewVendor = vendorRows.find((vendor) => vendor.id === paymentForm.vendorId);
+            if (!previewVendor) return null;
+            const currentDue = Number(previewVendor.due) || 0;
+            const payAmount = Math.max(0, Number(paymentForm.amount) || 0);
+            const afterDue = currentDue - payAmount;
+            return (
+              <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 14, padding: "10px 12px", borderRadius: 10, background: "#141b29", border: "1px solid #293448", fontSize: 12 }}>
+                <span>Current: <strong>{remainingBalanceLabel(currentDue)}</strong></span>
+                <span style={{ color: "#80d6ad" }}>Payment: <strong>−{money(payAmount)}</strong></span>
+                <span style={{ color: afterDue < 0 ? "#80d6ad" : "#ffd09b" }}>After Payment: <strong>{remainingBalanceLabel(afterDue)}</strong></span>
+              </div>
+            );
+          })()}
           <button type="submit" className={`${button} primary`} disabled={saving}>{saving ? "Saving…" : "Save Payment"}</button>
         </form>
       </section>}
@@ -2356,6 +2463,8 @@ export default function VendorManagement({
               <option value="all">All statuses</option><option value="Received">Received stock</option>
               <option value="Partial">Partial stock</option><option value="Approved">Legacy received stock</option>
               <option value="Paid">Confirmed payments</option>
+              <option value="Awaiting confirmation">Awaiting vendor confirmation</option>
+              <option value="Disputed">Disputed payments</option>
             </select>
           </label>
         </div>
@@ -2376,7 +2485,7 @@ export default function VendorManagement({
         </div>
         {ledgerView === "daily" && (
           ledgerVendor
-            ? renderLedgerEntries(ledgerData)
+            ? renderLedgerEntries(ledgerData, ledgerVendor.openingDue)
             : <div style={{ color: "#8592a7", padding: "14px 0", fontSize: 12 }}>Choose a vendor to view the ledger.</div>
         )}
         {ledgerView === "monthly" && (ledgerVendor ? (
@@ -2394,11 +2503,11 @@ export default function VendorManagement({
                     }}
                     style={{ display: "grid", width: "100%", gridTemplateColumns: "minmax(100px, 1fr) repeat(3, minmax(75px, auto))", gap: 10, alignItems: "center", padding: "11px 4px", border: 0, background: "transparent", color: "#f5f7fb", textAlign: "left", cursor: "pointer" }}>
                     <strong>{ledgerMonthLabel(row.month)}</strong>
-                    <span>Liya {money(row.received)}</span>
-                    <span>Diya {money(row.paid)}</span>
-                    <strong>Closing due {money(row.due)}</strong>
+                    <span style={{ color: "#ffd09b" }}>Liya +{money(row.received)}</span>
+                    <span style={{ color: "#80d6ad" }}>Diya −{money(row.paid)}</span>
+                    <strong style={{ color: row.due < 0 ? "#80d6ad" : "#f5f7fb" }}>{row.due < 0 ? `Advance ${money(advanceDue(row.due))}` : `Remaining ${money(row.due)}`}</strong>
                   </button>
-                  {isExpanded && renderLedgerEntries(details)}
+                  {isExpanded && renderLedgerEntries(details, ledgerVendor.openingDue)}
                 </div>
               );
             })}
@@ -2497,13 +2606,35 @@ export default function VendorManagement({
                     <button type="button" className={`${button} vendor-whatsapp-statement`}
                       onClick={() => shareVendorStatement(drawerVendor, drawerLedger)}>WhatsApp Statement</button>
                   </div>
-                  {drawerLedger.filter((entry) => (!dateFrom || entry.date >= dateFrom) && (!dateTo || entry.date <= dateTo)).map((entry) => (
-                    <div className="vendor-drawer-list-row" key={`${entry.kind}-${entry.id}`}>
-                      <div><strong>{entry.description}</strong><small>{entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}{entry.note ? ` · ${entry.note}` : ""}</small></div>
-                      <strong>{entry.delta < 0 ? "−" : "+"}{money(Math.abs(entry.delta))}</strong>
-                    </div>
-                  ))}
-                  {!drawerLedger.length && <p className="vendor-drawer-empty">No ledger entries.</p>}
+                  {(() => {
+                    const filteredDrawerEntries = drawerLedger.filter((entry) => (!dateFrom || entry.date >= dateFrom) && (!dateTo || entry.date <= dateTo));
+                    if (!filteredDrawerEntries.length) return <p className="vendor-drawer-empty">No ledger entries.</p>;
+                    const drawerOpening = openingBalanceForLedgerSlice(filteredDrawerEntries, drawerVendor.openingDue);
+                    return (
+                      <>
+                        <div className="vendor-drawer-list-row" style={{ opacity: 0.85 }}>
+                          <div><strong>Opening Balance</strong><small>Before shown entries</small></div>
+                          <strong>{remainingBalanceLabel(drawerOpening)}</strong>
+                        </div>
+                        {filteredDrawerEntries.map((entry) => {
+                          const isUnconfirmedPayment = entry.kind === "payment" && Number(entry.delta) === 0;
+                          const amountColor = isUnconfirmedPayment ? "#9ba8ba" : entry.delta < 0 ? "#80d6ad" : "#ffd09b";
+                          return (
+                            <div className="vendor-drawer-list-row" key={`${entry.kind}-${entry.id}`}>
+                              <div>
+                                <strong>{entry.description} <Status value={entry.kind === "payment" ? entry.paymentStatus : getVendorRequirementStatus(entry)} /></strong>
+                                <small>{entry.date} · {entry.kind === "payment" ? String(entry.mode || "payment").toUpperCase() : "Stock"}{entry.note ? ` · ${entry.note}` : ""}{isUnconfirmedPayment ? " · Not deducted" : ""}</small>
+                              </div>
+                              <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                                <strong style={{ color: amountColor, fontFamily: "monospace", display: "block" }}>{formatLedgerDelta(entry)}</strong>
+                                <small style={{ color: entry.balance < 0 ? "#80d6ad" : "#9ba8ba" }}>{remainingBalanceLabel(entry.balance)}</small>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </>
+                    );
+                  })()}
                 </div>
               </>}
               {drawerTab === "Stock" && <div className="vendor-drawer-list">

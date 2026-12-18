@@ -9,7 +9,7 @@ service cloud.firestore {
     }
     function staffRole() {
       let role = get(/databases/$(db)/documents/staff/$(request.auth.uid)).data.get('role', '');
-      return role is string ? role.lower() : '';
+      return role is string ? role.trim().lower() : '';
     }
     function isStaff() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager', 'chef', 'cashier', 'waiter', 'delivery', 'staff']; }
     function isAdmin() { return hasStaffDoc() && staffRole() in ['admin', 'owner', 'manager']; }
@@ -325,7 +325,7 @@ service cloud.firestore {
       let serverTimeExists = exists(serverTimeDoc);
       let serverTime = serverTimeExists ? get(serverTimeDoc).data.serverTime : request.time;
       return staffProfile.get('active', true) != false
-        && (rawRole is string ? rawRole.lower() : '') in [
+        && (rawRole is string ? rawRole.trim().lower() : '') in [
           'admin', 'owner', 'manager', 'chef', 'cashier', 'waiter', 'delivery', 'staff'
         ]
         && id == d.staffId + '_' + d.date

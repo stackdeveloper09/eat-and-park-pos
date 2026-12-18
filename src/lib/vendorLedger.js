@@ -196,3 +196,11 @@ export function buildVendorLedger({
     return { ...transaction, balance };
   });
 }
+
+export function openingBalanceForLedgerSlice(entries = [], fallbackOpeningDue = 0) {
+  if (Array.isArray(entries) && entries.length > 0) {
+    const first = entries[0];
+    return (Number(first.balance) || 0) - (Number(first.delta) || 0);
+  }
+  return Number(fallbackOpeningDue) || 0;
+}

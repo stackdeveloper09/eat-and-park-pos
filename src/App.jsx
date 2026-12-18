@@ -8220,12 +8220,14 @@ function RestaurantApp() {
   const [staffRole, setStaffRole] = useState(null); // admin | staff | waiter
   const [emailInput, setEmailInput] = useState("");
   const hadUserRef = useRef(false);
+  const adminVerifyInFlightRef = useRef(false);
   // Pre-warm anonymous auth so API calls (AI, orders) always have a token
   useEffect(() => { ensureUser().catch(() => {}); }, []);
   useEffect(() => onAuthStateChanged(auth, async (u) => {
     setAuthUser(u);
     if (u) hadUserRef.current = true;
     else if (hadUserRef.current) signInAnonymously(auth).catch((e) => console.error("anon re-login:", e));
+    if (adminVerifyInFlightRef.current) return;
     if (u && !u.isAnonymous) {
       try {
         const s = await getDoc(doc(db, "staff", u.uid));
@@ -8450,6 +8452,7 @@ function RestaurantApp() {
       alert("6-digit OTP daalein.");
       return;
     }
+    adminVerifyInFlightRef.current = true;
     try {
       const credential = await adminConfirmation.confirm(adminSmsCode);
       const response = await httpsCallable(functions, "completeAdminPhoneLogin")({});
@@ -8477,6 +8480,8 @@ function RestaurantApp() {
         : error.code === "auth/invalid-verification-code"
           ? "OTP galat hai."
           : `Login verify nahi hua: ${error.message}`);
+    } finally {
+      adminVerifyInFlightRef.current = false;
     }
   };
 

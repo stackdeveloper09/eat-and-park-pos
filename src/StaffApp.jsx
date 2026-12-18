@@ -2749,6 +2749,7 @@ function StaffAppInner() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
+  const staffLoginInFlightRef = useRef(false);
   const [orders, setOrders] = useState([]);
   const [dueOrders, setDueOrders] = useState([]);
   const [menu, setMenu] = useState([]);
@@ -2932,8 +2933,10 @@ function StaffAppInner() {
   // Auth
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
+      if (staffLoginInFlightRef.current) return;
       if (u && !u.isAnonymous) {
         try {
+          await u.getIdToken();
           const s = await getDoc(doc(db, "staff", u.uid));
           if (s.exists() && s.data().active !== false) {
             if (s.data().role === "delivery") {
@@ -3155,18 +3158,50 @@ function StaffAppInner() {
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoginError("");
+    staffLoginInFlightRef.current = true;
     try {
       await setPersistence(auth, browserLocalPersistence);
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-      const s = await getDoc(doc(db, "staff", cred.user.uid));
-      if (!s.exists() || s.data().active === false) { await signOut(auth); setLoginError("Ye account staff ka nahi hai ya band hai"); }
-      else toast("Welcome back!", "success");
+      await cred.user.getIdToken(true);
+      let s;
+      try {
+        s = await getDoc(doc(db, "staff", cred.user.uid));
+      } catch (fsErr) {
+        if (fsErr?.code === "permission-denied") {
+          await cred.user.getIdToken(true);
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          s = await getDoc(doc(db, "staff", cred.user.uid));
+        } else {
+          throw fsErr;
+        }
+      }
+      if (!s.exists() || s.data().active === false) {
+        await signOut(auth);
+        setLoginError("Ye account staff ka nahi hai ya band hai");
+      } else {
+        const profile = s.data();
+        if (profile.role === "delivery") {
+          window.location.replace("/delivery");
+          return;
+        }
+        setUser(cred.user);
+        setStaffData(profile);
+        setWaiterName(profile.name || "Staff");
+        setLoading(false);
+        httpsCallable(functions, "recordStaffAttendance")({ action: "login" })
+          .catch((error) => console.error("Staff login attendance record failed:", error));
+        toast("Welcome back!", "success");
+      }
     } catch (err) {
       const msg = ["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(err.code) ? "Email ya password galat hai"
         : err.code === "auth/too-many-requests" ? "Bahut zyada try ho gaye, thodi der baad try karo"
         : err.code === "auth/network-request-failed" ? "Internet check karo"
+        : err.code === "permission-denied"
+          ? `Missing or insufficient permissions (Firestore staff/${auth.currentUser?.uid || "uid"} read blocked).`
         : err.message;
       setLoginError(msg);
+    } finally {
+      staffLoginInFlightRef.current = false;
     }
   };
 

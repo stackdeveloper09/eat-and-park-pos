@@ -4,6 +4,7 @@ import {
   calculateVendorDue,
   calculateVendorExpectedDue,
   calculateVendorLedgerSummary,
+  openingBalanceForLedgerSlice,
 } from "./vendorLedger";
 
 describe("vendor ledger", () => {
@@ -167,5 +168,12 @@ describe("vendor ledger", () => {
     });
 
     expect(summary).toEqual({ received: 80, paid: 30, due: 225 });
+  });
+
+  test("derives exact opening balance before any filtered ledger slice", () => {
+    const full = buildVendorLedger(data);
+    expect(openingBalanceForLedgerSlice(full, 500)).toBe(500);
+    expect(openingBalanceForLedgerSlice(full.slice(1), 500)).toBe(600);
+    expect(openingBalanceForLedgerSlice([], 500)).toBe(500);
   });
 });
