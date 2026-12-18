@@ -76,9 +76,11 @@ describe("vendor receipt inventory sync", () => {
     await expect(saveVendorReceiptAndSyncInventory(receipt)).resolves.toBe("synced");
 
     expect(firestore.documents.get("inventory/flour")).toMatchObject({
+      itemId: "flour",
       expectedQty: 4,
       currentStock: 4,
       unitCost: 50,
+      lastUpdated: receipt.receivedAt,
     });
     expect(firestore.documents.get("inventory/items").list[0]).toMatchObject({
       currentStock: 4,
