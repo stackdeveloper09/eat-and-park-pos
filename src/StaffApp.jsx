@@ -15,6 +15,7 @@ import MenuBookManager from "./MenuBookManager";
 import OwnerFinanceTools from "./features/OwnerFinanceTools";
 import { DEFAULT_HAPPY_HOUR_OFFER, isHappyHourActive, isHappyHourEligible, normalizeHappyHourOffer } from "./lib/happyHour";
 import { resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
+import { getNotificationPermission, listenForegroundMessages, registerForPushNotifications } from "./utils/fcm";
 import { buildOwnerHealthReport, readDailyBreakEvenTarget, readPhysicalCashCount } from "./features/ownerHealthReport";
 import { toLocalDateKey } from "./features/dayCloseMath";
 import { getTodayIST } from "./lib/staffShifts";
@@ -2784,6 +2785,8 @@ function StaffAppInner() {
   const [parcelMarkupEnabled, setParcelMarkupEnabled] = useState(true);
   const [parcelMarkupPercent, setParcelMarkupPercent] = useState(10);
   const [showMenuImages, setShowMenuImages] = useState(true);
+  const [pushState, setPushState] = useState(() => getNotificationPermission());
+  const [pushBusy, setPushBusy] = useState(false);
   const [cabinPricing, setCabinPricing] = useState({ enabled: false, cabinTables: [1, 2, 3, 4], adjustmentDirection: "increase", adjustmentType: "percent", value: 10 });
   const [billGstin, setBillGstin] = useState("");
   const [tableLayout, setTableLayout] = useState(null);
@@ -3126,6 +3129,27 @@ function StaffAppInner() {
   }, [passwordChangeRequired, user]);
 
   const playSound = () => { if (safeStorageGet("staff_mute", "0") === "1") return; try { const a = new Audio("https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3"); a.volume = 0.6; a.play().catch(() => {}); } catch (e) {} };
+  const handleEnablePush = async () => {
+    if (!user?.uid || pushBusy) return;
+    setPushBusy(true);
+    try {
+      const roleForPush = isOwner ? "admin" : "staff";
+      const result = await registerForPushNotifications(user.uid, roleForPush);
+      setPushState(result.status);
+      toast(result.message, result.ok ? "success" : result.status === "denied" ? "error" : "info", { duration: 4000 });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!user || passwordChangeRequired) return undefined;
+    return listenForegroundMessages((payload) => {
+      const title = payload?.notification?.title || payload?.data?.title || "New Alert";
+      const body = payload?.notification?.body || payload?.data?.body || "";
+      playSound();
+      toast(body ? `${title} — ${body}` : title, "info", { duration: 5000 });
+    });
+  }, [passwordChangeRequired, user]);
   const clickSound = () => { try { const a = new Audio("data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmGgU7k9n1unEiBC13yO/eizEIHWq+8+OWT");
     a.volume = 0.15; a.play().catch(() => {}); } catch (e) {} };
 
@@ -3446,6 +3470,28 @@ function StaffAppInner() {
           </div>
         </div>
         <div className="ep-topbar__actions" style={{ display: "flex", gap: isMobile ? 4 : 8, alignItems: "center", flexShrink: 0 }}>
+          {user?.uid && pushState !== "unsupported" && (
+            <button
+              type="button"
+              disabled={pushBusy}
+              onClick={() => void handleEnablePush()}
+              aria-label={pushState === "granted" ? "Notifications Active" : pushState === "denied" ? "Permission Blocked" : "Enable Notifications"}
+              title={pushState === "granted" ? "Notifications Active" : pushState === "denied" ? "Permission Blocked — enable in browser settings" : "Enable background push notifications"}
+              style={{
+                background: pushState === "granted" ? "rgba(22,163,74,0.35)" : pushState === "denied" ? "rgba(220,38,38,0.35)" : "rgba(255,255,255,0.14)",
+                border: `1px solid ${pushState === "granted" ? "rgba(134,239,172,0.55)" : pushState === "denied" ? "rgba(252,165,165,0.55)" : "rgba(255,255,255,.22)"}`,
+                color: "#fff",
+                padding: "6px 9px",
+                borderRadius: 8,
+                fontWeight: 800,
+                fontSize: 11,
+                cursor: pushBusy ? "wait" : "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {pushBusy ? "…" : pushState === "granted" ? (isMobile ? "🔔 ON" : "🔔 Notifications Active") : pushState === "denied" ? (isMobile ? "🔕 Blocked" : "🔕 Permission Blocked") : (isMobile ? "🔔 Alerts" : "🔔 Enable Notifications")}
+            </button>
+          )}
           {isOwner && <button onClick={() => setActiveTab("expenses")} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,.18)", color: "#fff", padding: "6px 9px", borderRadius: 8, fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>+ Kharcha</button>}
           <button type="button" aria-label={`Switch to ${commandTheme === "dark" ? "light" : "dark"} theme`} aria-pressed={commandTheme === "light"} onClick={() => setCommandTheme(current => current === "dark" ? "light" : "dark")} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,.18)", color: "#fff", padding: "6px 9px", borderRadius: 8, fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}>{commandTheme === "dark" ? "☀ Light" : "☾ Dark"}</button>
           <button onClick={handleLogout} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", padding: isMobile ? "9px 10px" : "9px 16px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer" }}>Logout</button>

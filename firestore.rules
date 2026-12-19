@@ -1342,5 +1342,27 @@ service cloud.firestore {
             && request.resource.data.distanceMeters <= restaurantRadius()));
       allow update, delete: if isAdmin();
     }
+    match /pushTokens/{tokenId} {
+      allow read: if isAdmin()
+        || (signedIn() && tokenId == 'staff_' + request.auth.uid)
+        || (signedIn() && tokenId == 'admin_' + request.auth.uid)
+        || (resource.data.get('role', '') == 'vendor'
+          && resource.data.get('userId', '') is string
+          && tokenId == 'vendor_' + resource.data.userId
+          && vendorOwns(resource.data.userId));
+      allow create, update: if request.resource.data.keys().hasAll(['tokens', 'role', 'userId', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['tokens', 'role', 'userId', 'updatedAt'])
+        && request.resource.data.tokens is list
+        && request.resource.data.tokens.size() <= 50
+        && request.resource.data.role in ['admin', 'staff', 'vendor']
+        && request.resource.data.userId is string
+        && request.resource.data.userId.size() > 0
+        && request.resource.data.updatedAt is int
+        && tokenId == request.resource.data.role + '_' + request.resource.data.userId
+        && ((request.resource.data.role == 'admin' && isAdmin() && request.resource.data.userId == request.auth.uid)
+          || (request.resource.data.role == 'staff' && isStaff() && request.resource.data.userId == request.auth.uid)
+          || (request.resource.data.role == 'vendor' && vendorOwns(request.resource.data.userId)));
+      allow delete: if isAdmin();
+    }
   }
 }

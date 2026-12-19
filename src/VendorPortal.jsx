@@ -9,6 +9,8 @@ import {
 } from "firebase/auth";
 import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import { getNotificationPermission, listenForegroundMessages, registerForPushNotifications } from "./utils/fcm";
+import { sendPushNotification } from "./utils/sendPush";
 import { vendorCategory } from "./lib/vendorCategories";
 import { formatVendorName } from "./lib/vendorDisplay";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
@@ -422,6 +424,10 @@ export default function VendorPortal() {
   const [messageFilter, setMessageFilter] = useState("all");
   const [messageAttachment, setMessageAttachment] = useState(null);
   const [messageRecording, setMessageRecording] = useState(false);
+  const [pushState, setPushState] = useState(() => getNotificationPermission());
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushStatusMsg, setPushStatusMsg] = useState("");
+  const [foregroundBanner, setForegroundBanner] = useState(null);
   const [error, setError] = useState("");
   const [ledgerError, setLedgerError] = useState("");
   const [requirementQuotes, setRequirementQuotes] = useState({});
@@ -621,6 +627,40 @@ export default function VendorPortal() {
       setError("Could not refresh vendor account: " + errorText(loadError));
     });
   }, [vendor?.id]);
+
+  useEffect(() => {
+    if (!vendor?.id) return undefined;
+    return listenForegroundMessages((payload) => {
+      const title = payload?.notification?.title || payload?.data?.title || "Eat & Park Restaurant";
+      const body = payload?.notification?.body || payload?.data?.body || "";
+      try {
+        const audio = new Audio("https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3");
+        audio.volume = 0.6;
+        audio.play().catch(() => {});
+      } catch {
+        // Ignore audio playback errors safely
+      }
+      setForegroundBanner({ title, body, at: Date.now() });
+    });
+  }, [vendor?.id]);
+
+  useEffect(() => {
+    if (!foregroundBanner) return undefined;
+    const timer = setTimeout(() => setForegroundBanner(null), 6000);
+    return () => clearTimeout(timer);
+  }, [foregroundBanner]);
+
+  const handleEnablePush = async () => {
+    if (!vendor?.id || pushBusy) return;
+    setPushBusy(true);
+    try {
+      const result = await registerForPushNotifications(vendor.id, "vendor");
+      setPushState(result.status);
+      setPushStatusMsg(result.message);
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!vendor?.id) return undefined;
@@ -973,6 +1013,18 @@ export default function VendorPortal() {
       setLedgerError(rateSaveResult.ratesSaved
         ? ""
         : "Quote saved, but rate memory could not be updated. Ask the administrator to apply the vendorRates Rules, then update the quote from Staff.");
+      try {
+        const adminTargetId = item.createdBy || requirements.find((entry) => entry.createdBy)?.createdBy || "all";
+        void sendPushNotification({
+          targetRole: "admin",
+          targetId: adminTargetId,
+          title: status === "Approved" ? "Vendor Approved Stock Request" : "Vendor Updated Stock Request",
+          body: `${formatVendorName(vendor.name)} marked a stock request as ${status}.`,
+          url: "/staff",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger admin stock response push:", pushError);
+      }
     } catch (actionError) {
       setLedgerError("Could not update stock requirement: " + errorText(actionError));
     }
@@ -1012,6 +1064,18 @@ export default function VendorPortal() {
         : "Request saved as Requested. The restaurant WhatsApp number is not configured.");
       setPaymentRequestForm({ amount: "", note: "", mode: "cash" });
       setLedgerError("");
+      try {
+        const adminTargetId = requirements.find((entry) => entry.createdBy)?.createdBy || "all";
+        void sendPushNotification({
+          targetRole: "admin",
+          targetId: adminTargetId,
+          title: "New Vendor Payment Request",
+          body: `${formatVendorName(vendor.name)} requested ${currency(amount)} (${paymentRequestForm.mode}).`,
+          url: "/staff",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger admin payment request push:", pushError);
+      }
     } catch (actionError) {
       setLedgerError("Could not submit payment request: " + errorText(actionError));
     } finally {
@@ -1291,12 +1355,36 @@ export default function VendorPortal() {
           </nav>
         </>}
 
+        {foregroundBanner && (
+          <div role="status" aria-live="polite" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", margin: "8px 0", borderRadius: 10, background: "#0F172A", border: "1px solid #F97316", color: "#F8FAFC", fontSize: 13 }}>
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ display: "block" }}>🔔 {foregroundBanner.title}</strong>
+              {foregroundBanner.body && <span style={{ color: "#CBD5E1", fontSize: 12 }}>{foregroundBanner.body}</span>}
+            </div>
+            <button type="button" aria-label="Dismiss notification" onClick={() => setForegroundBanner(null)} style={{ background: "transparent", border: 0, color: "#CBD5E1", fontSize: 18, cursor: "pointer", padding: "0 4px" }}>×</button>
+          </div>
+        )}
         {error && <div role="alert" className="vendor-portal-alert">{localize(error)}</div>}
         {authUser ? (
           vendorLoading ? (
             <div role="status" className="vendor-portal-loading">{t("checkingAccount")}</div>
           ) : vendor ? (
             <>
+              {pushState !== "unsupported" && (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: "8px 12px", marginBottom: 10, borderRadius: 10, border: `1px solid ${pushState === "granted" ? "#16A34A" : pushState === "denied" ? "#DC2626" : "rgba(148,163,184,0.35)"}`, background: pushState === "granted" ? "rgba(22,163,74,0.12)" : pushState === "denied" ? "rgba(220,38,38,0.12)" : "rgba(15,23,42,0.06)", fontSize: 12 }}>
+                  <span>
+                    {pushStatusMsg || (pushState === "granted" ? "Notifications Active" : pushState === "denied" ? "Permission Blocked" : "Get alerts even when this tab is closed.")}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={() => void handleEnablePush()}
+                    style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: pushState === "granted" ? "#15803D" : pushState === "denied" ? "#B91C1C" : "#C2410C", color: "#fff", fontWeight: 700, fontSize: 12, cursor: pushBusy ? "wait" : "pointer", whiteSpace: "nowrap" }}
+                  >
+                    {pushBusy ? "Enabling…" : pushState === "granted" ? "🔔 Notifications Active" : pushState === "denied" ? "🔕 Permission Blocked" : "🔔 Enable Notifications"}
+                  </button>
+                </div>
+              )}
               {activeSection === "overview" && <>
               <section id="vendor-overview" aria-label={t("overviewPayment")}>
                 <div className="vendor-portal-account">

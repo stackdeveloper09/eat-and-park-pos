@@ -4,6 +4,7 @@ import {
   updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "./firebase";
+import { sendPushNotification } from "./utils/sendPush";
 import {
   buildVendorLedger,
   calculateVendorExpectedDue,
@@ -1095,6 +1096,17 @@ export default function VendorManagement({
       ].filter(Boolean).join("\n");
       const shareUrl = whatsappUrl(targetVendor.phone, message);
       setPendingShare(shareUrl ? { url: shareUrl, vendorName: formatVendorName(targetVendor.name) } : null);
+      try {
+        void sendPushNotification({
+          targetRole: "vendor",
+          targetId: draft.vendorId,
+          title: "New Stock Request",
+          body: `${draftItems.length} item${draftItems.length === 1 ? "" : "s"} requested (${draft.category}).`,
+          url: "/vendor",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger vendor stock push:", pushError);
+      }
       if (!options.keepForm) {
         setRequirement(createRequirementDraft());
         setRequirementPhoto(null);
@@ -1264,6 +1276,17 @@ export default function VendorManagement({
       setReceiptEditor(null);
       setReceiptDraft({ items: [], billAmount: "", note: "" });
       showNotice(`${isComplete ? "Stock received" : "Partial stock received"} and synced to Saman; vendor due recalculated.`);
+      try {
+        void sendPushNotification({
+          targetRole: "vendor",
+          targetId: receiptEditor.vendorId,
+          title: isComplete ? "Stock Request Received" : "Stock Partially Received",
+          body: `${isComplete ? "Complete" : "Partial"} delivery recorded for ${money(receivedAmount)}.`,
+          url: "/vendor",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger vendor receipt push:", pushError);
+      }
     } catch (error) {
       showNotice(`Could not save received stock: ${error.message}`, "error");
     } finally {
@@ -1285,6 +1308,19 @@ export default function VendorManagement({
           decidedBy: auth.currentUser?.uid || "",
         });
         showNotice("Payment request rejected.");
+        try {
+          void sendPushNotification({
+            targetRole: "vendor",
+            targetId: request.vendorId,
+            title: "Payment Request Rejected",
+            body: reason.trim()
+              ? `Request for ${money(request.amount)} was rejected: ${reason.trim()}`
+              : `Request for ${money(request.amount)} was rejected.`,
+            url: "/vendor",
+          });
+        } catch (pushError) {
+          console.warn("Could not trigger vendor rejection push:", pushError);
+        }
       } catch (error) { showNotice(`Could not reject request: ${error.message}`, "error"); }
       return;
     }
@@ -1335,6 +1371,17 @@ export default function VendorManagement({
         return next;
       });
       showNotice(`Payment approved for ${money(approvedAmount)}.`);
+      try {
+        void sendPushNotification({
+          targetRole: "vendor",
+          targetId: request.vendorId,
+          title: "Payment Request Approved",
+          body: `Approved ${money(approvedAmount)}. Please confirm receipt in Vendor Portal.`,
+          url: "/vendor",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger vendor approval push:", pushError);
+      }
     } catch (error) { showNotice(`Could not approve payment: ${error.message}`, "error"); }
   };
 
