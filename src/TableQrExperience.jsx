@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "./firebase";
+import { STRUCTURED_CATEGORIES, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import "./TableQrExperience.css";
 
 const CATEGORY_FLOW = [
@@ -95,21 +96,23 @@ function portionFor(item) {
   return item.portion || "";
 }
 
-function MenuBookDishCard({ item, priceFor }) {
+function MenuBookDishCard({ item, priceFor, showMenuImages = true }) {
   const [imageFailed, setImageFailed] = useState(false);
-  const imageUrl = item.imageUrl || item.image || photoForItem(item);
+  const imageUrl = showMenuImages ? (item.imageUrl || item.image || photoForItem(item)) : "";
   useEffect(() => setImageFailed(false), [imageUrl]);
   const veg = item.veg === true || item.isVeg === true;
   const nonVeg = item.veg === false || item.isVeg === false;
   return (
-    <article className={`table-qr-dish-card${item.available === false ? " is-unavailable" : ""}`}>
-      <div className="table-qr-dish-photo">
-        {imageUrl && !imageFailed ? (
-          <img src={imageUrl} alt={displayNameFor(item) || "Menu item"} loading="lazy" onError={() => setImageFailed(true)} />
-        ) : (
-          <span className="table-qr-dish-photo-fallback" aria-hidden="true">✦</span>
-        )}
-      </div>
+    <article className={`table-qr-dish-card${item.available === false ? " is-unavailable" : ""}${showMenuImages ? "" : " is-text-only"}`}>
+      {showMenuImages && (
+        <div className="table-qr-dish-photo">
+          {imageUrl && !imageFailed ? (
+            <img src={imageUrl} alt={displayNameFor(item) || "Menu item"} loading="lazy" onError={() => setImageFailed(true)} />
+          ) : (
+            <span className="table-qr-dish-photo-fallback" aria-hidden="true">✦</span>
+          )}
+        </div>
+      )}
       <div className="table-qr-dish-details">
         <div className="table-qr-dish-title">
           <span className={`table-qr-diet-dot ${veg ? "is-veg" : nonVeg ? "is-nonveg" : "is-unspecified"}`} title={veg ? "Vegetarian" : nonVeg ? "Non-vegetarian" : "Dietary type not specified"} />
@@ -156,18 +159,27 @@ export default function TableQrExperience({
   menu,
   priceFor,
   onScreenChange,
+  showMenuImages = true,
 }) {
   const [page, setPage] = useState(0);
   const [contentsOpen, setContentsOpen] = useState(false);
   const [savedCategoryOrder, setSavedCategoryOrder] = useState([]);
+  const [liveShowMenuImages, setLiveShowMenuImages] = useState(showMenuImages !== false);
   const touchStart = useRef(null);
+  useEffect(() => {
+    setLiveShowMenuImages(showMenuImages !== false);
+  }, [showMenuImages]);
   useEffect(() => {
     if (screen !== "menu") return undefined;
     return onSnapshot(
       doc(db, "settings", "menu"),
       (snapshot) => {
-        const order = snapshot.data()?.menuBookCategoryOrder;
+        const data = snapshot.data() || {};
+        const order = data.menuBookCategoryOrder;
         setSavedCategoryOrder(Array.isArray(order) ? order : []);
+        if (typeof data.showMenuImages === "boolean") {
+          setLiveShowMenuImages(data.showMenuImages);
+        }
       },
       (error) => console.error("Unable to load Menu Book category order:", error),
     );
@@ -175,10 +187,16 @@ export default function TableQrExperience({
   const categories = useMemo(() => {
     const names = [...new Set((menu || [])
       .filter((item) => item.hideInMenuBook !== true)
-      .map((item) => item.category)
+      .map((item) => resolveStructuredCategory(item))
       .filter(Boolean))];
     if (!savedCategoryOrder.length) {
-      return names.sort((a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b));
+      const structuredRank = new Map(STRUCTURED_CATEGORIES.map((name, index) => [name, index]));
+      return sortCategoriesByOrder(names).sort((a, b) => {
+        const sa = structuredRank.has(a) ? structuredRank.get(a) : Number.MAX_SAFE_INTEGER;
+        const sb = structuredRank.has(b) ? structuredRank.get(b) : Number.MAX_SAFE_INTEGER;
+        if (sa !== sb) return sa - sb;
+        return categoryRank(a) - categoryRank(b) || a.localeCompare(b);
+      });
     }
     const ranks = new Map(savedCategoryOrder.map((category, index) => [category, index]));
     return names.sort((a, b) => {
@@ -194,7 +212,7 @@ export default function TableQrExperience({
       const categoryPages = categories.map((category) => ({
         category,
         title: category,
-        items: sortItems(visibleItems.filter((item) => item.category === category)),
+        items: sortItems(visibleItems.filter((item) => resolveStructuredCategory(item) === category)),
       }));
       return [
         ...(featured.length ? [{ category: "chef-picks", title: "Chef’s Picks / Bestsellers", items: featured, isFeatured: true }] : []),
@@ -305,7 +323,7 @@ export default function TableQrExperience({
             {pages[page - 1]?.isFeatured && <p className="table-qr-featured-intro">A few guest favourites, chosen by our kitchen.</p>}
             <div className="table-qr-items">
               {(pages[page - 1]?.items || []).map((item) => (
-                <MenuBookDishCard item={item} priceFor={priceFor} key={item.id || `${item.name}-${item.category}`} />
+                <MenuBookDishCard item={item} priceFor={priceFor} showMenuImages={liveShowMenuImages} key={item.id || `${item.name}-${item.category}`} />
               ))}
             </div>
           </article>

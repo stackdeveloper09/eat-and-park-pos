@@ -1,6 +1,12 @@
 import React, { Component, useEffect, useMemo, useRef, useState } from "react";
 import { doc, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
+import {
+  STRUCTURED_CATEGORIES,
+  applyCategoryMigration,
+  buildCategoryMigrationPreview,
+  sortCategoriesByOrder,
+} from "../lib/menuCategories";
 
 const cardStyle = {
   background: "#151B2B",
@@ -186,7 +192,7 @@ const DEFAULT_CABIN_PRICING = {
   value: 10,
 };
 
-function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEnabled = true, parcelMarkupPercent = 10, onSaveParcelPricing, cabinPricing = DEFAULT_CABIN_PRICING, onSaveCabinPricing }) {
+function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEnabled = true, parcelMarkupPercent = 10, onSaveParcelPricing, cabinPricing = DEFAULT_CABIN_PRICING, onSaveCabinPricing, showMenuImages = true, onSaveShowMenuImages }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const [draft, setDraft] = useState({ name: "", category: "", price: "", veg: true });
@@ -194,6 +200,8 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   const [addonsText, setAddonsText] = useState("");
   const [editing, setEditing] = useState(null);
   const [pendingImport, setPendingImport] = useState(null);
+  const [pendingCategoryMigration, setPendingCategoryMigration] = useState(null);
+  const [showImagesLocal, setShowImagesLocal] = useState(showMenuImages !== false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [showDeleteAll, setShowDeleteAll] = useState(false);
   const [deleteAllConfirmation, setDeleteAllConfirmation] = useState("");
@@ -211,6 +219,10 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   const fileInput = useRef(null);
 
   useEffect(() => {
+    setShowImagesLocal(showMenuImages !== false);
+  }, [showMenuImages]);
+
+  useEffect(() => {
     setParcelMarkupDraftEnabled(parcelMarkupEnabled !== false);
     setParcelMarkupDraftPercent(String(parcelMarkupPercent ?? 10));
   }, [parcelMarkupEnabled, parcelMarkupPercent]);
@@ -224,7 +236,14 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     });
   }, [cabinPricing]);
 
-  const categories = useMemo(() => ["All", ...new Set(menu.map((item) => item.category).filter(Boolean))], [menu]);
+  const categories = useMemo(
+    () => ["All", ...sortCategoriesByOrder(menu.map((item) => item.category).filter(Boolean))],
+    [menu],
+  );
+  const categoryOptions = useMemo(
+    () => sortCategoriesByOrder([...STRUCTURED_CATEGORIES, ...menu.map((item) => item.category).filter(Boolean)]),
+    [menu],
+  );
   const filteredMenu = useMemo(() => {
     const term = search.trim().toLowerCase();
     return menu.filter((item) => (category === "All" || item.category === category)
@@ -405,9 +424,11 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     try {
       const variants = parseNamedPrices(editing.variantsText, "Portion variants");
       const addonPrices = parseNamedPrices(editing.addonsText, "Add-ons");
+      const categoryChanged = itemCategory !== String(editing.originalCategory ?? editing.category ?? "").trim();
       await updateItem(editing.id, {
         name, category: itemCategory, price, veg: editing.veg === true, available: editing.available !== false,
         favorite: editing.favorite === true,
+        ...(categoryChanged ? { categoryOverride: true } : {}),
         variants,
         addons: addonPrices ? Object.entries(addonPrices).map(([addonName, addonPrice]) => ({ name: addonName, price: addonPrice })) : undefined,
       });
@@ -579,6 +600,82 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     }
   };
 
+  const toggleShowMenuImages = async () => {
+    if (busy) return;
+    const next = !showImagesLocal;
+    setBusy("show-menu-images");
+    setError("");
+    setNotice("");
+    try {
+      if (typeof onSaveShowMenuImages === "function") {
+        await onSaveShowMenuImages(next);
+      } else {
+        await setDoc(doc(db, "settings", "menu"), { showMenuImages: next }, { merge: true });
+      }
+      setShowImagesLocal(next);
+      setNotice(`Menu images turned ${next ? "ON" : "OFF"} across Customer QR Menu & POS. All stored image URLs remain intact.`);
+    } catch (caught) {
+      console.error("Could not update showMenuImages setting:", caught);
+      setError(`Could not update Show Menu Images: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const openCategoryMigrationPreview = () => {
+    setError("");
+    setNotice("");
+    const preview = buildCategoryMigrationPreview(menu);
+    console.info("[Category Migration Preview]", {
+      total: preview.total,
+      changes: preview.changes.length,
+      unchanged: preview.unchanged.length,
+      locked: preview.locked.length,
+      countsByTarget: preview.countsByTarget,
+    });
+    if (preview.changes.length > 0 && typeof console.table === "function") {
+      console.table(preview.changes);
+    }
+    setPendingCategoryMigration(preview);
+  };
+
+  const confirmCategoryMigration = async () => {
+    if (!pendingCategoryMigration?.changes?.length || busy) return;
+    setBusy("category-migration");
+    setError("");
+    setNotice("");
+    try {
+      const next = applyCategoryMigration(menu, pendingCategoryMigration.changes);
+      const batch = writeBatch(db);
+      batch.set(doc(db, "settings", "menu"), { items: next }, { merge: true });
+      await batch.commit();
+      onMenuUpdate(next);
+      setNotice(`Organized categories for ${pendingCategoryMigration.changes.length} item${pendingCategoryMigration.changes.length === 1 ? "" : "s"}. IDs, prices, variants, and image URLs were untouched.`);
+      setPendingCategoryMigration(null);
+    } catch (caught) {
+      console.error("Category migration failed:", caught);
+      setError(`Could not apply category updates: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const overrideItemCategory = async (item, nextCategory) => {
+    if (!nextCategory || nextCategory === item.category || busy) return;
+    setBusy(`category-${item.id}`);
+    setError("");
+    setNotice("");
+    try {
+      await updateItem(item.id, { category: nextCategory, categoryOverride: true });
+      setNotice(`${item.name} moved to "${nextCategory}" (manual override).`);
+    } catch (caught) {
+      console.error("Could not override item category:", caught);
+      setError(`Could not update category: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const toggleCabinTable = (tableNumber) => {
     const alreadySelected = cabinPricingDraft.cabinTables.includes(tableNumber);
     if (!alreadySelected && cabinPricingDraft.cabinTables.length >= 4) {
@@ -662,6 +759,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
             <div style={{ color: C.gray, fontSize: 12, marginTop: 4 }}>{menu.length} menu items · changes sync to POS</div>
           </div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+            <button type="button" disabled={busy !== "" || menu.length === 0} onClick={openCategoryMigrationPreview} style={{ ...buttonStyle, borderColor: "#60A5FA", color: "#BFDBFE" }}>Organize Categories (Preview)</button>
             <button type="button" onClick={downloadTemplate} style={buttonStyle}>Download CSV template</button>
             <button type="button" disabled={menu.length === 0} onClick={exportCurrentMenu} style={{ ...buttonStyle, opacity: menu.length ? 1 : 0.55, cursor: menu.length ? "pointer" : "not-allowed" }}>⬇ Export Current Menu (CSV)</button>
             <button type="button" onClick={() => fileInput.current?.click()} style={{ ...buttonStyle, background: C.gold, color: "#fff" }}>Bulk Upload CSV</button>
@@ -677,6 +775,34 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
 
         {error && <div role="alert" style={{ ...cardStyle, color: "#FCA5A5", borderColor: C.red }}>{error}</div>}
         {notice && <div role="status" style={{ ...cardStyle, color: "#86EFAC", borderColor: C.green }}>{notice}</div>}
+
+        <section style={{ ...cardStyle, display: "grid", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <div>
+              <strong style={{ color: "#F8FAFC", fontSize: 14 }}>Show Menu Images</strong>
+              <div style={{ color: "#CBD5E1", fontSize: 11, marginTop: 3 }}>
+                Syncs in real time to Customer QR Menu &amp; POS ordering grid. Turning OFF hides image containers without deleting any stored image URLs.
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showImagesLocal}
+              disabled={busy !== ""}
+              onClick={() => void toggleShowMenuImages()}
+              style={{
+                ...buttonStyle,
+                minWidth: 180,
+                background: showImagesLocal ? C.green : C.cardAlt,
+                borderColor: showImagesLocal ? C.green : C.line,
+                color: "#fff",
+                opacity: busy !== "" ? 0.65 : 1,
+              }}
+            >
+              {busy === "show-menu-images" ? "Saving…" : `Show Menu Images · ${showImagesLocal ? "ON" : "OFF"}`}
+            </button>
+          </div>
+        </section>
 
         <section style={{ ...cardStyle, display: "grid", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
@@ -762,7 +888,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
           <strong style={{ gridColumn: "1 / -1", color: C.ink, fontSize: 14 }}>Add Item</strong>
           <label style={labelStyle}>Dish name<input required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} style={inputStyle} /></label>
           <label style={labelStyle}>Category<input required value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} list="menu-categories" style={inputStyle} /></label>
-          <datalist id="menu-categories">{categories.filter((value) => value !== "All").map((value) => <option key={value} value={value} />)}</datalist>
+          <datalist id="menu-categories">{categoryOptions.map((value) => <option key={value} value={value} />)}</datalist>
           <label style={labelStyle}>Price (₹)<input required type="number" min="0.01" step="0.01" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} style={inputStyle} /></label>
           <label style={labelStyle}>Food type<select value={draft.veg ? "veg" : "non-veg"} onChange={(event) => setDraft({ ...draft, veg: event.target.value === "veg" })} style={inputStyle}><option value="veg">Veg</option><option value="non-veg">Non-veg</option></select></label>
           <button type="submit" disabled={busy !== ""} style={{ ...buttonStyle, background: C.gold }}>{busy === "add" ? "Adding…" : "Add Item"}</button>
@@ -833,13 +959,28 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                   />
                   <div style={{ minWidth: 0 }}>
                     <strong style={{ display: "block", overflowWrap: "anywhere", color: C.ink }}>{item.favorite ? "⭐ " : ""}{item.name || "Unnamed dish"}</strong>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4, color: C.gray, fontSize: 11 }}>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4, color: C.gray, fontSize: 11, alignItems: "center" }}>
                       <span>{item.category || "Uncategorized"}</span>
+                      {item.categoryOverride === true && (
+                        <span style={{ padding: "1px 6px", borderRadius: 999, border: "1px solid #60A5FA", color: "#93C5FD", fontSize: 10, fontWeight: 700 }}>Manual</span>
+                      )}
                       <span>{diet === "Veg" ? "🟢 Veg" : "🔴 Non-veg"}</span>
                       <strong style={{ color: C.gold }}>₹{Number(item.price || 0).toFixed(2)}</strong>
                     </div>
                   </div>
-                  <div style={{ display: "flex", gridColumn: isMobile ? "2" : "auto", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <div style={{ display: "flex", gridColumn: isMobile ? "2" : "auto", gap: 5, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center" }}>
+                    <select
+                      aria-label={`Category override for ${item.name}`}
+                      value={item.category || ""}
+                      disabled={locked || busy !== ""}
+                      onChange={(event) => void overrideItemCategory(item, event.target.value)}
+                      style={{ ...inputStyle, width: isMobile ? "100%" : 170, padding: "6px 8px", fontSize: 11 }}
+                    >
+                      {!item.category && <option value="">Select category…</option>}
+                      {categoryOptions.map((optionCategory) => (
+                        <option key={optionCategory} value={optionCategory}>{optionCategory}</option>
+                      ))}
+                    </select>
                     <button type="button" disabled={locked || busy !== ""} aria-pressed={item.available !== false} onClick={() => void toggleAvailability(item)} style={{ ...buttonStyle, borderColor: item.available === false ? C.red : C.green, color: item.available === false ? "#FCA5A5" : "#86EFAC" }}>
                       {busy === `availability-${item.id}` ? "Saving…" : item.available === false ? "Unavailable" : "Available"}
                     </button>
@@ -847,6 +988,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                       setError("");
                       setEditing({
                         ...item,
+                        originalCategory: item.category || "",
                         price: String(item.price ?? ""),
                         veg: item.veg !== false && item.isVeg !== false,
                         favorite: item.favorite === true,
@@ -891,7 +1033,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
             <form role="dialog" aria-modal="true" aria-labelledby="menu-edit-title" onSubmit={saveEdit} style={{ ...cardStyle, width: "min(480px, 100%)", maxHeight: "90vh", overflowY: "auto", display: "grid", gap: 10, boxSizing: "border-box" }}>
               <h3 id="menu-edit-title" style={{ margin: 0, color: C.ink }}>Edit menu item</h3>
               <label style={labelStyle}>Dish name<input required value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} style={inputStyle} /></label>
-              <label style={labelStyle}>Category<input required value={editing.category || ""} onChange={(event) => setEditing({ ...editing, category: event.target.value })} style={inputStyle} /></label>
+              <label style={labelStyle}>Category<input required list="menu-categories" value={editing.category || ""} onChange={(event) => setEditing({ ...editing, category: event.target.value })} style={inputStyle} /></label>
               <label style={labelStyle}>Price (₹)<input required type="number" min="0.01" step="0.01" value={editing.price} onChange={(event) => setEditing({ ...editing, price: event.target.value })} style={inputStyle} /></label>
               <label style={labelStyle}>Food type<select value={editing.veg ? "veg" : "non-veg"} onChange={(event) => setEditing({ ...editing, veg: event.target.value === "veg" })} style={inputStyle}><option value="veg">Veg</option><option value="non-veg">Non-veg</option></select></label>
               <label style={{ display: "flex", alignItems: "center", gap: 8, color: C.gray, fontSize: 12, fontWeight: 800 }}>
@@ -920,6 +1062,56 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                 <button type="button" disabled={busy !== ""} onClick={() => setEditing(null)} style={buttonStyle}>Cancel</button>
               </div>
             </form>
+          </div>
+        )}
+
+        {pendingCategoryMigration && (
+          <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && busy !== "category-migration") setPendingCategoryMigration(null); }} style={{ position: "fixed", inset: 0, zIndex: 3000, display: "grid", placeItems: "center", padding: 12, background: "rgba(0,0,0,.78)" }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="menu-category-migration-title" style={{ ...cardStyle, width: "min(680px, 100%)", maxHeight: "88vh", overflowY: "auto", display: "grid", gap: 12, boxSizing: "border-box" }}>
+              <div>
+                <h3 id="menu-category-migration-title" style={{ margin: 0, color: C.ink }}>Preview Category Organization</h3>
+                <p style={{ margin: "6px 0 0", color: "#CBD5E1", fontSize: 12 }}>
+                  {pendingCategoryMigration.total} total items · <strong style={{ color: "#86EFAC" }}>{pendingCategoryMigration.changes.length} to update</strong> · {pendingCategoryMigration.unchanged.length} kept unchanged · {pendingCategoryMigration.locked.length} manually locked.
+                </p>
+                <p style={{ margin: "4px 0 0", color: "#93C5FD", fontSize: 11 }}>
+                  Safe preview: IDs, prices, variants, tax/GST fields, image, and imageUrl are never modified or deleted. Unmatched items keep their existing category.
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {sortCategoriesByOrder(Object.keys(pendingCategoryMigration.countsByTarget)).map((cat) => (
+                  <span key={cat} style={{ padding: "3px 8px", borderRadius: 999, border: `1px solid ${C.line}`, background: "#101827", color: "#E2E8F0", fontSize: 11 }}>
+                    {cat}: <strong>{pendingCategoryMigration.countsByTarget[cat]}</strong>
+                  </span>
+                ))}
+              </div>
+              {pendingCategoryMigration.changes.length > 0 ? (
+                <div style={{ display: "grid", gap: 4, maxHeight: 320, overflowY: "auto", border: `1px solid ${C.line}`, borderRadius: 8, padding: 8, background: "#0F172A" }}>
+                  {pendingCategoryMigration.changes.map((entry) => (
+                    <div key={entry.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "6px 4px", borderBottom: `1px solid ${C.line}`, fontSize: 12 }}>
+                      <strong style={{ color: "#F8FAFC", minWidth: 0, overflowWrap: "anywhere" }}>{entry.name}</strong>
+                      <span style={{ color: "#CBD5E1", whiteSpace: "nowrap", fontSize: 11 }}>
+                        <span style={{ color: "#FCA5A5" }}>{entry.fromCategory}</span> → <strong style={{ color: "#86EFAC" }}>{entry.toCategory}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ color: "#86EFAC", fontSize: 12, padding: 12, border: `1px solid ${C.line}`, borderRadius: 8, background: "#0F172A" }}>
+                  All matching items are already organized in the structured categories. Nothing needs to be updated.
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  disabled={busy !== "" || pendingCategoryMigration.changes.length === 0}
+                  onClick={() => void confirmCategoryMigration()}
+                  style={{ ...buttonStyle, background: C.green, borderColor: C.green, color: "#fff", opacity: busy !== "" || pendingCategoryMigration.changes.length === 0 ? 0.55 : 1 }}
+                >
+                  {busy === "category-migration" ? "Applying…" : `Confirm & Apply (${pendingCategoryMigration.changes.length})`}
+                </button>
+                <button type="button" disabled={busy === "category-migration"} onClick={() => setPendingCategoryMigration(null)} style={buttonStyle}>Cancel</button>
+              </div>
+            </section>
           </div>
         )}
 

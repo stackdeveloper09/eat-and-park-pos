@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { db } from "./firebase";
 import { collection, onSnapshot, addDoc, doc } from "firebase/firestore";
+import { resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 
 const C = {
   bg: "#fff", card: "#fff", cardAlt: "#F4F4F5", line: "#EEEEEE",
@@ -9,6 +10,7 @@ const C = {
 
 export default function CustomerMenu() {
   const [menu, setMenu] = useState([]);
+  const [showMenuImages, setShowMenuImages] = useState(true);
   const [cart, setCart] = useState({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [customerName, setCustomerName] = useState("");
@@ -22,6 +24,7 @@ export default function CustomerMenu() {
     const unsub = onSnapshot(doc(db, "settings", "menu"), (snap) => {
       if (snap.exists()) {
         const data = snap.data() || {};
+        setShowMenuImages(typeof data.showMenuImages === "boolean" ? data.showMenuImages : true);
         setMenu(Array.isArray(data.list) ? data.list : Array.isArray(data.items) ? data.items : []);
       } else {
         setMenu([]);
@@ -104,8 +107,8 @@ export default function CustomerMenu() {
     </div>
   );
 
-  const categories = ["All", ...Array.from(new Set(menu.map(m => m.category || m.cat || "Main")))];
-  const filteredMenu = menu.filter(m => activeCat === "All" || (m.category || m.cat || "Main") === activeCat);
+  const categories = ["All", ...sortCategoriesByOrder(menu.map(m => resolveStructuredCategory(m)).filter(Boolean))];
+  const filteredMenu = menu.filter(m => activeCat === "All" || resolveStructuredCategory(m) === activeCat);
 
   return (
     <div className="ep-customer-menu" style={{ background: C.bg, minHeight: "100dvh", color: C.ink, paddingBottom: totalItems ? 110 : 28, fontFamily: "Poppins, system-ui, sans-serif", colorScheme: "light" }}>
@@ -137,14 +140,23 @@ export default function CustomerMenu() {
       <main style={{ padding: "0 16px 24px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12 }}>
         {filteredMenu.length === 0 ? (
           <div style={{ padding: 28, textAlign: "center", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, color: C.gray }}>No menu items available.</div>
-        ) : filteredMenu.map((item) => (
-          <article key={item.id} style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, padding: 12, background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, color: C.ink }}>
-            <div style={{ position: "relative", width: 96, height: 96, flex: "0 0 96px", display: "grid", placeItems: "center", borderRadius: 14, overflow: "hidden", background: "#F4F4F5", fontSize: 30 }}>
-              {item.image ? <img src={item.image} alt={item.name || "Menu item"} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
-              {item.veg !== undefined && <span aria-label={item.veg ? "Vegetarian" : "Non-vegetarian"} style={{ position: "absolute", top: 7, left: 7, width: 12, height: 12, borderRadius: "50%", border: `2px solid ${item.veg ? "#15803D" : "#B91C1C"}`, background: item.veg ? "#15803D" : "#B91C1C", boxShadow: "0 0 0 2px #fff" }} />}
-            </div>
-            <div style={{ flex: 1, minWidth: 0, minHeight: 96, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-              <div style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", color: C.ink, fontSize: 14, fontWeight: 600, lineHeight: 1.35 }}>{item.name}</div>
+        ) : filteredMenu.map((item) => {
+          const itemImg = item.image || item.imageUrl;
+          return (
+          <article key={item.id} style={{ display: "flex", alignItems: "center", gap: showMenuImages ? 12 : 8, minWidth: 0, padding: showMenuImages ? 12 : "10px 12px", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, color: C.ink }}>
+            {showMenuImages && (
+              <div style={{ position: "relative", width: 96, height: 96, flex: "0 0 96px", display: "grid", placeItems: "center", borderRadius: 14, overflow: "hidden", background: "#F4F4F5", fontSize: 30 }}>
+                {itemImg ? <img src={itemImg} alt={item.name || "Menu item"} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
+                {item.veg !== undefined && <span aria-label={item.veg ? "Vegetarian" : "Non-vegetarian"} style={{ position: "absolute", top: 7, left: 7, width: 12, height: 12, borderRadius: "50%", border: `2px solid ${item.veg ? "#15803D" : "#B91C1C"}`, background: item.veg ? "#15803D" : "#B91C1C", boxShadow: "0 0 0 2px #fff" }} />}
+              </div>
+            )}
+            <div style={{ flex: 1, minWidth: 0, minHeight: showMenuImages ? 96 : 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+                {!showMenuImages && item.veg !== undefined && (
+                  <span aria-label={item.veg ? "Vegetarian" : "Non-vegetarian"} style={{ marginTop: 4, flex: "0 0 10px", width: 10, height: 10, borderRadius: "50%", background: item.veg ? "#15803D" : "#B91C1C" }} />
+                )}
+                <div style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", color: C.ink, fontSize: 14, fontWeight: 600, lineHeight: 1.35 }}>{item.name}</div>
+              </div>
               {item.description && <div style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", marginTop: 4, color: C.gray, fontSize: 12, lineHeight: 1.4 }}>{item.description}</div>}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: "auto", paddingTop: 6 }}>
                 <span style={{ color: C.gold, fontSize: 14, fontWeight: 600 }}>₹{item.price}</span>
@@ -160,7 +172,8 @@ export default function CustomerMenu() {
               </div>
             </div>
           </article>
-        ))}
+          );
+        })}
       </main>
 
       {totalItems > 0 && (

@@ -14,6 +14,7 @@ import MenuManager from "./features/MenuManager";
 import MenuBookManager from "./MenuBookManager";
 import OwnerFinanceTools from "./features/OwnerFinanceTools";
 import { DEFAULT_HAPPY_HOUR_OFFER, isHappyHourActive, isHappyHourEligible, normalizeHappyHourOffer } from "./lib/happyHour";
+import { resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import { buildOwnerHealthReport, readDailyBreakEvenTarget, readPhysicalCashCount } from "./features/ownerHealthReport";
 import { toLocalDateKey } from "./features/dayCloseMath";
 import { getTodayIST } from "./lib/staffShifts";
@@ -2031,6 +2032,31 @@ button:focus-visible, select:focus-visible { outline: 2px solid #B8860B; outline
 }
 .ep-pos-root .ep-pos-card-size-s .ep-pos-menu-card__name { font-size: 13.5px !important; }
 .ep-pos-root .ep-pos-card-size-m .ep-pos-menu-card__name { font-size: 15px !important; }
+.ep-pos-root .ep-pos-menu-card.has-image { overflow: hidden !important; }
+.ep-pos-root .ep-pos-menu-card.has-image .ep-pos-menu-card__image {
+  position: relative;
+  flex: 0 0 58px;
+  width: 58px;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px 0 0 8px;
+  background: #1e2636;
+  color: #94a3b8;
+  font-size: 20px;
+}
+.ep-pos-root .ep-pos-menu-card.has-image .ep-pos-menu-card__image img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ep-pos-root .ep-pos-menu-card.has-image .ep-pos-menu-card__content {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .ep-pos-root .ep-pos-favourite {
   border: 0 !important;
   border-radius: 6px !important;
@@ -2757,6 +2783,7 @@ function StaffAppInner() {
   const [commandTheme, setCommandTheme] = useState(() => safeStorageGet("staff_command_theme", "light") === "dark" ? "dark" : "light");
   const [parcelMarkupEnabled, setParcelMarkupEnabled] = useState(true);
   const [parcelMarkupPercent, setParcelMarkupPercent] = useState(10);
+  const [showMenuImages, setShowMenuImages] = useState(true);
   const [cabinPricing, setCabinPricing] = useState({ enabled: false, cabinTables: [1, 2, 3, 4], adjustmentDirection: "increase", adjustmentType: "percent", value: 10 });
   const [billGstin, setBillGstin] = useState("");
   const [tableLayout, setTableLayout] = useState(null);
@@ -2968,6 +2995,11 @@ function StaffAppInner() {
     });
     return () => unsub();
   }, []);
+  const saveShowMenuImages = async (enabled) => {
+    const next = Boolean(enabled);
+    await setDoc(doc(db, "settings", "menu"), { showMenuImages: next }, { merge: true });
+    setShowMenuImages(next);
+  };
   const saveParcelPricing = async (enabled, percent) => {
     const parsedPercent = Number(percent);
     if (!Number.isFinite(parsedPercent) || parsedPercent < 0 || parsedPercent > 100) {
@@ -3029,6 +3061,7 @@ function StaffAppInner() {
 		const unsubMenu = onSnapshot(doc(db, "settings", "menu"), (snap) => {
   const menuSettings = snap.exists() ? snap.data() : {};
   setParcelMarkupEnabled(typeof menuSettings.parcelMarkupEnabled === "boolean" ? menuSettings.parcelMarkupEnabled : true);
+  setShowMenuImages(typeof menuSettings.showMenuImages === "boolean" ? menuSettings.showMenuImages : true);
   const configuredMarkup = Number(menuSettings.parcelMarkupPercent);
   setParcelMarkupPercent(menuSettings.parcelMarkupPercent != null && menuSettings.parcelMarkupPercent !== ""
     && Number.isFinite(configuredMarkup) ? Math.min(100, Math.max(0, configuredMarkup)) : 10);
@@ -3553,7 +3586,7 @@ function StaffAppInner() {
         {activeTab === "menu" && canManageMenu && (
           <>
             <button type="button" onClick={() => setMenuBookManagerOpen(true)} style={{ minHeight: 44, marginBottom: 12, padding: "11px 16px", border: "1px solid rgba(249,115,22,.55)", borderRadius: 10, background: "#1C1613", color: "#F6C96B", fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>📖 Menu Book Manager</button>
-            <MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} cabinPricing={cabinPricing} onSaveCabinPricing={saveCabinPricing} />
+            <MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} cabinPricing={cabinPricing} onSaveCabinPricing={saveCabinPricing} showMenuImages={showMenuImages} onSaveShowMenuImages={saveShowMenuImages} />
             {menuBookManagerOpen && <MenuBookManager onClose={() => setMenuBookManagerOpen(false)} />}
           </>
         )}
@@ -3686,7 +3719,7 @@ function StaffAppInner() {
       )}
 
       {selectedTable && (
-        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} cabinPricing={cabinPricing} happyHourOffer={happyHourOffer}
+        <BillingView C={C} isMobile={isMobile} table={selectedTable} menu={menu} orders={orders} setOrders={setOrders} cart={cart} setCart={setCart} waiterName={waiterName} existingOrder={billOrder} addMoreMode={addMoreMode} isOwner={isOwner} canManagePartyDue={canManagePartyDue} partiesAvailable={canManagePartyDue} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} cabinPricing={cabinPricing} happyHourOffer={happyHourOffer} showMenuImages={showMenuImages}
           tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
           onGuestChange={async (order, guests) => {
             if (!order?.id || !Number.isInteger(guests) || guests < 1) return;
@@ -6443,8 +6476,15 @@ function getMenuDietType(item) {
 function getMenuCategoryIcon(category) {
   const name = String(category || "").toLowerCase();
   if (name === "all") return "🍽️";
-  if (/drink|beverage|juice|shake|tea|coffee/.test(name)) return "🥤";
-  if (/dessert|sweet|ice.?cream/.test(name)) return "🍰";
+  if (/momo/.test(name)) return "🥟";
+  if (/roll/.test(name)) return "🌯";
+  if (/pasta|noodle/.test(name)) return "🍜";
+  if (/burger|sandwich/.test(name)) return "🍔";
+  if (/pizza/.test(name)) return "🍕";
+  if (/paneer/.test(name)) return "🧀";
+  if (/chicken starter/.test(name)) return "🍗";
+  if (/chicken main/.test(name)) return "🍛";
+  if (/drink|beverage|juice|shake|tea|coffee|dessert|sweet|ice.?cream/.test(name)) return "🥤";
   if (/starter|snack|appet/.test(name)) return "🥟";
   if (/rice|biryani/.test(name)) return "🍚";
   if (/bread|roti|naan/.test(name)) return "🫓";
@@ -6536,7 +6576,7 @@ function getOrderLineKey(item) {
   return makeBillingLineKey(item?.itemId || item?.id, item?.portion || "", item?.selectedAddons || [], item?.kitchenNote || "");
 }
 
-function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, onQuickKharcha, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10, cabinPricing, happyHourOffer = DEFAULT_HAPPY_HOUR_OFFER }) {
+function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, onQuickKharcha, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10, cabinPricing, happyHourOffer = DEFAULT_HAPPY_HOUR_OFFER, showMenuImages = true }) {
   const toast = useToast();
   const haptic = useHaptic();
   const [search, setSearch] = useState("");
@@ -7079,19 +7119,30 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     });
     return { coOccurrence, popularity };
   }, [menu, orders]);
-  const categories = useMemo(() => ["All", ...Array.from(new Set(menu.map(m => m.category).filter(Boolean)))], [menu]);
+  const categories = useMemo(
+    () => ["All", ...sortCategoriesByOrder(menu.map(m => resolveStructuredCategory(m)).filter(Boolean))],
+    [menu],
+  );
   const categoryCounts = useMemo(() => menu.reduce((counts, item) => {
     if (item.available === false) return counts;
     counts.All = (counts.All || 0) + 1;
-    if (item.category) counts[item.category] = (counts[item.category] || 0) + 1;
+    const cat = resolveStructuredCategory(item);
+    if (cat) counts[cat] = (counts[cat] || 0) + 1;
     return counts;
   }, { All: 0 }), [menu]);
-  const filtered = useMemo(() => menu.filter(m =>
-    m.available !== false &&
-    (category === "All" || m.category === category) &&
-    (dietFilter === "all" || getMenuDietType(m) === dietFilter) &&
-    (!debouncedSearch.trim() || (String(m.name || "").toLowerCase().includes(debouncedSearch.toLowerCase()) || String(m.category || "").toLowerCase().includes(debouncedSearch.toLowerCase())))
-  ), [menu, category, dietFilter, debouncedSearch]);
+  const filtered = useMemo(() => menu.filter(m => {
+    const resolvedCat = resolveStructuredCategory(m);
+    return (
+      m.available !== false &&
+      (category === "All" || resolvedCat === category) &&
+      (dietFilter === "all" || getMenuDietType(m) === dietFilter) &&
+      (!debouncedSearch.trim() || (
+        String(m.name || "").toLowerCase().includes(debouncedSearch.toLowerCase())
+        || String(m.category || "").toLowerCase().includes(debouncedSearch.toLowerCase())
+        || String(resolvedCat || "").toLowerCase().includes(debouncedSearch.toLowerCase())
+      ))
+    );
+  }), [menu, category, dietFilter, debouncedSearch]);
 
   const resolveItem = (lineId) => {
     const line = readBillingLineKey(lineId);
@@ -8644,12 +8695,13 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 {filtered.map(m => {
                   const q = Object.entries(cart).reduce((sum, [lineId, quantity]) => sum + (readBillingLineKey(lineId).itemId === m.id ? Number(quantity) || 0 : 0), 0);
                   const dietType = getMenuDietType(m);
+                  const menuImageSrc = m.image || m.imageUrl;
                   return (
-                    <article key={m.id} role="button" tabIndex={0} aria-label={`Add ${m.name} to order`} className={`ep-pos-menu-card${q > 0 ? " is-selected" : ""}`} onClick={() => addMenuItem(m)} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); addMenuItem(m); } }}>
-                      {SHOW_MENU_IMAGES && (
+                    <article key={m.id} role="button" tabIndex={0} aria-label={`Add ${m.name} to order`} className={`ep-pos-menu-card${q > 0 ? " is-selected" : ""}${showMenuImages ? " has-image" : ""}`} onClick={() => addMenuItem(m)} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); addMenuItem(m); } }}>
+                      {showMenuImages && (
                         <div className="ep-pos-menu-card__image">
                           <span aria-hidden="true">🍽️</span>
-                          {m.image && <img src={m.image} alt={m.name} loading="lazy" onError={event => { event.currentTarget.style.display = "none"; }} />}
+                          {menuImageSrc && <img src={menuImageSrc} alt={m.name} loading="lazy" onError={event => { event.currentTarget.style.display = "none"; }} />}
                         </div>
                       )}
                       {q > 0 && <span className="ep-pos-menu-card__qty-badge" aria-label={`Quantity ${q}`}>{q}</span>}

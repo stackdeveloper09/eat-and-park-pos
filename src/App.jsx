@@ -52,6 +52,7 @@ import * as HX from "./hardening";
 import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
 import LoginControl from "./LoginControl";
 import TableQrExperience from "./TableQrExperience";
+import { STRUCTURED_CATEGORIES, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -920,6 +921,7 @@ function categoryImage(category) {
 }
 
 const DISPLAY_CATEGORY_ORDER = [
+  ...STRUCTURED_CATEGORIES,
   "Starters & Snacks",
   "Soups",
   "Momos & Rolls",
@@ -942,42 +944,7 @@ const DISPLAY_CATEGORY_ORDER = [
 ];
 
 function resolveDisplayCategory(item) {
-  const sub = String(item?.subCategory || "").trim();
-  const orig = String(item?.category || "").trim();
-  const raw = (sub || orig).toLowerCase();
-  const name = String(item?.name || "").toLowerCase();
-
-  if (raw.includes("combo")) return "Combos";
-  if (raw.includes("thali")) return "Thali";
-  if (raw.includes("soup")) return "Soups";
-  if (raw.includes("momo") || raw.includes("roll")) return "Momos & Rolls";
-  if (raw.includes("biryani") || raw.includes("rice") || raw.includes("pulao")) return "Biryani & Rice";
-  if (raw.includes("pizza") || raw.includes("burger") || raw.includes("pasta") || raw.includes("sandwich")) return "Pizza, Burgers & Pasta";
-  if (raw.includes("soya") || raw.includes("chaap")) return "Soya Chaap";
-  if (raw.includes("shake") || raw.includes("drink") || raw.includes("beverage")) return "Shakes & Drinks";
-  if (raw.includes("dessert") || raw.includes("sweet")) return "Desserts";
-
-  if (raw.includes("dal") || raw.includes("roti") || raw.includes("chole") || raw.includes("bread") || raw.includes("naan")) {
-    if (/\b(roti|naan|paratha|kulcha|bread)\b/.test(name)) return "Breads & Roti";
-    if (/\bsalad\b/.test(name)) return "Starters & Snacks";
-    return "Dal & Veg Mains";
-  }
-
-  if (raw.includes("maggi") || raw.includes("corn") || raw.includes("fries") || raw.includes("snack") || raw.includes("starter") || raw.includes("chaat")) {
-    return "Starters & Snacks";
-  }
-
-  if (raw.includes("chicken") || /\b(chicken|murgh|tangdi|lollypop|lollipop|wings)\b/.test(name)) return "Chicken";
-  if (/\bpaneer\b/.test(name)) return "Paneer";
-  if (/\bmushroom\b/.test(name)) return "Mushroom";
-  if (/\bmutton\b/.test(name)) return "Mutton";
-  if (/\bfish\b/.test(name)) return "Fish";
-  if (raw.includes("chinese") || raw.includes("noodle") || raw.includes("chowmein")) return "Chinese & Noodles";
-  if (/\b(egg|omelette|bhurji)\b/.test(name)) return "Egg";
-  if (raw.includes("tandoor")) return "Starters & Snacks";
-  if (raw.includes("paneer") || raw.includes("mushroom")) return "Dal & Veg Mains";
-
-  return sub || orig || "Specials";
+  return resolveStructuredCategory(item);
 }
 function dishImage(name, category) {
   const n = String(name || "");
@@ -1720,7 +1687,7 @@ const WaiterOrderPanel = memo(({ menu, table, setTable, onSubmit, onClose, onAdd
       const updatedMenu = [newDish, ...menu];
 
       // Firestore mein save karo
-      await setDoc(doc(db, "settings", "menu"), { items: updatedMenu });
+      await setDoc(doc(db, "settings", "menu"), { items: updatedMenu }, { merge: true });
 
       // Local state update karo
       if (setMenuState) setMenuState(updatedMenu);
@@ -2669,7 +2636,7 @@ const openUpiApp = (amount, ref) => {
   window.location.href = url;
 };
 
-function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [], cabinPricing = DEFAULT_CABIN_PRICING, tableQrEntry = false, customerScreen = "order", onCustomerScreenChange = () => {} }) {
+function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [], cabinPricing = DEFAULT_CABIN_PRICING, tableQrEntry = false, customerScreen = "order", onCustomerScreenChange = () => {}, showMenuImages = true }) {
   const [category, setCategory] = useState(categories[0] || "Thali");
   /* ENP-CAT-FIRST */ const [catPickerOpen, setCatPickerOpen] = useState(true);
   const [viewMode, setViewMode] = useViewMode();
@@ -2768,12 +2735,16 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
       const displayCat = resolveDisplayCategory(m);
       const entry = grouped.get(displayCat) || { name: displayCat, count: 0, image: "" };
       entry.count += 1;
-      if (!entry.image && m.image) entry.image = m.image;
+      if (!entry.image && (m.image || m.imageUrl)) entry.image = m.image || m.imageUrl;
       grouped.set(displayCat, entry);
     });
     const orderRank = new Map(DISPLAY_CATEGORY_ORDER.map((c, idx) => [c, idx]));
-    return [...grouped.values()]
-      .map((entry) => ({ ...entry, image: entry.image || categoryImage(entry.name) }))
+    const orderedNames = sortCategoriesByOrder([...grouped.keys()]);
+    return orderedNames
+      .map((name) => {
+        const entry = grouped.get(name);
+        return { ...entry, image: entry.image || categoryImage(entry.name) };
+      })
       .sort((a, b) => {
         const ra = orderRank.has(a.name) ? orderRank.get(a.name) : Number.MAX_SAFE_INTEGER;
         const rb = orderRank.has(b.name) ? orderRank.get(b.name) : Number.MAX_SAFE_INTEGER;
@@ -4168,19 +4139,25 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
               {specialItems.slice(0, 6).map((item) => {
                 const qty = getCartQty(cart[item.id]);
+                const itemImg = item.image || item.imageUrl;
                 const subtitle = [item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : null, item.portion].filter(Boolean).join(" · ");
                 return (
                   <article key={item.id} style={{ minWidth: 0, border: "1px solid #EEEEEE", borderRadius: 16, background: "#fff", padding: 10, boxSizing: "border-box", boxShadow: "0 4px 14px rgba(31,31,31,0.04)" }}>
-                    <div style={{ position: "relative", width: "100%", height: 116, borderRadius: 14, background: "#F4F4F5", overflow: "hidden", display: "grid", placeItems: "center" }}>
-                      {item.image ? (
-                        <img src={item.image} alt={item.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
-                      ) : (
-                        <span style={{ fontSize: 34 }}>🍽️</span>
-                      )}
-                      {item.veg !== undefined && <span title={item.veg ? "Veg" : "Non-veg"} style={{ position: "absolute", top: 8, left: 8, width: 10, height: 10, borderRadius: "50%", background: item.veg ? "#15803D" : "#DC2626", border: "2px solid #fff", boxSizing: "border-box" }} />}
-                    </div>
-                    <div style={{ marginTop: 8, minWidth: 0 }}>
-                      <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.25, minHeight: 35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.name}</div>
+                    {showMenuImages && (
+                      <div style={{ position: "relative", width: "100%", height: 116, borderRadius: 14, background: "#F4F4F5", overflow: "hidden", display: "grid", placeItems: "center" }}>
+                        {itemImg ? (
+                          <img src={itemImg} alt={item.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                        ) : (
+                          <span style={{ fontSize: 34 }}>🍽️</span>
+                        )}
+                        {item.veg !== undefined && <span title={item.veg ? "Veg" : "Non-veg"} style={{ position: "absolute", top: 8, left: 8, width: 10, height: 10, borderRadius: "50%", background: item.veg ? "#15803D" : "#DC2626", border: "2px solid #fff", boxSizing: "border-box" }} />}
+                      </div>
+                    )}
+                    <div style={{ marginTop: showMenuImages ? 8 : 0, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+                        {!showMenuImages && item.veg !== undefined && <span style={{ marginTop: 3, flexShrink: 0 }}><VegDot veg={item.veg} /></span>}
+                        <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.25, minHeight: showMenuImages ? 35 : 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.name}</div>
+                      </div>
                       {subtitle && <div style={{ marginTop: 3, fontSize: 11, color: "#6B6B6B", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{subtitle}</div>}
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, gap: 6 }}>
                         <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 700, color: "#C2410C" }}>{inr(activeCustomerPrice(item.price))}</div>
@@ -4230,7 +4207,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                       alignItems: "center",
                       justifyContent: "center",
                       gap: 8,
-                      minHeight: 126,
+                      minHeight: showMenuImages ? 126 : 74,
                       padding: "12px 10px",
                       borderRadius: 16,
                       border: "1px solid #EEEEEE",
@@ -4240,9 +4217,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                       textAlign: "center",
                     }}
                   >
-                    <div style={{ width: 60, height: 60, borderRadius: "50%", background: pastel, display: "grid", placeItems: "center", overflow: "hidden", border: "1px solid #EEEEEE", flexShrink: 0 }}>
-                      {cat.image ? <img src={cat.image} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 26 }}>🍽️</span>}
-                    </div>
+                    {showMenuImages && (
+                      <div style={{ width: 60, height: 60, borderRadius: "50%", background: pastel, display: "grid", placeItems: "center", overflow: "hidden", border: "1px solid #EEEEEE", flexShrink: 0 }}>
+                        {cat.image ? <img src={cat.image} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 26 }}>🍽️</span>}
+                      </div>
+                    )}
                     <div style={{ minWidth: 0, width: "100%" }}>
                       <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.25, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{cat.name}</div>
                       <div style={{ marginTop: 3, fontSize: 11, fontWeight: 600, color: "#C2410C" }}>{cat.count} item{cat.count === 1 ? "" : "s"}</div>
@@ -4276,14 +4255,20 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           {filteredItems.map((item) => {
             const qty = getCartQty(cart[item.id]);
             const fav = favorites.includes(item.id);
+            const itemImg = item.image || item.imageUrl;
             return (
-              <article key={item.id} className="ep-card" style={{ position: "relative", display: "flex", width: "100%", minWidth: 0, gap: 12, padding: 12, background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, opacity: item.available ? 1 : 0.62, alignItems: "center", color: "#1F1F1F", textAlign: "left", boxSizing: "border-box" }}>
-                <div style={{ position: "relative", width: 96, height: 96, flex: "0 0 96px", borderRadius: 14, overflow: "hidden", background: "#F4F4F5", display: "grid", placeItems: "center", fontSize: 32 }}>
-                  {item.image ? <img src={item.image} alt={item.name} loading="lazy" className="keep-color" style={{ position: "absolute", inset: 0, width: 96, height: 96, objectFit: "cover", borderRadius: 14, filter: item.available ? "none" : "grayscale(1)" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
-                  {item.veg !== undefined && <div style={{ position: "absolute", top: 5, left: 5, padding: 4, borderRadius: 7, background: "#fff", display: "grid", placeItems: "center" }}><VegDot veg={item.veg} /></div>}
-                </div>
-                <div style={{ flex: 1, minWidth: 0, minHeight: 96, display: "flex", flexDirection: "column", justifyContent: "center", paddingRight: 28 }}>
-                  <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.3, marginBottom: 4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.name}</div>
+              <article key={item.id} className="ep-card" style={{ position: "relative", display: "flex", width: "100%", minWidth: 0, gap: showMenuImages ? 12 : 8, padding: showMenuImages ? 12 : "10px 12px", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, opacity: item.available ? 1 : 0.62, alignItems: "center", color: "#1F1F1F", textAlign: "left", boxSizing: "border-box" }}>
+                {showMenuImages && (
+                  <div style={{ position: "relative", width: 96, height: 96, flex: "0 0 96px", borderRadius: 14, overflow: "hidden", background: "#F4F4F5", display: "grid", placeItems: "center", fontSize: 32 }}>
+                    {itemImg ? <img src={itemImg} alt={item.name} loading="lazy" className="keep-color" style={{ position: "absolute", inset: 0, width: 96, height: 96, objectFit: "cover", borderRadius: 14, filter: item.available ? "none" : "grayscale(1)" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
+                    {item.veg !== undefined && <div style={{ position: "absolute", top: 5, left: 5, padding: 4, borderRadius: 7, background: "#fff", display: "grid", placeItems: "center" }}><VegDot veg={item.veg} /></div>}
+                  </div>
+                )}
+                <div style={{ flex: 1, minWidth: 0, minHeight: showMenuImages ? 96 : 0, display: "flex", flexDirection: "column", justifyContent: "center", paddingRight: 28 }}>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 6, marginBottom: 4 }}>
+                    {!showMenuImages && item.veg !== undefined && <span style={{ marginTop: 3, flexShrink: 0 }}><VegDot veg={item.veg} /></span>}
+                    <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.name}</div>
+                  </div>
                   {item.isBestseller && <div style={{ fontSize: 10, color: "#C2410C", fontWeight: 700, marginBottom: 3 }}>★ Bestseller</div>}
                   {item.portion && <div style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", minHeight: 24, padding: "2px 9px", borderRadius: 999, background: "#F4F4F5", color: "#1F1F1F", fontSize: 11, fontWeight: 600, marginBottom: 4 }}>{item.portion}</div>}
                   {item.desc && <div style={{ fontSize: 12, color: "#6B6B6B", lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.desc}</div>}
@@ -4420,9 +4405,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   const subtitle = [item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : null, item.portion].filter(Boolean).join(" · ");
                   return (
                     <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, padding: 12, background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, boxSizing: "border-box" }}>
-                      <div style={{ width: 56, height: 56, borderRadius: 14, background: "#F4F4F5", overflow: "hidden", flex: "0 0 56px", display: "grid", placeItems: "center" }}>
-                        {item.image ? <img src={item.image} alt={item.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 22 }}>🍽️</span>}
-                      </div>
+                      {showMenuImages && (
+                        <div style={{ width: 56, height: 56, borderRadius: 14, background: "#F4F4F5", overflow: "hidden", flex: "0 0 56px", display: "grid", placeItems: "center" }}>
+                          {(item.image || item.imageUrl) ? <img src={item.image || item.imageUrl} alt={item.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 22 }}>🍽️</span>}
+                        </div>
+                      )}
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                           {item.veg !== undefined && <span style={{ width: 8, height: 8, borderRadius: "50%", background: item.veg ? "#15803D" : "#DC2626", flexShrink: 0 }} />}
@@ -5137,7 +5124,7 @@ function BillPOSScreenInner(p) {
     try {
       const dish = mi(uid("m"), v.name, v.price, newItem.category || cats[0] || "Thali", newItem.veg, "", newItem.portion.trim(), false, true, "");
       const updatedMenu = [dish, ...(menu || [])];
-      await setDoc(doc(db, "settings", "menu"), { items: updatedMenu });
+      await setDoc(doc(db, "settings", "menu"), { items: updatedMenu }, { merge: true });
       if (p.setMenuState) p.setMenuState(updatedMenu);
       addItem(dish);
       setNewItem(emptyNew);
@@ -6853,7 +6840,7 @@ function CouponsAdmin({ coupons, onSave }) {
   );
 }
 
-function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unavail = [], toggleAvail, setMenuState, bookings, orders, markPaid, requestPinPrompt, inventory, addInventory, updateStock, deleteBooking, offersList, addOffer, removeOffer, loyaltyRules, setLoyaltyRules, loyaltyUsers, settings, setSettings, gallery, setGallery, categories, updateCategories, flashSaleItems, setFlashSaleItems, comboOffers, setComboOffers, savePromotions, coupons = [], saveCoupons }) {
+function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unavail = [], toggleAvail, setMenuState, bookings, orders, markPaid, requestPinPrompt, inventory, addInventory, updateStock, deleteBooking, offersList, addOffer, removeOffer, loyaltyRules, setLoyaltyRules, loyaltyUsers, settings, setSettings, gallery, setGallery, categories, updateCategories, flashSaleItems, setFlashSaleItems, comboOffers, setComboOffers, savePromotions, coupons = [], saveCoupons, showMenuImages = true, setShowMenuImages }) {
   const [tab, setTab] = useState("overview");
   const [filterDate, setFilterDate] = useState(toLocalISODate(Date.now()));
   const [newInv, setNewInv] = useState({ name: "", stock: "", unit: "kg" });
@@ -6985,7 +6972,7 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
         await new Promise(r => setTimeout(r, 250));
       }
       setFixProgress({ done: totalSteps, total: totalSteps, msg: "Firestore save..." });
-      await setDoc(doc(db, "settings", "menu"), { items: working });
+      await setDoc(doc(db, "settings", "menu"), { items: working }, { merge: true });
       setMenuState(working);
       setFixState("done");
     } catch (e) { console.error(e); alert("❌ Apply fail: " + e.message); setFixState("report"); }
@@ -7014,7 +7001,7 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
       return { ...m, alsoIn: also.includes(cat) ? also.filter((x) => x !== cat) : [...also, cat] };
     });
     setMenuState(updatedMenu);
-    try { await setDoc(doc(db, "settings", "menu"), { items: updatedMenu }); }
+    try { await setDoc(doc(db, "settings", "menu"), { items: updatedMenu }, { merge: true }); }
     catch (e) { console.error(e); alert("⚠️ Menu save nahi hua. Internet check karo."); }
   };
 
@@ -7069,9 +7056,9 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
   const handleSaveMenuItem = async () => {
     if (!editingItem) return;
     if (!String(newItemName).trim() || !(Number(newItemPrice) > 0)) { alert("⚠️ Naam aur sahi price daalo"); return; }
-    const updatedMenu = menu.map(m => m.id === editingItem.id ? { ...m, name: newItemName, price: Number(newItemPrice), category: newItemCat, ...(newItemImage ? { image: newItemImage } : {}) } : m);
+    const updatedMenu = menu.map(m => m.id === editingItem.id ? { ...m, name: newItemName, price: Number(newItemPrice), category: newItemCat, ...(newItemCat !== editingItem.category ? { categoryOverride: true } : {}), ...(newItemImage ? { image: newItemImage } : {}) } : m);
     setMenuState(updatedMenu);
-    try { await setDoc(doc(db, "settings", "menu"), { items: updatedMenu }); } catch (e) { alert("⚠️ Failed to save"); }
+    try { await setDoc(doc(db, "settings", "menu"), { items: updatedMenu }, { merge: true }); } catch (e) { alert("⚠️ Failed to save"); }
     setEditingItem(null); setNewItemImage("");
   };
   const [autoImgMsg, setAutoImgMsg] = useState("");
@@ -7108,18 +7095,18 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
     if (n > 0) {
       const updated = menu.map((m) => (found[m.id] ? { ...m, image: found[m.id] } : m));
       setMenuState(updated);
-      try { await setDoc(doc(db, "settings", "menu"), { items: updated }); alert("✅ " + n + " items ki photo lag gayi"); }
+      try { await setDoc(doc(db, "settings", "menu"), { items: updated }, { merge: true }); alert("✅ " + n + " items ki photo lag gayi"); }
       catch (e) { alert("⚠️ Save nahi hua: " + e.message); }
     }
     setAutoImgMsg("");
   };
-  const handleDeleteMenuItem = async (id) => { if (window.confirm("Delete this item?")) { const u = menu.filter(m => m.id !== id); setMenuState(u); try { await setDoc(doc(db, "settings", "menu"), { items: u }); } catch (e) { console.error(e); alert("⚠️ Menu save nahi hua. Internet check karo."); } } };
+  const handleDeleteMenuItem = async (id) => { if (window.confirm("Delete this item?")) { const u = menu.filter(m => m.id !== id); setMenuState(u); try { await setDoc(doc(db, "settings", "menu"), { items: u }, { merge: true }); } catch (e) { console.error(e); alert("⚠️ Menu save nahi hua. Internet check karo."); } } };
   const handleAddNewDish = async () => {
     if (!addMenuName.trim() || !addMenuPrice) { alert("Enter name and price"); return; }
     const newDish = mi(uid("m"), addMenuName.trim(), Number(addMenuPrice), addMenuCat, addMenuVeg, addMenuDesc.trim(), "", false, true, addMenuImage.trim());
     const u = [newDish, ...menu];
     setMenuState(u);
-    try { await setDoc(doc(db, "settings", "menu"), { items: u }); } catch (e) { }
+    try { await setDoc(doc(db, "settings", "menu"), { items: u }, { merge: true }); } catch (e) { }
     setAddMenuName(""); setAddMenuPrice(""); setAddMenuDesc(""); setAddMenuImage("");
     alert("✅ Dish added!");
   };
@@ -7372,7 +7359,7 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
               if (!window.confirm(missing.length + " purane items wapas jodne hain? Abhi ke " + menu.length + " items waise hi rahenge.")) return;
               try { const blob = new Blob([JSON.stringify(menu, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "menu-backup-" + Date.now() + ".json"; a.click(); } catch (e) { console.error(e); }
               const merged = [...menu, ...missing];
-              try { await setDoc(doc(db, "settings", "menu"), { items: merged }); setMenuState(merged); alert("✅ " + missing.length + " items wapas aa gaye. Total: " + merged.length); }
+              try { await setDoc(doc(db, "settings", "menu"), { items: merged }, { merge: true }); setMenuState(merged); alert("✅ " + missing.length + " items wapas aa gaye. Total: " + merged.length); }
               catch (e) { console.error(e); alert("⚠️ Save nahi hua: " + e.message); }
             }} style={{ width: '100%', background: '#2E7D32', color: '#fff', border: 'none', borderRadius: 12, padding: '14px 16px', fontWeight: 800, cursor: 'pointer', marginBottom: 16 }}>♻️ Purane items wapas jodo</button>
             <button onClick={autoImagesAll} disabled={!!autoImgMsg} style={{ width: '100%', background: COLORS.info, color: '#fff', border: 'none', borderRadius: 12, padding: '14px 16px', fontWeight: 800, cursor: autoImgMsg ? 'wait' : 'pointer', marginBottom: 16 }}>{autoImgMsg || "🖼️ Auto image lagao (sabhi items)"}</button>
@@ -7384,6 +7371,26 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
               </div>
               <button onClick={toggleVegMode} style={{ background: settings?.vegMode ? COLORS.sage : COLORS.paper2, color: settings?.vegMode ? '#fff' : COLORS.ink, border: 'none', borderRadius: 20, padding: '10px 20px', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                 {settings?.vegMode ? '✅ ON' : '⚪ OFF'}
+              </button>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, background: showMenuImages ? COLORS.sageLight : '#fff', border: `1.5px solid ${showMenuImages ? COLORS.sage : COLORS.line}`, borderRadius: 14, padding: '14px 16px', marginBottom: 20 }}>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 16 }}>🖼️ Show Menu Images</div>
+                <div style={{ fontSize: 12, color: COLORS.textLight, marginTop: 2 }}>OFF karne par Customer QR Menu aur POS cards se images hide ho jayengi (URLs database me safe rahenge)</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showMenuImages}
+                onClick={async () => {
+                  const next = !showMenuImages;
+                  if (setShowMenuImages) setShowMenuImages(next);
+                  try { await setDoc(doc(db, "settings", "menu"), { showMenuImages: next }, { merge: true }); }
+                  catch (e) { console.error(e); alert("⚠️ Save nahi hua. Internet check karo."); }
+                }}
+                style={{ background: showMenuImages ? COLORS.sage : COLORS.paper2, color: showMenuImages ? '#fff' : COLORS.ink, border: 'none', borderRadius: 20, padding: '10px 20px', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}
+              >
+                {showMenuImages ? '✅ ON' : '⚪ OFF'}
               </button>
             </div>
             <h3 style={{ marginTop: 0, marginBottom: 16 }}>📂 Categories</h3>
@@ -7475,7 +7482,7 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
                 <h3 style={{ marginTop: 0 }}>Edit Item</h3>
                 <input type="text" value={newItemName} onChange={e => setNewItemName(e.target.value)} style={{ ...inputStyle, marginBottom: 12 }} />
                 <input type="number" value={newItemPrice} onChange={e => setNewItemPrice(e.target.value)} style={{ ...inputStyle, marginBottom: 12 }} />
-                <select value={newItemCat} onChange={e => setNewItemCat(e.target.value)} style={{ ...inputStyle, marginBottom: 12 }}>{categories.map(c => <option key={c} value={c}>{c}</option>)}</select>
+                <select value={newItemCat} onChange={e => setNewItemCat(e.target.value)} style={{ ...inputStyle, marginBottom: 12 }}>{sortCategoriesByOrder([...STRUCTURED_CATEGORIES, ...categories, newItemCat]).map(c => <option key={c} value={c}>{c}</option>)}</select>
 <div style={{ marginBottom: 20 }}>
   <ImageUploadButton 
     currentImage={newItemImage} 
@@ -8294,6 +8301,7 @@ function RestaurantApp() {
   }, []);
   const [menu, setMenuState] = useState(DEFAULT_MENU);
   const [cabinPricing, setCabinPricing] = useState(DEFAULT_CABIN_PRICING);
+  const [showMenuImages, setShowMenuImages] = useState(true);
   const [unavail, setUnavail] = useState([]);
     const menuEff = useMemo(() => menu.map((m) => ({ ...m, available: !unavail.includes(m.id) })), [menu, unavail]);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -8586,6 +8594,7 @@ function RestaurantApp() {
         if (!snap.exists()) return;
         const menuSettings = snap.data();
         setCabinPricing(normalizeCabinPricing(menuSettings.cabinPricing));
+        setShowMenuImages(typeof menuSettings.showMenuImages === "boolean" ? menuSettings.showMenuImages : true);
         const items = menuSettings.items;
         if (Array.isArray(items) && items.length > 0) setMenuState(items.map(withDishImage));
       }, (e) => console.error("menu listener:", e));
@@ -8663,6 +8672,7 @@ function RestaurantApp() {
         if (ds.id === "menu") {
           menuFound = true;  // 🆕 Mark karo ki menu exists
           setCabinPricing(normalizeCabinPricing(data.cabinPricing));
+          setShowMenuImages(typeof data.showMenuImages === "boolean" ? data.showMenuImages : true);
           if (data.items && Array.isArray(data.items) && data.items.length > 0) {
             console.log("📦 Using Firestore menu:", data.items.length, "items");
                         setMenuState(data.items.map(withDishImage));
@@ -8670,7 +8680,7 @@ function RestaurantApp() {
             console.log("📦 Firestore menu old/empty. Using DEFAULT_MENU:", DEFAULT_MENU.length, "items");
             setMenuState(DEFAULT_MENU);
             const activeMenu = DEFAULT_MENU;
-setDoc(doc(db, "settings", "menu"), { items: activeMenu }).catch(console.error);
+setDoc(doc(db, "settings", "menu"), { items: activeMenu }, { merge: true }).catch(console.error);
           }
         }
         
@@ -8713,7 +8723,7 @@ setDoc(doc(db, "settings", "menu"), { items: activeMenu }).catch(console.error);
 
         console.log("📦 No menu in Firestore. Saving DEFAULT_MENU:", DEFAULT_MENU.length, "items");
         const activeMenu = DEFAULT_MENU;
-setDoc(doc(db, "settings", "menu"), { items: activeMenu }).catch(console.error);
+setDoc(doc(db, "settings", "menu"), { items: activeMenu }, { merge: true }).catch(console.error);
       }
       
     } catch (e) { 
@@ -8915,6 +8925,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
           menu={currentMenu}
           priceFor={tableQrPriceFor}
           onScreenChange={changeCustomerScreen}
+          showMenuImages={showMenuImages}
         />
       </div>
     );
@@ -8942,7 +8953,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   
   {role === "customer" && (
     <div style={tableQrLandingActive ? { display: "none" } : undefined} aria-hidden={tableQrLandingActive}>
-      <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} cabinPricing={cabinPricing} tableQrEntry={tableQrEntry && !tableQrLandingActive} customerScreen={customerScreen} onCustomerScreenChange={changeCustomerScreen} /></ErrorBoundary>
+      <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} cabinPricing={cabinPricing} tableQrEntry={tableQrEntry && !tableQrLandingActive} customerScreen={customerScreen} onCustomerScreenChange={changeCustomerScreen} showMenuImages={showMenuImages} /></ErrorBoundary>
     </div>
   )}
   {tableQrLandingActive && (
@@ -8954,13 +8965,14 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
         menu={currentMenu}
         priceFor={tableQrPriceFor}
         onScreenChange={changeCustomerScreen}
+        showMenuImages={showMenuImages}
       />
     </div>
   )}
   
   {role === "staff" && <ErrorBoundary key="staff"><StaffView menu={currentMenu} orders={orders} placeOrder={placeOrder} categories={currentCategories} setMenuState={setMenuState} advanceStatus={advanceStatus} requestPinPrompt={requestPinPrompt} calls={calls} resolveCall={resolveCall} cancelOrderByStaff={cancelOrderByStaff} settings={settings} /></ErrorBoundary>}
   
-  {role === "admin" && <ErrorBoundary key="admin"><AdminView staffRole={staffRole} dussehraMenu={dussehraMenu} saveDussehraMenu={saveDussehraMenu} menu={menu} unavail={unavail} toggleAvail={toggleAvail} setMenuState={setMenuState} bookings={bookings} orders={orders} markPaid={markPaid} requestPinPrompt={requestPinPrompt} inventory={inventory} addInventory={addInventory} updateStock={updateStock} deleteBooking={deleteBooking} offersList={offersList} addOffer={addOffer} removeOffer={removeOffer} loyaltyRules={loyaltyRules} setLoyaltyRules={saveLoyaltyRules} loyaltyUsers={loyaltyUsers} settings={settings} setSettings={setSettings} gallery={gallery} setGallery={setGallery} categories={categories} updateCategories={updateCategories} flashSaleItems={flashSaleItems} setFlashSaleItems={setFlashSaleItems} comboOffers={comboOffers} setComboOffers={setComboOffers} savePromotions={savePromotions} coupons={coupons} saveCoupons={saveCoupons} /></ErrorBoundary>}
+  {role === "admin" && <ErrorBoundary key="admin"><AdminView staffRole={staffRole} dussehraMenu={dussehraMenu} saveDussehraMenu={saveDussehraMenu} menu={menu} unavail={unavail} toggleAvail={toggleAvail} setMenuState={setMenuState} bookings={bookings} orders={orders} markPaid={markPaid} requestPinPrompt={requestPinPrompt} inventory={inventory} addInventory={addInventory} updateStock={updateStock} deleteBooking={deleteBooking} offersList={offersList} addOffer={addOffer} removeOffer={removeOffer} loyaltyRules={loyaltyRules} setLoyaltyRules={saveLoyaltyRules} loyaltyUsers={loyaltyUsers} settings={settings} setSettings={setSettings} gallery={gallery} setGallery={setGallery} categories={categories} updateCategories={updateCategories} flashSaleItems={flashSaleItems} setFlashSaleItems={setFlashSaleItems} comboOffers={comboOffers} setComboOffers={setComboOffers} savePromotions={savePromotions} coupons={coupons} saveCoupons={saveCoupons} showMenuImages={showMenuImages} setShowMenuImages={setShowMenuImages} /></ErrorBoundary>}
   
   {/* (Removed unreachable fallback — role is always one of customer/staff/admin) */}
 </div>
