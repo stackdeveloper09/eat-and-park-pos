@@ -78,7 +78,7 @@ function validateAction(action) {
   return null;
 }
 
-function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0, orders = [], bookings = [], lowStockItems = [], onSendOwnerHealthReport }) {
+function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0, orders = [], bookings = [], lowStockItems = [], onSendOwnerHealthReport, inBilling = false }) {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -90,11 +90,12 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
 
   const panelStyle = useMemo(() => ({
     position: "fixed",
-    right: isMobile ? 10 : 22,
-    bottom: isMobile ? 78 : 22,
-    zIndex: 300,
+    left: isMobile ? 10 : 18,
+    right: "auto",
+    bottom: isMobile ? (inBilling ? 210 : 76) : 18,
+    zIndex: 1300,
     width: isMobile ? "min(420px, calc(100vw - 20px))" : 400,
-    maxHeight: isMobile ? "min(72dvh, 620px)" : "min(690px, calc(100dvh - 48px))",
+    maxHeight: isMobile ? "min(68dvh, 560px)" : "min(660px, calc(100dvh - 48px))",
     display: "flex",
     flexDirection: "column",
     overflow: "hidden",
@@ -103,7 +104,7 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
     background: C.card,
     color: C.ink,
     boxShadow: "0 18px 60px rgba(0,0,0,.32)",
-  }), [C, isMobile]);
+  }), [C, isMobile, inBilling]);
 
   const sendMessage = async (event) => {
     event.preventDefault();
@@ -283,7 +284,35 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
         </section>
       )}
       {!isOpen && (
-        <button type="button" aria-label="Open Eat & Park Management Agent" onClick={() => setIsOpen(true)} style={{ position: "fixed", left: isMobile ? 14 : 24, right: "auto", bottom: isMobile ? 14 : 24, zIndex: 300, minHeight: 48, padding: "10px 15px", border: "1px solid rgba(255,255,255,.25)", borderRadius: 24, background: "linear-gradient(135deg,#D96B27,#B94D19)", color: "#fff", fontWeight: 900, fontSize: 12, boxShadow: "0 8px 24px rgba(0,0,0,.24)", cursor: "pointer" }}>✦ Agent</button>
+        <button
+          type="button"
+          aria-label="Open Eat & Park Management Agent"
+          title="Open Eat & Park Agent"
+          onClick={() => setIsOpen(true)}
+          style={{
+            position: "fixed",
+            left: isMobile ? 10 : 12,
+            right: "auto",
+            bottom: isMobile ? (inBilling ? 210 : 74) : 12,
+            zIndex: 1100,
+            width: isMobile ? 38 : 36,
+            height: isMobile ? 38 : 36,
+            padding: 0,
+            display: "grid",
+            placeItems: "center",
+            border: "1px solid rgba(255,255,255,.32)",
+            borderRadius: "14px 14px 14px 3px",
+            background: "linear-gradient(135deg,#D96B27,#B94D19)",
+            color: "#fff",
+            fontWeight: 900,
+            fontSize: 16,
+            lineHeight: 1,
+            boxShadow: "0 6px 18px rgba(0,0,0,.28)",
+            cursor: "pointer",
+          }}
+        >
+          ✦
+        </button>
       )}
     </>
   );

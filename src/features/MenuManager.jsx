@@ -1,5 +1,5 @@
 import React, { Component, useEffect, useMemo, useRef, useState } from "react";
-import { doc, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { doc, onSnapshot, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
 import {
   STRUCTURED_CATEGORIES,
@@ -7,6 +7,8 @@ import {
   buildCategoryMigrationPreview,
   sortCategoriesByOrder,
 } from "../lib/menuCategories";
+import { resolveBulkFavoriteTarget } from "../lib/menuBookHelpers";
+import { resolveCategoryMeta } from "../lib/inventoryHelpers";
 
 const cardStyle = {
   background: "#151B2B",
@@ -195,6 +197,12 @@ const DEFAULT_CABIN_PRICING = {
 function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEnabled = true, parcelMarkupPercent = 10, onSaveParcelPricing, cabinPricing = DEFAULT_CABIN_PRICING, onSaveCabinPricing, showMenuImages = true, onSaveShowMenuImages }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
+  const [dietFilter, setDietFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [collapsedCategories, setCollapsedCategories] = useState(() => new Set());
+  const [bulkMoveCategory, setBulkMoveCategory] = useState("");
+  const [categoryMeta, setCategoryMeta] = useState({});
   const [draft, setDraft] = useState({ name: "", category: "", price: "", veg: true });
   const [variantsText, setVariantsText] = useState("");
   const [addonsText, setAddonsText] = useState("");
@@ -223,6 +231,13 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   }, [showMenuImages]);
 
   useEffect(() => {
+    return onSnapshot(doc(db, "vendorSettings", "main"), (snapshot) => {
+      const data = snapshot.exists() ? snapshot.data() : {};
+      setCategoryMeta(data.categoryMeta && typeof data.categoryMeta === "object" ? data.categoryMeta : {});
+    }, () => {});
+  }, []);
+
+  useEffect(() => {
     setParcelMarkupDraftEnabled(parcelMarkupEnabled !== false);
     setParcelMarkupDraftPercent(String(parcelMarkupPercent ?? 10));
   }, [parcelMarkupEnabled, parcelMarkupPercent]);
@@ -244,12 +259,41 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     () => sortCategoriesByOrder([...STRUCTURED_CATEGORIES, ...menu.map((item) => item.category).filter(Boolean)]),
     [menu],
   );
+  const categoryCounts = useMemo(() => {
+    const counts = { All: menu.length };
+    menu.forEach((item) => {
+      const cat = item.category || "Uncategorized";
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+    return counts;
+  }, [menu]);
   const filteredMenu = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return menu.filter((item) => (category === "All" || item.category === category)
-      && (!term || String(item.name || "").toLowerCase().includes(term)));
-  }, [category, menu, search]);
-  const selectedCount = menu.filter((item) => selectedIds.has(item.id)).length;
+    return menu.filter((item) => {
+      const isVeg = item.veg !== false && item.isVeg !== false;
+      const isAvailable = item.available !== false;
+      if (category !== "All" && (item.category || "Uncategorized") !== category) return false;
+      if (dietFilter === "veg" && !isVeg) return false;
+      if (dietFilter === "non-veg" && isVeg) return false;
+      if (statusFilter === "available" && !isAvailable) return false;
+      if (statusFilter === "out" && isAvailable) return false;
+      if (favoritesOnly && item.favorite !== true) return false;
+      if (term && !String(item.name || "").toLowerCase().includes(term)) return false;
+      return true;
+    });
+  }, [category, menu, search, dietFilter, statusFilter, favoritesOnly]);
+  const groupedFilteredCategories = useMemo(() => {
+    const byCat = new Map();
+    filteredMenu.forEach((item) => {
+      const cat = item.category || "Uncategorized";
+      if (!byCat.has(cat)) byCat.set(cat, []);
+      byCat.get(cat).push(item);
+    });
+    const orderedNames = sortCategoriesByOrder([...byCat.keys()]);
+    return orderedNames.map((name) => ({ name, items: byCat.get(name) || [] }));
+  }, [filteredMenu]);
+  const selectedItemsList = useMemo(() => menu.filter((item) => selectedIds.has(item.id)), [menu, selectedIds]);
+  const selectedCount = selectedItemsList.length;
   const allFilteredSelected = filteredMenu.length > 0 && filteredMenu.every((item) => selectedIds.has(item.id));
   const toggleAddonPreset = (value, setValue, preset) => {
     const entries = String(value || "").split(",").map((entry) => entry.trim()).filter(Boolean);
@@ -676,6 +720,75 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     }
   };
 
+  const toggleFavorite = async (item) => {
+    if (busy) return;
+    const nextFav = item.favorite !== true;
+    setBusy(`favorite-${item.id}`);
+    setError("");
+    setNotice("");
+    try {
+      await updateItem(item.id, { favorite: nextFav });
+      setNotice(`${item.name} ${nextFav ? "pinned to" : "removed from"} Fast-Moving Favorites.`);
+    } catch (caught) {
+      console.error("Could not toggle favorite:", caught);
+      setError(`Could not update favorite: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const applyBulkItemUpdate = async (label, mapper) => {
+    if (!selectedItemsList.length || busy) return;
+    setBusy("bulk-update");
+    setError("");
+    setNotice("");
+    try {
+      const idSet = new Set(selectedItemsList.map((item) => item.id));
+      const next = menu.map((item) => (idSet.has(item.id) ? mapper(item) : item));
+      await persistItems(next, "update");
+      setNotice(`${label} for ${selectedItemsList.length} item${selectedItemsList.length === 1 ? "" : "s"}.`);
+    } catch (caught) {
+      console.error("Bulk item update failed:", caught);
+      setError(`Could not update selected items: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const bulkMoveToCategory = async () => {
+    const target = bulkMoveCategory.trim();
+    if (!target || !selectedItemsList.length || busy) return;
+    await applyBulkItemUpdate(`Moved to "${target}"`, (item) => ({
+      ...item,
+      category: target,
+      categoryOverride: true,
+    }));
+  };
+
+  const bulkSetAvailability = async (available) => {
+    await applyBulkItemUpdate(
+      available ? "Marked Available" : "Marked Unavailable",
+      (item) => ({ ...item, available }),
+    );
+  };
+
+  const bulkToggleFavorites = async () => {
+    const targetFav = resolveBulkFavoriteTarget(selectedItemsList);
+    await applyBulkItemUpdate(
+      targetFav ? "Pinned as Fast-Moving" : "Removed from Fast-Moving",
+      (item) => ({ ...item, favorite: targetFav }),
+    );
+  };
+
+  const toggleCategoryAccordion = (catName) => {
+    setCollapsedCategories((previous) => {
+      const next = new Set(previous);
+      if (next.has(catName)) next.delete(catName);
+      else next.add(catName);
+      return next;
+    });
+  };
+
   const toggleCabinTable = (tableNumber) => {
     const alreadySelected = cabinPricingDraft.cabinTables.includes(tableNumber);
     if (!alreadySelected && cabinPricingDraft.cabinTables.length >= 4) {
@@ -911,94 +1024,372 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
         </form>
 
         <section style={{ ...cardStyle, display: "grid", gap: 10 }}>
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(200px, 1fr) 220px", gap: 8 }}>
-            <input aria-label="Search dishes" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search dish name…" style={inputStyle} />
-            <select aria-label="Filter menu category" value={category} onChange={(event) => setCategory(event.target.value)} style={inputStyle}>
-              {categories.map((value) => <option key={value} value={value}>{value}</option>)}
-            </select>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", color: C.gray, fontSize: 12 }}>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontWeight: 800, cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={allFilteredSelected}
-                disabled={!filteredMenu.length || busy !== ""}
-                onChange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  setSelectedIds((previous) => {
-                    const updated = new Set(previous);
-                    filteredMenu.forEach((item) => checked ? updated.add(item.id) : updated.delete(item.id));
-                    return updated;
-                  });
-                }}
-              />
-              Select All (filtered)
-            </label>
-            <span>{filteredMenu.length} shown · {selectedCount} selected</span>
-          </div>
-          <div style={{ display: "grid", gap: 7 }}>
-            {filteredMenu.map((item) => {
-              const diet = item.veg === false || item.isVeg === false ? "Non-veg" : "Veg";
-              const locked = busy !== "";
+          {/* Horizontal scrollable category filter bar */}
+          <nav aria-label="Category filter bar" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4 }}>
+            {categories.map((catName) => {
+              const active = category === catName;
+              const count = categoryCounts[catName] ?? 0;
               return (
-                <article key={item.id} style={{ display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr)" : "auto minmax(0, 1fr) auto", gap: 9, alignItems: "center", padding: 10, border: `1px solid ${C.line}`, borderRadius: 9, background: C.bg }}>
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${item.name}`}
-                    checked={selectedIds.has(item.id)}
-                    disabled={locked}
-                    onChange={(event) => {
-                      const checked = event.currentTarget.checked;
-                      setSelectedIds((previous) => {
-                        const updated = new Set(previous);
-                        if (checked) updated.add(item.id);
-                        else updated.delete(item.id);
-                        return updated;
-                      });
+                <button
+                  key={catName}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setCategory(catName)}
+                  style={{
+                    ...buttonStyle,
+                    minHeight: 32,
+                    padding: "5px 11px",
+                    borderRadius: 999,
+                    fontSize: 11,
+                    whiteSpace: "nowrap",
+                    background: active ? C.gold : "#101827",
+                    borderColor: active ? C.gold : "#30394c",
+                    color: active ? "#111827" : "#E2E8F0",
+                  }}
+                >
+                  {catName} <span style={{ opacity: 0.78 }}>({count})</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Search + combined filter chips */}
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(220px, 1fr) auto", gap: 8, alignItems: "center" }}>
+            <input aria-label="Search dishes" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search dish name…" style={inputStyle} />
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                aria-pressed={dietFilter === "all" && statusFilter === "all" && !favoritesOnly}
+                onClick={() => { setDietFilter("all"); setStatusFilter("all"); setFavoritesOnly(false); }}
+                style={{
+                  ...buttonStyle,
+                  minHeight: 30,
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  background: dietFilter === "all" && statusFilter === "all" && !favoritesOnly ? C.gold : "#101827",
+                  borderColor: dietFilter === "all" && statusFilter === "all" && !favoritesOnly ? C.gold : "#30394c",
+                  color: dietFilter === "all" && statusFilter === "all" && !favoritesOnly ? "#111827" : "#E2E8F0",
+                }}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                aria-pressed={dietFilter === "veg"}
+                onClick={() => setDietFilter((current) => (current === "veg" ? "all" : "veg"))}
+                style={{
+                  ...buttonStyle,
+                  minHeight: 30,
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  background: dietFilter === "veg" ? "#14532D" : "#101827",
+                  borderColor: dietFilter === "veg" ? "#22C55E" : "#30394c",
+                  color: dietFilter === "veg" ? "#DCFCE7" : "#E2E8F0",
+                }}
+              >
+                🟢 Veg
+              </button>
+              <button
+                type="button"
+                aria-pressed={dietFilter === "non-veg"}
+                onClick={() => setDietFilter((current) => (current === "non-veg" ? "all" : "non-veg"))}
+                style={{
+                  ...buttonStyle,
+                  minHeight: 30,
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  background: dietFilter === "non-veg" ? "#7F1D1D" : "#101827",
+                  borderColor: dietFilter === "non-veg" ? "#EF4444" : "#30394c",
+                  color: dietFilter === "non-veg" ? "#FEE2E2" : "#E2E8F0",
+                }}
+              >
+                🔴 Non-Veg
+              </button>
+              <button
+                type="button"
+                aria-pressed={statusFilter === "available"}
+                onClick={() => setStatusFilter((current) => (current === "available" ? "all" : "available"))}
+                style={{
+                  ...buttonStyle,
+                  minHeight: 30,
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  background: statusFilter === "available" ? "#166534" : "#101827",
+                  borderColor: statusFilter === "available" ? "#4ADE80" : "#30394c",
+                  color: statusFilter === "available" ? "#DCFCE7" : "#E2E8F0",
+                }}
+              >
+                Available
+              </button>
+              <button
+                type="button"
+                aria-pressed={statusFilter === "out"}
+                onClick={() => setStatusFilter((current) => (current === "out" ? "all" : "out"))}
+                style={{
+                  ...buttonStyle,
+                  minHeight: 30,
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  background: statusFilter === "out" ? "#7C2D12" : "#101827",
+                  borderColor: statusFilter === "out" ? "#FB923C" : "#30394c",
+                  color: statusFilter === "out" ? "#FFEDD5" : "#E2E8F0",
+                }}
+              >
+                Out of Stock
+              </button>
+              <button
+                type="button"
+                aria-pressed={favoritesOnly}
+                onClick={() => setFavoritesOnly((current) => !current)}
+                style={{
+                  ...buttonStyle,
+                  minHeight: 30,
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  background: favoritesOnly ? "#713F12" : "#101827",
+                  borderColor: favoritesOnly ? "#FACC15" : "#30394c",
+                  color: favoritesOnly ? "#FEF08A" : "#E2E8F0",
+                }}
+              >
+                ⭐ Favorites / Fast-Moving
+              </button>
+            </div>
+          </div>
+
+          {/* Selection & accordion controls */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", color: C.gray, fontSize: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontWeight: 800, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={allFilteredSelected}
+                  disabled={!filteredMenu.length || busy !== ""}
+                  onChange={(event) => {
+                    const checked = event.currentTarget.checked;
+                    setSelectedIds((previous) => {
+                      const updated = new Set(previous);
+                      filteredMenu.forEach((item) => (checked ? updated.add(item.id) : updated.delete(item.id)));
+                      return updated;
+                    });
+                  }}
+                />
+                Select All (in filter)
+              </label>
+              <span>{filteredMenu.length} shown · {groupedFilteredCategories.length} categories · {selectedCount} selected</span>
+            </div>
+            {groupedFilteredCategories.length > 1 && (
+              <div style={{ display: "flex", gap: 6 }}>
+                <button type="button" onClick={() => setCollapsedCategories(new Set())} style={{ ...buttonStyle, minHeight: 28, padding: "3px 9px", fontSize: 10 }}>Expand All</button>
+                <button type="button" onClick={() => setCollapsedCategories(new Set(groupedFilteredCategories.map((group) => group.name)))} style={{ ...buttonStyle, minHeight: 28, padding: "3px 9px", fontSize: 10 }}>Collapse All</button>
+              </div>
+            )}
+          </div>
+
+          {/* Sticky contextual Bulk Item Action Bar */}
+          {selectedCount > 0 && (
+            <div
+              role="region"
+              aria-label="Bulk actions for selected items"
+              style={{
+                position: "sticky",
+                top: 6,
+                zIndex: 40,
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                flexWrap: "wrap",
+                padding: "9px 11px",
+                borderRadius: 10,
+                border: "1px solid #F97316",
+                background: "#1E293B",
+                boxShadow: "0 10px 26px rgba(0,0,0,0.45)",
+              }}
+            >
+              <strong style={{ color: "#FDBA74", fontSize: 12 }}>{selectedCount} selected</strong>
+              <button
+                type="button"
+                disabled={busy !== ""}
+                onClick={() => setSelectedIds((previous) => {
+                  const next = new Set(previous);
+                  filteredMenu.forEach((item) => next.add(item.id));
+                  return next;
+                })}
+                style={{ ...buttonStyle, minHeight: 30, padding: "4px 9px", fontSize: 11 }}
+              >
+                Select All (in filter)
+              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <select
+                  aria-label="Move selected items to category"
+                  value={bulkMoveCategory}
+                  onChange={(event) => setBulkMoveCategory(event.target.value)}
+                  style={{ ...inputStyle, width: 165, padding: "5px 8px", fontSize: 11 }}
+                >
+                  <option value="">Move to Category…</option>
+                  {categoryOptions.map((optionCategory) => (
+                    <option key={optionCategory} value={optionCategory}>{optionCategory}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!bulkMoveCategory || busy !== ""}
+                  onClick={() => void bulkMoveToCategory()}
+                  style={{ ...buttonStyle, minHeight: 30, padding: "4px 9px", fontSize: 11, opacity: !bulkMoveCategory || busy !== "" ? 0.55 : 1 }}
+                >
+                  Move
+                </button>
+              </div>
+              <button type="button" disabled={busy !== ""} onClick={() => void bulkSetAvailability(true)} style={{ ...buttonStyle, minHeight: 30, padding: "4px 9px", fontSize: 11, borderColor: C.green, color: "#86EFAC" }}>Mark Available</button>
+              <button type="button" disabled={busy !== ""} onClick={() => void bulkSetAvailability(false)} style={{ ...buttonStyle, minHeight: 30, padding: "4px 9px", fontSize: 11, borderColor: "#FB923C", color: "#FED7AA" }}>Mark Unavailable</button>
+              <button type="button" disabled={busy !== ""} onClick={() => void bulkToggleFavorites()} style={{ ...buttonStyle, minHeight: 30, padding: "4px 9px", fontSize: 11, borderColor: "#FACC15", color: "#FEF08A" }}>⭐ Toggle Fast-Moving</button>
+              <button type="button" disabled={busy !== ""} onClick={() => void deleteSelected()} style={{ ...buttonStyle, minHeight: 30, padding: "4px 9px", fontSize: 11, background: C.red, borderColor: C.red, color: "#fff" }}>
+                {busy === "delete-selected" ? "Deleting…" : `Delete Selected (${selectedCount})`}
+              </button>
+              <button type="button" disabled={busy !== ""} onClick={() => setSelectedIds(new Set())} style={{ ...buttonStyle, minHeight: 30, padding: "4px 9px", fontSize: 11, borderColor: "#64748B", color: "#CBD5E1" }}>Clear</button>
+            </div>
+          )}
+
+          {/* Collapsible Category Accordions */}
+          <div style={{ display: "grid", gap: 10 }}>
+            {groupedFilteredCategories.map((group) => {
+              const forceOpen = Boolean(search.trim()) || category !== "All";
+              const isOpen = forceOpen || !collapsedCategories.has(group.name);
+              return (
+                <div key={group.name} style={{ border: `1px solid ${C.line}`, borderRadius: 11, overflow: "hidden", background: "#0F172A" }}>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleCategoryAccordion(group.name)}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      padding: "10px 12px",
+                      border: 0,
+                      background: "#1E293B",
+                      color: "#F8FAFC",
+                      font: "inherit",
+                      fontSize: 13,
+                      fontWeight: 800,
+                      cursor: "pointer",
+                      textAlign: "left",
                     }}
-                  />
-                  <div style={{ minWidth: 0 }}>
-                    <strong style={{ display: "block", overflowWrap: "anywhere", color: C.ink }}>{item.favorite ? "⭐ " : ""}{item.name || "Unnamed dish"}</strong>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4, color: C.gray, fontSize: 11, alignItems: "center" }}>
-                      <span>{item.category || "Uncategorized"}</span>
-                      {item.categoryOverride === true && (
-                        <span style={{ padding: "1px 6px", borderRadius: 999, border: "1px solid #60A5FA", color: "#93C5FD", fontSize: 10, fontWeight: 700 }}>Manual</span>
-                      )}
-                      <span>{diet === "Veg" ? "🟢 Veg" : "🔴 Non-veg"}</span>
-                      <strong style={{ color: C.gold }}>₹{Number(item.price || 0).toFixed(2)}</strong>
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                      <span aria-hidden="true" style={{ fontSize: 11, color: "#94A3B8" }}>{isOpen ? "▼" : "▸"}</span>
+                      {(() => {
+                        const meta = resolveCategoryMeta(group.name, categoryMeta);
+                        return categoryMeta[group.name] ? (
+                          <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: 6, background: meta.color, display: "inline-grid", placeItems: "center", fontSize: 11 }}>{meta.icon}</span>
+                        ) : null;
+                      })()}
+                      <span style={{ overflowWrap: "anywhere" }}>{group.name}</span>
+                      <span style={{ padding: "2px 8px", borderRadius: 999, background: "#0F172A", border: "1px solid #334155", color: "#FDBA74", fontSize: 10, fontWeight: 800 }}>
+                        {group.items.length}
+                      </span>
+                    </span>
+                    <span style={{ fontSize: 11, color: "#94A3B8", fontWeight: 600 }}>{isOpen ? "Hide" : "Show"}</span>
+                  </button>
+                  {isOpen && (
+                    <div style={{ display: "grid", gap: 7, padding: 8 }}>
+                      {group.items.map((item) => {
+                        const diet = item.veg === false || item.isVeg === false ? "Non-veg" : "Veg";
+                        const locked = busy !== "";
+                        const isFav = item.favorite === true;
+                        return (
+                          <article key={item.id} style={{ display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr)" : "auto minmax(0, 1fr) auto", gap: 9, alignItems: "center", padding: 10, border: `1px solid ${C.line}`, borderRadius: 9, background: C.bg }}>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${item.name}`}
+                              checked={selectedIds.has(item.id)}
+                              disabled={locked}
+                              onChange={(event) => {
+                                const checked = event.currentTarget.checked;
+                                setSelectedIds((previous) => {
+                                  const updated = new Set(previous);
+                                  if (checked) updated.add(item.id);
+                                  else updated.delete(item.id);
+                                  return updated;
+                                });
+                              }}
+                            />
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                <button
+                                  type="button"
+                                  disabled={locked}
+                                  aria-pressed={isFav}
+                                  aria-label={isFav ? `Remove ${item.name} from Fast-Moving Favorites` : `Pin ${item.name} as Fast-Moving Favorite`}
+                                  title={isFav ? "Pinned in Fast-Moving Favorites (tap to remove)" : "Pin to Fast-Moving Favorites on billing screen"}
+                                  onClick={() => void toggleFavorite(item)}
+                                  style={{
+                                    border: "none",
+                                    background: "transparent",
+                                    padding: 0,
+                                    fontSize: 17,
+                                    lineHeight: 1,
+                                    color: isFav ? "#FACC15" : "#64748B",
+                                    cursor: locked ? "wait" : "pointer",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {isFav ? "★" : "☆"}
+                                </button>
+                                <strong style={{ display: "block", overflowWrap: "anywhere", color: C.ink }}>{item.name || "Unnamed dish"}</strong>
+                              </div>
+                              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4, color: C.gray, fontSize: 11, alignItems: "center" }}>
+                                <span>{item.category || "Uncategorized"}</span>
+                                {item.categoryOverride === true && (
+                                  <span style={{ padding: "1px 6px", borderRadius: 999, border: "1px solid #60A5FA", color: "#93C5FD", fontSize: 10, fontWeight: 700 }}>Manual</span>
+                                )}
+                                <span>{diet === "Veg" ? "🟢 Veg" : "🔴 Non-veg"}</span>
+                                <strong style={{ color: C.gold }}>₹{Number(item.price || 0).toFixed(2)}</strong>
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", gridColumn: isMobile ? "2" : "auto", gap: 5, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center" }}>
+                              <select
+                                aria-label={`Category override for ${item.name}`}
+                                value={item.category || ""}
+                                disabled={locked || busy !== ""}
+                                onChange={(event) => void overrideItemCategory(item, event.target.value)}
+                                style={{ ...inputStyle, width: isMobile ? "100%" : 170, padding: "6px 8px", fontSize: 11 }}
+                              >
+                                {!item.category && <option value="">Select category…</option>}
+                                {categoryOptions.map((optionCategory) => (
+                                  <option key={optionCategory} value={optionCategory}>{optionCategory}</option>
+                                ))}
+                              </select>
+                              <button type="button" disabled={locked || busy !== ""} aria-pressed={item.available !== false} onClick={() => void toggleAvailability(item)} style={{ ...buttonStyle, borderColor: item.available === false ? C.red : C.green, color: item.available === false ? "#FCA5A5" : "#86EFAC" }}>
+                                {busy === `availability-${item.id}` ? "Saving…" : item.available === false ? "Unavailable" : "Available"}
+                              </button>
+                              <button type="button" disabled={busy !== ""} onClick={() => {
+                                setError("");
+                                setEditing({
+                                  ...item,
+                                  originalCategory: item.category || "",
+                                  price: String(item.price ?? ""),
+                                  veg: item.veg !== false && item.isVeg !== false,
+                                  favorite: item.favorite === true,
+                                  variantsText: formatNamedPrices(item.variants),
+                                  addonsText: formatNamedPrices(Object.fromEntries((Array.isArray(item.addons) ? item.addons : []).map((addon) => [addon.name, addon.price]))),
+                                });
+                              }} style={buttonStyle}>Edit</button>
+                              <button type="button" disabled={busy !== ""} onClick={() => void removeItem(item)} style={{ ...buttonStyle, borderColor: C.red, color: "#FCA5A5" }}>{busy === `delete-${item.id}` ? "Removing…" : "Delete"}</button>
+                            </div>
+                          </article>
+                        );
+                      })}
                     </div>
-                  </div>
-                  <div style={{ display: "flex", gridColumn: isMobile ? "2" : "auto", gap: 5, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center" }}>
-                    <select
-                      aria-label={`Category override for ${item.name}`}
-                      value={item.category || ""}
-                      disabled={locked || busy !== ""}
-                      onChange={(event) => void overrideItemCategory(item, event.target.value)}
-                      style={{ ...inputStyle, width: isMobile ? "100%" : 170, padding: "6px 8px", fontSize: 11 }}
-                    >
-                      {!item.category && <option value="">Select category…</option>}
-                      {categoryOptions.map((optionCategory) => (
-                        <option key={optionCategory} value={optionCategory}>{optionCategory}</option>
-                      ))}
-                    </select>
-                    <button type="button" disabled={locked || busy !== ""} aria-pressed={item.available !== false} onClick={() => void toggleAvailability(item)} style={{ ...buttonStyle, borderColor: item.available === false ? C.red : C.green, color: item.available === false ? "#FCA5A5" : "#86EFAC" }}>
-                      {busy === `availability-${item.id}` ? "Saving…" : item.available === false ? "Unavailable" : "Available"}
-                    </button>
-                    <button type="button" disabled={busy !== ""} onClick={() => {
-                      setError("");
-                      setEditing({
-                        ...item,
-                        originalCategory: item.category || "",
-                        price: String(item.price ?? ""),
-                        veg: item.veg !== false && item.isVeg !== false,
-                        favorite: item.favorite === true,
-                        variantsText: formatNamedPrices(item.variants),
-                        addonsText: formatNamedPrices(Object.fromEntries((Array.isArray(item.addons) ? item.addons : []).map((addon) => [addon.name, addon.price]))),
-                      });
-                    }} style={buttonStyle}>Edit</button>
-                    <button type="button" disabled={busy !== ""} onClick={() => void removeItem(item)} style={{ ...buttonStyle, borderColor: C.red, color: "#FCA5A5" }}>{busy === `delete-${item.id}` ? "Removing…" : "Delete"}</button>
-                  </div>
-                </article>
+                  )}
+                </div>
               );
             })}
             {!filteredMenu.length && <div style={{ color: C.gray, fontSize: 12, padding: 12, textAlign: "center" }}>No menu items match this filter.</div>}

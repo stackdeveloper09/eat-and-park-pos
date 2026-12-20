@@ -1,7 +1,8 @@
 import React, { Component, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { addDoc, collection, doc, onSnapshot, runTransaction, setDoc } from "firebase/firestore";
+import { addDoc, collection, doc, onSnapshot, runTransaction, setDoc, writeBatch } from "firebase/firestore";
 import { auth, db } from "../firebase";
+import { WASTAGE_REASONS } from "../lib/inventoryHelpers";
 
 const dark = "#110C09";
 const surface = "#1C1613";
@@ -60,8 +61,10 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
   const [notice, setNotice] = useState("");
   const [recipeDraft, setRecipeDraft] = useState({ menuItemName: "", menuItemId: "", ingredients: "" });
   const [inventoryDraft, setInventoryDraft] = useState({
-    name: "", unit: "kg", expectedQty: "", physicalQty: "", lowStockAt: "", vendorId: "", category: "",
+    name: "", unit: "kg", expectedQty: "", physicalQty: "", lowStockAt: "", vendorId: "", category: "", wastageReason: "",
   });
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkRows, setBulkRows] = useState(() => [{ id: "r1", name: "", unit: "kg", physicalQty: "", wastageReason: "" }]);
   const [saving, setSaving] = useState("");
   const processingOrders = useRef(new Set());
   const failedOrders = useRef(new Set());
@@ -319,22 +322,117 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
     }
     setSaving("inventory");
     try {
-      await setDoc(doc(db, "inventory", materialId(name)), {
+      const targetId = materialId(name);
+      const priorItem = inventory.find((entry) => entry.id === targetId);
+      const previousStock = priorItem ? Number(priorItem.physicalQty ?? priorItem.currentStock ?? priorItem.expectedQty) || 0 : expectedQty;
+      const now = Date.now();
+      const updatedBy = auth.currentUser?.uid || "";
+      const reason = String(inventoryDraft.wastageReason || "").trim();
+      await setDoc(doc(db, "inventory", targetId), {
         name,
         unit: inventoryDraft.unit.trim(),
         expectedQty,
         physicalQty,
+        currentStock: physicalQty,
         lowStockAt,
         vendorId: inventoryDraft.vendorId.trim(),
         category: inventoryDraft.category.trim(),
-        updatedAt: Date.now(),
-        updatedBy: auth.currentUser?.uid || "",
-      });
-      setInventoryDraft({ name: "", unit: "kg", expectedQty: "", physicalQty: "", lowStockAt: "", vendorId: "", category: "" });
-      setNotice("Inventory item saved.");
+        updatedAt: now,
+        updatedBy,
+      }, { merge: true });
+      if (reason || physicalQty !== previousStock) {
+        await addDoc(collection(db, "inventoryHistory"), {
+          itemId: targetId,
+          name,
+          unit: inventoryDraft.unit.trim(),
+          previousStock,
+          quantityDelta: Math.round((physicalQty - previousStock) * 1000) / 1000,
+          currentStock: physicalQty,
+          action: reason ? "wastage_adjustment" : "manual_adjustment",
+          source: "recipe_inventory_tools",
+          date: new Date().toISOString().slice(0, 10),
+          createdAt: now,
+          updatedBy,
+          ...(reason ? { reason } : {}),
+        });
+      }
+      setInventoryDraft({ name: "", unit: "kg", expectedQty: "", physicalQty: "", lowStockAt: "", vendorId: "", category: "", wastageReason: "" });
+      setNotice(reason ? `Inventory item saved (Reason: ${reason}).` : "Inventory item saved.");
     } catch (caught) {
       console.error("Inventory save failed:", caught);
       setError(`Could not save inventory item: ${caught.message || "permission or network error"}`);
+    } finally {
+      setSaving("");
+    }
+  };
+
+  const saveBulkInventory = async (event) => {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    const validRows = bulkRows
+      .map((row) => ({
+        ...row,
+        name: String(row.name || "").trim(),
+        unit: String(row.unit || "").trim() || "kg",
+        physicalQty: Number(row.physicalQty),
+        wastageReason: String(row.wastageReason || "").trim(),
+      }))
+      .filter((row) => row.name && Number.isFinite(row.physicalQty) && row.physicalQty >= 0);
+
+    if (!validRows.length) {
+      setError("Enter at least one valid item with a non-negative physical quantity.");
+      return;
+    }
+
+    setSaving("bulk");
+    try {
+      const batch = writeBatch(db);
+      const now = Date.now();
+      const updatedBy = auth.currentUser?.uid || "";
+      const today = new Date().toISOString().slice(0, 10);
+
+      validRows.forEach((row) => {
+        const targetId = materialId(row.name);
+        if (!targetId) return;
+        const prior = inventory.find((entry) => entry.id === targetId);
+        const previousStock = prior ? Number(prior.physicalQty ?? prior.currentStock ?? prior.expectedQty) || 0 : 0;
+        const delta = Math.round((row.physicalQty - previousStock) * 1000) / 1000;
+        batch.set(doc(db, "inventory", targetId), {
+          itemId: prior?.itemId || targetId,
+          name: row.name,
+          unit: row.unit,
+          physicalQty: row.physicalQty,
+          currentStock: row.physicalQty,
+          expectedQty: prior ? Number(prior.expectedQty ?? row.physicalQty) : row.physicalQty,
+          lowStockAt: prior ? Number(prior.lowStockAt ?? 0) : 0,
+          updatedAt: now,
+          lastUpdated: now,
+          updatedBy,
+        }, { merge: true });
+        batch.set(doc(collection(db, "inventoryHistory")), {
+          itemId: targetId,
+          name: row.name,
+          unit: row.unit,
+          previousStock,
+          quantityDelta: delta,
+          currentStock: row.physicalQty,
+          action: row.wastageReason ? "wastage_adjustment" : "bulk_entry",
+          source: "bulk_inventory_entry",
+          date: today,
+          createdAt: now,
+          updatedBy,
+          ...(row.wastageReason ? { reason: row.wastageReason } : {}),
+        });
+      });
+
+      await batch.commit();
+      setBulkRows([{ id: `r-${Date.now()}`, name: "", unit: "kg", physicalQty: "", wastageReason: "" }]);
+      setBulkMode(false);
+      setNotice(`Saved ${validRows.length} inventory row${validRows.length === 1 ? "" : "s"} in one batch.`);
+    } catch (caught) {
+      console.error("Bulk inventory save failed:", caught);
+      setError(`Bulk inventory save failed: ${caught.message || "permission or network error"}`);
     } finally {
       setSaving("");
     }
@@ -388,18 +486,96 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
       {open && (
         createPortal(
           <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }} style={{ position: "fixed", inset: 0, zIndex: 9999, padding: 12, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.72)", boxSizing: "border-box" }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="recipe-inventory-title" style={{ width: "100%", maxWidth: 520, maxHeight: "90dvh", display: "flex", flexDirection: "column", overflow: "hidden", boxSizing: "border-box", padding: 14, borderRadius: 14, border: `1px solid ${border}`, background: dark, color: "#F5E7DC" }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="recipe-inventory-title" style={{ width: "100%", maxWidth: 680, maxHeight: "90dvh", display: "flex", flexDirection: "column", overflow: "hidden", boxSizing: "border-box", padding: 14, borderRadius: 14, border: `1px solid ${border}`, background: dark, color: "#F5E7DC" }}>
             <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexShrink: 0, paddingBottom: 10, borderBottom: `1px solid ${border}` }}>
               <div>
                 <h2 id="recipe-inventory-title" style={{ margin: 0, fontSize: 18, color: "#FDBA74" }}>Recipes &amp; Inventory</h2>
                 <small style={{ color: muted }}>Settled bills deduct recipe quantities from expected stock.</small>
               </div>
-              <button type="button" aria-label="Close inventory tools" onClick={() => setOpen(false)} style={{ ...buttonStyle, width: 34, height: 34, minWidth: 34, padding: 0, borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 22, lineHeight: 1 }}>×</button>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <button
+                  type="button"
+                  aria-pressed={bulkMode}
+                  onClick={() => {
+                    setBulkMode((current) => !current);
+                    if (!bulkMode && bulkRows.length === 1 && !bulkRows[0].name && inventory.length > 0) {
+                      setBulkRows(inventory.slice(0, 8).map((item, idx) => ({
+                        id: `${item.id || idx}-${Date.now()}`,
+                        name: item.name || "",
+                        unit: item.unit || "kg",
+                        physicalQty: String(item.physicalQty ?? item.currentStock ?? ""),
+                        wastageReason: "",
+                      })));
+                    }
+                  }}
+                  style={{ ...buttonStyle, background: bulkMode ? orange : surface, color: bulkMode ? dark : "#FDBA74" }}
+                >
+                  {bulkMode ? "✕ Close Bulk Entry" : "📋 Bulk Inventory Entry"}
+                </button>
+                <button type="button" aria-label="Close inventory tools" onClick={() => setOpen(false)} style={{ ...buttonStyle, width: 34, height: 34, minWidth: 34, padding: 0, borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 22, lineHeight: 1 }}>×</button>
+              </div>
             </header>
             <div style={{ flex: 1, minHeight: 0, overflowY: "auto", paddingTop: 10, paddingBottom: 24 }}>
               {loading && <div role="status" style={{ marginTop: 10, color: muted }}>Loading recipes, stock, and settled bills…</div>}
               {error && <div role="alert" style={{ marginTop: 10, color: "#FCA5A5", overflowWrap: "anywhere" }}>{error}</div>}
               {notice && <div role="status" style={{ marginTop: 10, color: "#86EFAC" }}>{notice}</div>}
+
+              {bulkMode && (
+                <form onSubmit={saveBulkInventory} style={{ marginTop: 12, padding: 12, border: `1px solid ${orange}`, borderRadius: 10, background: surface, display: "grid", gap: 8 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <h3 style={{ margin: 0, fontSize: 14, color: "#FDBA74" }}>Bulk Inventory Entry</h3>
+                    <button
+                      type="button"
+                      onClick={() => setBulkRows((rows) => [...rows, { id: `r-${Date.now()}-${rows.length}`, name: "", unit: "kg", physicalQty: "", wastageReason: "" }])}
+                      style={buttonStyle}
+                    >
+                      + Add Row
+                    </button>
+                  </div>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", minWidth: 500, borderCollapse: "collapse", fontSize: 11 }}>
+                      <thead>
+                        <tr style={{ color: muted, textAlign: "left" }}>
+                          <th style={{ padding: "4px 4px" }}>Material</th>
+                          <th style={{ padding: "4px 4px", width: 82 }}>Unit</th>
+                          <th style={{ padding: "4px 4px", width: 92 }}>Physical Qty</th>
+                          <th style={{ padding: "4px 4px", width: 148 }}>Wastage Reason</th>
+                          <th style={{ width: 34 }} />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {bulkRows.map((row) => (
+                          <tr key={row.id}>
+                            <td style={{ padding: "4px 4px" }}>
+                              <input aria-label="Material name" placeholder="e.g. Paneer" value={row.name} onChange={(e) => setBulkRows((curr) => curr.map((r) => (r.id === row.id ? { ...r, name: e.target.value } : r)))} style={inputStyle} />
+                            </td>
+                            <td style={{ padding: "4px 4px" }}>
+                              <input aria-label="Unit" placeholder="kg" value={row.unit} onChange={(e) => setBulkRows((curr) => curr.map((r) => (r.id === row.id ? { ...r, unit: e.target.value } : r)))} style={inputStyle} />
+                            </td>
+                            <td style={{ padding: "4px 4px" }}>
+                              <input aria-label="Physical qty" type="number" min="0" step="0.001" placeholder="0" value={row.physicalQty} onChange={(e) => setBulkRows((curr) => curr.map((r) => (r.id === row.id ? { ...r, physicalQty: e.target.value } : r)))} style={inputStyle} />
+                            </td>
+                            <td style={{ padding: "4px 4px" }}>
+                              <select aria-label="Wastage reason" value={row.wastageReason} onChange={(e) => setBulkRows((curr) => curr.map((r) => (r.id === row.id ? { ...r, wastageReason: e.target.value } : r)))} style={inputStyle}>
+                                <option value="">None (count)</option>
+                                {WASTAGE_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+                              </select>
+                            </td>
+                            <td style={{ padding: "4px 2px", textAlign: "center" }}>
+                              <button type="button" aria-label="Remove row" disabled={bulkRows.length <= 1} onClick={() => setBulkRows((curr) => curr.filter((r) => r.id !== row.id))} style={{ ...buttonStyle, padding: "6px 8px", borderColor: "#7F1D1D", color: "#FCA5A5", opacity: bulkRows.length <= 1 ? 0.4 : 1 }}>✕</button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                    <button type="submit" disabled={saving === "bulk"} style={{ ...buttonStyle, background: orange, color: dark }}>
+                      {saving === "bulk" ? "Saving Batch…" : `Save All Rows (${bulkRows.length})`}
+                    </button>
+                  </div>
+                </form>
+              )}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 12, marginTop: 14 }}>
               <form onSubmit={saveRecipe} style={{ display: "grid", gap: 8, padding: 12, border: `1px solid ${border}`, borderRadius: 10, background: surface }}>
                 <h3 style={{ margin: 0, fontSize: 14 }}>Menu recipe</h3>
@@ -420,6 +596,12 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
                 </div>
                 <label style={labelStyle}>Vendor ID for one-click reorder<input value={inventoryDraft.vendorId} onChange={(event) => setInventoryDraft({ ...inventoryDraft, vendorId: event.target.value })} style={inputStyle} /></label>
                 <label style={labelStyle}>Vendor category<input value={inventoryDraft.category} onChange={(event) => setInventoryDraft({ ...inventoryDraft, category: event.target.value })} style={inputStyle} /></label>
+                <label style={labelStyle}>Wastage / Pilferage Reason (optional)
+                  <select aria-label="Wastage / Pilferage Reason" value={inventoryDraft.wastageReason || ""} onChange={(event) => setInventoryDraft({ ...inventoryDraft, wastageReason: event.target.value })} style={inputStyle}>
+                    <option value="">None (regular count / update)</option>
+                    {WASTAGE_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+                  </select>
+                </label>
                 <button type="submit" disabled={saving === "inventory"} style={{ ...buttonStyle, background: orange, color: dark }}>{saving === "inventory" ? "Saving…" : "Save inventory item"}</button>
               </form>
               </div>
@@ -441,6 +623,7 @@ function RecipeInventoryToolsInner({ canManage = false, className = "vendor-butt
                     lowStockAt: String(item.lowStockAt ?? ""),
                     vendorId: item.vendorId || "",
                     category: item.category || "",
+                    wastageReason: "",
                   });
                   return (
                     <article key={item.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8, alignItems: "center", padding: 9, border: `1px solid ${low ? "#7F1D1D" : border}`, borderRadius: 8, overflowWrap: "anywhere" }}>

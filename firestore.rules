@@ -987,8 +987,10 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'itemId', 'name', 'unit', 'previousStock', 'quantityDelta',
-            'currentStock', 'incomingDelta', 'action', 'source', 'date', 'createdAt', 'updatedBy'
+            'currentStock', 'incomingDelta', 'action', 'source', 'date', 'createdAt', 'updatedBy',
+            'reason'
           ])
+          && (!('reason' in data) || (data.reason is string && data.reason.size() <= 100))
           && data.itemId is string && data.itemId.size() <= 200
           && data.name is string && data.name.size() > 0 && data.name.size() <= 200
           && data.unit is string && data.unit.size() <= 30
@@ -1060,7 +1062,8 @@ service cloud.firestore {
           || isAdmin())
         || (vendorOwns(id)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-            'name', 'phone', 'category', 'openingDue', 'active', 'loginEnabled', 'createdAt'
+            'name', 'phone', 'category', 'openingDue', 'active', 'loginEnabled', 'createdAt',
+            'creditLimit', 'creditTermDays', 'nextDueDate'
           ]));
       allow delete: if isStaff();
     }

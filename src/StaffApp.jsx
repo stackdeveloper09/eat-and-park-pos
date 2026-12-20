@@ -15,6 +15,13 @@ import MenuBookManager from "./MenuBookManager";
 import OwnerFinanceTools from "./features/OwnerFinanceTools";
 import { DEFAULT_HAPPY_HOUR_OFFER, isHappyHourActive, isHappyHourEligible, normalizeHappyHourOffer } from "./lib/happyHour";
 import { resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
+import { buildShareReceiptText, formatItemKitchenNotes } from "./lib/posUxHelpers";
+import {
+  buildSupplierBatchGroups,
+  compareVendorRatesForItem,
+  computeSuggestedOrderQty,
+  resolveCategoryMeta,
+} from "./lib/inventoryHelpers";
 import { getNotificationPermission, listenForegroundMessages, registerForPushNotifications } from "./utils/fcm";
 import { buildOwnerHealthReport, readDailyBreakEvenTarget, readPhysicalCashCount } from "./features/ownerHealthReport";
 import { toLocalDateKey } from "./features/dayCloseMath";
@@ -3623,7 +3630,30 @@ function StaffAppInner() {
         {activeTab === "kot" && <KOTView C={C} isMobile={isMobile} orders={orders} setOrders={setOrders} readOnly={true} />}
 {activeTab === "inventory" && <InventoryPanel C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "stock" && <StockPanel C={C} isMobile={isMobile} menu={menu} />}
-        {activeTab === "history" && <HistoryView C={C} isMobile={isMobile} isOwner={isOwner} />}
+        {activeTab === "history" && <HistoryView C={C} isMobile={isMobile} isOwner={isOwner} onRepeatOrder={(order) => {
+          const items = Array.isArray(order?.items) ? order.items : [];
+          if (!items.length) { toast("Is order me koi items nahi hain", "warning"); return; }
+          const nextCart = {};
+          items.forEach((it) => {
+            const qty = Number(it?.qty) || 0;
+            const itemId = it?.itemId || it?.id;
+            if (!itemId || qty <= 0) return;
+            const key = makeBillingLineKey(
+              itemId,
+              it.portion || "",
+              Array.isArray(it.selectedAddons) ? it.selectedAddons : [],
+              formatItemKitchenNotes(it),
+            );
+            nextCart[key] = (Number(nextCart[key]) || 0) + qty;
+          });
+          if (Object.keys(nextCart).length === 0) { toast("Repeat karne ke liye valid items nahi mile", "warning"); return; }
+          setBillOrder(null);
+          setAddMoreMode(false);
+          setEstimatePending(false);
+          setCart(nextCart);
+          setSelectedTable(order.orderType === "parcel" ? "parcel" : order.table || "parcel");
+          toast(`✅ ${items.length} item${items.length === 1 ? "" : "s"} naye cart me add ho gaye`, "success");
+        }} />}
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} lowStockItems={lowItems} onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
         {activeTab === "day-close" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} lowStockItems={lowItems} dayCloseOnly onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
@@ -3761,6 +3791,7 @@ function StaffAppInner() {
           bookings={bookings || []}
           lowStockItems={lowItems || []}
           onSendOwnerHealthReport={sendOwnerHealthReport}
+          inBilling={!!selectedTable}
         />
       )}
 
@@ -5895,7 +5926,7 @@ function KOTView({ C, isMobile, orders, setOrders, readOnly = false }) {
                 <div key={i} style={{ opacity: it._old ? 0.45 : 1, textDecoration: it._cancel ? "line-through" : "none", fontSize: isMobile ? 13 : 15, fontWeight: 700, padding: "6px 0", borderBottom: `1px dashed ${C.line}`, color: C.ink }}>
                   <div>{it.qty}x {it.name}{it.portion ? <span style={{ color: C.gray, fontWeight: 500 }}> ({it.portion})</span> : ""}</div>
                   {(it.selectedAddons || []).map((addon, addonIndex) => <div key={`${addon?.name || "addon"}-${addonIndex}`} style={{ marginLeft: 14, color: C.gray, fontSize: 11, fontWeight: 600 }}>+ {addon?.name || "Add-on"}</div>)}
-                  {(it.kitchenNote || it.note) && <div style={{ marginLeft: 14, color: C.red, fontSize: 11, fontWeight: 900 }}>Kitchen: {it.kitchenNote || it.note}</div>}
+                  {formatItemKitchenNotes(it) && <div style={{ marginLeft: 14, color: C.red, fontSize: 11, fontWeight: 900 }}>Kitchen: {formatItemKitchenNotes(it)}</div>}
                 </div>
               ))}
               {!readOnly && (
@@ -6164,8 +6195,8 @@ function printKOT(order) {
   try {
     const itemsHtml = (order.items || []).map(it => {
       const addonsHtml = (it.selectedAddons || []).map(addon => `<div style="margin-left:14px;font-size:11px;font-weight:600">+ ${esc(addon?.name || "Add-on")}</div>`).join("");
-      const kitchenNote = it.kitchenNote || it.note;
-      return `<tr><td style="text-align:left;font-size:14px">${it.qty} x ${esc(it.name)}${it.portion ? ` (${esc(it.portion)})` : ""}${addonsHtml}${kitchenNote ? `<div style="margin-left:14px;font-size:12px;font-weight:900">KITCHEN: ${esc(kitchenNote)}</div>` : ""}</td></tr>`;
+      const kitchenNote = formatItemKitchenNotes(it);
+      return `<tr><td style="text-align:left;font-size:14px">${it.qty} x ${esc(it.name)}${it.portion ? ` (${esc(it.portion)})` : ""}${addonsHtml}${kitchenNote ? `<div style="margin-left:14px;font-size:12px;font-weight:900;margin-top:2px">KITCHEN: ${esc(kitchenNote)}</div>` : ""}</td></tr>`;
     }).join("");
     const now = new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
     const iframe = document.createElement("iframe");
@@ -6177,7 +6208,7 @@ function printKOT(order) {
     setTimeout(cleanup, 90000);
     w.document.open();
     const kotTitle = order.isAddonKot ? "ADD-ON KOT" : "KOT";
-    w.document.write(`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><title>${kotTitle}</title><style>@page{margin:0}*{color:#000!important}body{font-family:Arial,sans-serif;width:280px;margin:0 auto;padding:10px}h2,h3{text-align:center;margin:4px 0;font-weight:900}h2{font-size:26px}h3{font-size:18px}.c{text-align:center;font-size:12px;font-weight:700}.big{font-size:16px;font-weight:800}</style></head><body><h2>${kotTitle}</h2><h3>${order.orderType === "parcel" ? "PARCEL" : "TABLE " + esc(order.table)}</h3><div class="c">${now}</div><div class="c">#${esc(order.id.slice(1,9).toUpperCase())}</div>${custLabel(order) ? `<div class="c" style="font-size:14px;font-weight:900">${esc(custLabel(order))}</div>` : ""}${order.waiter ? `<div class="c">Waiter: ${esc(order.waiter)}</div>` : ""}<div style="border-top:2px solid #000;margin:10px 0"></div><table style="width:100%"><tbody>${itemsHtml}</tbody></table><div style="border-top:2px solid #000;margin:10px 0"></div><div class="c big">Total Items: ${(order.items || []).reduce((s, it) => s + it.qty, 0)}</div><div class="c" style="margin-top:14px;font-size:11px">- Kitchen Copy -</div></body></html>`);
+    w.document.write(`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><title>${kotTitle}</title><style>@page{margin:0}*{color:#000!important}body{font-family:Arial,sans-serif;width:280px;margin:0 auto;padding:10px}h2,h3{text-align:center;margin:4px 0;font-weight:900}h2{font-size:26px}h3{font-size:18px}.c{text-align:center;font-size:12px;font-weight:700}.big{font-size:16px;font-weight:800}</style></head><body><h2>${kotTitle}</h2><h3>${order.orderType === "parcel" ? "PARCEL" : "TABLE " + esc(order.table)}</h3><div class="c">${now}</div><div class="c">#${esc(String(order.id || "").slice(1,9).toUpperCase())}</div>${custLabel(order) ? `<div class="c" style="font-size:14px;font-weight:900">${esc(custLabel(order))}</div>` : ""}${order.waiter ? `<div class="c">Waiter: ${esc(order.waiter)}</div>` : ""}<div style="border-top:2px solid #000;margin:10px 0"></div><table style="width:100%"><tbody>${itemsHtml}</tbody></table><div style="border-top:2px solid #000;margin:10px 0"></div><div class="c big">Total Items: ${(order.items || []).reduce((s, it) => s + it.qty, 0)}</div><div class="c" style="margin-top:14px;font-size:11px">- Kitchen Copy -</div></body></html>`);
     w.document.close();
     setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("Print error: " + e.message); } }, 300);
   } catch (e) { alert("Print error: " + e.message); }
@@ -7122,7 +7153,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     const cnt = {};
     orders.forEach((o) => { if (o.status === "cancelled") return; (o.items || []).forEach((it) => { cnt[it.itemId] = (cnt[it.itemId] || 0) + (Number(it.qty) || 0); }); });
     const seenFav = new Set();
-    return menu.filter((m) => m.available !== false && (cnt[m.id] || pinnedIds.includes(m.id))).sort((a, b) => { const pa = pinnedIds.indexOf(a.id), pb = pinnedIds.indexOf(b.id); if (pa >= 0 || pb >= 0) return pa < 0 ? 1 : pb < 0 ? -1 : pa - pb; return cnt[b.id] - cnt[a.id]; }).filter((m) => { const k = String(m.name || "").trim().toLowerCase(); if (seenFav.has(k)) return false; seenFav.add(k); return true; }).slice(0, 12 + pinnedIds.length);
+    return menu.filter((m) => m.available !== false && (cnt[m.id] || pinnedIds.includes(m.id) || m.favorite === true)).sort((a, b) => { const fa = a.favorite === true ? 0 : 1, fb = b.favorite === true ? 0 : 1; if (fa !== fb) return fa - fb; const pa = pinnedIds.indexOf(a.id), pb = pinnedIds.indexOf(b.id); if (pa >= 0 || pb >= 0) return pa < 0 ? 1 : pb < 0 ? -1 : pa - pb; return (cnt[b.id] || 0) - (cnt[a.id] || 0); }).filter((m) => { const k = String(m.name || "").trim().toLowerCase(); if (seenFav.has(k)) return false; seenFav.add(k); return true; }).slice(0, 12 + pinnedIds.length + menu.filter((m) => m.favorite === true).length);
   }, [orders, menu, pinnedIds]);
   const fastMovingItems = useMemo(() => {
     const counts = {};
@@ -7281,7 +7312,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     if (!item) return null;
     const savedLine = existingItems.find(existing => getOrderLineKey(existing) === lineId);
     const note = itemNotes[lineId] ?? itemNotes[line.itemId] ?? item.note ?? "";
-    const kitchenNote = line.kitchenNote || item.kitchenNote || "";
+    const kitchenNote = formatItemKitchenNotes({
+      kitchenNote: line.kitchenNote || item.kitchenNote || "",
+      note,
+    });
     return {
       itemId: line.itemId,
       name: item.name,
@@ -7476,16 +7510,19 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     const line = readBillingLineKey(lineId);
     const item = resolveItem(lineId);
     if (!item) return;
-    const kitchenNote = line.kitchenNote || item.kitchenNote || "";
-    const noteParts = kitchenNote.split(" · ").map(value => value.trim()).filter(Boolean);
-    const selectedKitchenNotes = BILLING_KITCHEN_NOTE_PRESETS.filter(value => noteParts.includes(value));
+    const kitchenNote = formatItemKitchenNotes({
+      kitchenNote: line.kitchenNote || item.kitchenNote || "",
+      note: itemNotes[lineId] ?? itemNotes[line.itemId] ?? item.note ?? "",
+    });
+    const noteParts = kitchenNote.split(/\s*·\s*/).map(value => value.trim()).filter(Boolean);
+    const selectedKitchenNotes = BILLING_KITCHEN_NOTE_PRESETS.filter(value => noteParts.some(part => part.toLowerCase() === value.toLowerCase()));
     setCustomizing({
       itemId: line.itemId,
       cartId: lineId,
       portion: line.portion || item.portion || "",
       selectedAddons: line.selectedAddons.length ? line.selectedAddons : (item.selectedAddons || []),
       selectedKitchenNotes,
-      kitchenFreeText: noteParts.filter(value => !selectedKitchenNotes.includes(value)).join(" · "),
+      kitchenFreeText: noteParts.filter(value => !selectedKitchenNotes.some(preset => preset.toLowerCase() === value.toLowerCase())).join(" · "),
     });
   };
 
@@ -7503,10 +7540,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     const selectedAddons = addonChoices
       .filter(addon => priorAddons.some(selected => selected.name === addon.name))
       .map(addon => ({ name: String(addon.name || ""), price: Number(addon.price) || 0 }));
-    const kitchenNote = [
-      ...(customizing.selectedKitchenNotes || []),
-      String(customizing.kitchenFreeText || "").trim(),
-    ].filter(Boolean).join(" · ");
+    const kitchenNote = formatItemKitchenNotes({
+      selectedKitchenNotes: customizing.selectedKitchenNotes || [],
+      kitchenNote: String(customizing.kitchenFreeText || "").trim(),
+    });
     const nextKey = makeBillingLineKey(customizing.itemId, portion, selectedAddons, kitchenNote);
     setCart(previous => {
       const next = { ...previous };
@@ -7515,11 +7552,17 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       next[nextKey] = (Number(next[nextKey]) || 0) + (customizing.cartId ? priorQuantity : 1);
       return next;
     });
-    if (customizing.cartId && customizing.cartId !== nextKey && itemNotes[customizing.cartId]) {
+    if (customizing.cartId && itemNotes[customizing.cartId]) {
       setItemNotes(previous => {
         const next = { ...previous };
-        next[nextKey] = next[customizing.cartId];
         delete next[customizing.cartId];
+        return next;
+      });
+    }
+    if (!kitchenNote && customizing.itemId && itemNotes[customizing.itemId]) {
+      setItemNotes(previous => {
+        const next = { ...previous };
+        delete next[customizing.itemId];
         return next;
       });
     }
@@ -8491,38 +8534,41 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
 
       {customizing && customizingItem && (
         <div role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setCustomizing(null); }} style={{ position: "fixed", inset: 0, zIndex: 1200, display: "grid", placeItems: "center", padding: 12, background: "rgba(0,0,0,.72)" }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="billing-customize-title" style={{ width: "min(480px, 100%)", maxHeight: "90vh", overflowY: "auto", boxSizing: "border-box", padding: 16, borderRadius: 14, border: `1px solid ${C.line}`, background: C.card, color: C.ink, boxShadow: "0 18px 50px rgba(0,0,0,.4)" }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="billing-customize-title" style={{ width: "min(480px, 100%)", maxHeight: "90vh", overflowY: "auto", boxSizing: "border-box", padding: 16, borderRadius: 14, border: "1px solid #E5E7EB", background: "#FFFFFF", color: "#111827", boxShadow: "0 18px 50px rgba(0,0,0,.4)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-              <h2 id="billing-customize-title" style={{ margin: 0, fontSize: 18 }}>{customizingItem.name} · Customize</h2>
-              <button type="button" aria-label="Close customization" onClick={() => setCustomizing(null)} style={{ ...buttonStyle, padding: "4px 9px" }}>×</button>
+              <h2 id="billing-customize-title" style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "#111827" }}>{customizingItem.name} · Customize</h2>
+              <button type="button" aria-label="Close customization" onClick={() => setCustomizing(null)} style={{ border: "1px solid #D1D5DB", borderRadius: 8, background: "#F3F4F6", color: "#111827", padding: "4px 10px", fontSize: 16, fontWeight: 800, cursor: "pointer" }}>×</button>
             </div>
             {customizationVariants.length > 0 && (
               <div style={{ marginTop: 14 }}>
-                <strong style={{ display: "block", marginBottom: 7, fontSize: 12 }}>Choose portion</strong>
+                <strong style={{ display: "block", marginBottom: 7, fontSize: 12, color: "#1F2937" }}>Choose portion</strong>
                 <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
                   {customizationVariants.map(([portion, price]) => (
                     <button key={portion} type="button" aria-pressed={customizing.portion === portion} onClick={() => {
                       if (!customizing.cartId && customizationAddons.length === 0) {
-                        const kitchenNote = [...(customizing.selectedKitchenNotes || []), String(customizing.kitchenFreeText || "").trim()].filter(Boolean).join(" · ");
+                        const kitchenNote = formatItemKitchenNotes({
+                          selectedKitchenNotes: customizing.selectedKitchenNotes || [],
+                          kitchenNote: String(customizing.kitchenFreeText || "").trim(),
+                        });
                         const lineId = makeBillingLineKey(customizing.itemId, portion, customizing.selectedAddons || [], kitchenNote);
                         setQty(lineId, (cart[lineId] || 0) + 1);
                         setCustomizing(null);
                       } else {
                         setCustomizing(previous => ({ ...previous, portion }));
                       }
-                    }} style={{ border: `1px solid ${customizing.portion === portion ? C.gold : C.line}`, borderRadius: 20, padding: "8px 11px", background: customizing.portion === portion ? C.gold : C.cardAlt, color: C.ink, fontSize: 12, fontWeight: 800, cursor: "pointer" }}>{portion} · {inr(activeMenuPrice(price))}{!customizing.cartId && customizationAddons.length === 0 ? " · Add" : ""}</button>
+                    }} style={{ border: `1px solid ${customizing.portion === portion ? "#C2410C" : "#D1D5DB"}`, borderRadius: 20, padding: "8px 11px", background: customizing.portion === portion ? "#C2410C" : "#F3F4F6", color: customizing.portion === portion ? "#FFFFFF" : "#111827", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>{portion} · {inr(activeMenuPrice(price))}{!customizing.cartId && customizationAddons.length === 0 ? " · Add" : ""}</button>
                   ))}
                 </div>
               </div>
             )}
             {customizationAddons.length > 0 && (
               <div style={{ marginTop: 14 }}>
-                <strong style={{ display: "block", marginBottom: 7, fontSize: 12 }}>Optional add-ons</strong>
+                <strong style={{ display: "block", marginBottom: 7, fontSize: 12, color: "#1F2937" }}>Optional add-ons</strong>
                 <div style={{ display: "grid", gap: 5 }}>
                   {customizationAddons.map((addon, index) => {
                     const checked = (customizing.selectedAddons || []).some(selected => selected.name === addon.name);
                     return (
-                      <label key={`${addon.name}-${index}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px", borderRadius: 8, background: C.cardAlt, fontSize: 12, cursor: "pointer" }}>
+                      <label key={`${addon.name}-${index}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#F9FAFB", color: "#111827", fontSize: 12, cursor: "pointer" }}>
                         <input type="checkbox" checked={checked} onChange={event => {
                           const isChecked = event.currentTarget.checked;
                           setCustomizing(previous => ({
@@ -8532,7 +8578,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                               : previous.selectedAddons.filter(selected => selected.name !== addon.name),
                           }));
                         }} />
-                        <span style={{ flex: 1 }}>{addon.name}</span><strong>+{inr(addon.price)}</strong>
+                        <span style={{ flex: 1, color: "#111827" }}>{addon.name}</span><strong style={{ color: "#111827" }}>+{inr(addon.price)}</strong>
                       </label>
                     );
                   })}
@@ -8540,7 +8586,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
               </div>
             )}
             <div style={{ marginTop: 14 }}>
-              <strong style={{ display: "block", marginBottom: 7, fontSize: 12 }}>Kitchen notes (KOT only)</strong>
+              <strong style={{ display: "block", marginBottom: 7, fontSize: 12, color: "#1F2937" }}>Kitchen notes (KOT only)</strong>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {BILLING_KITCHEN_NOTE_PRESETS.map(note => {
                   const selected = (customizing.selectedKitchenNotes || []).includes(note);
@@ -8549,14 +8595,14 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                     selectedKitchenNotes: selected
                       ? previous.selectedKitchenNotes.filter(value => value !== note)
                       : [...previous.selectedKitchenNotes, note],
-                  }))} style={{ border: `1px solid ${selected ? C.gold : C.line}`, borderRadius: 16, padding: "6px 9px", background: selected ? C.gold : C.cardAlt, color: C.ink, fontSize: 10, fontWeight: 800, cursor: "pointer" }}>{note}</button>;
+                  }))} style={{ border: `1px solid ${selected ? "#C2410C" : "#D1D5DB"}`, borderRadius: 16, padding: "6px 10px", background: selected ? "#C2410C" : "#F3F4F6", color: selected ? "#FFFFFF" : "#111827", fontSize: 11, fontWeight: 800, cursor: "pointer" }}>{note}</button>;
                 })}
               </div>
-              <textarea value={customizing.kitchenFreeText} maxLength={100} onChange={event => setCustomizing(previous => ({ ...previous, kitchenFreeText: event.target.value }))} placeholder="Optional short kitchen note" rows={2} style={{ width: "100%", boxSizing: "border-box", marginTop: 8, padding: 9, borderRadius: 8, border: `1px solid ${C.line}`, background: C.bg, color: C.ink, font: "inherit", fontSize: 12 }} />
+              <textarea value={customizing.kitchenFreeText} maxLength={100} onChange={event => setCustomizing(previous => ({ ...previous, kitchenFreeText: event.target.value }))} placeholder="Optional short kitchen note" rows={2} style={{ width: "100%", boxSizing: "border-box", marginTop: 8, padding: 9, borderRadius: 8, border: "1px solid #D1D5DB", background: "#FFFFFF", color: "#111827", font: "inherit", fontSize: 12 }} />
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 14 }}>
-              <strong style={{ color: C.gold }}>Unit price · {inr(activeMenuPrice(customizationBasePrice + customizationAddonTotal))}</strong>
-              <button type="button" disabled={customizationVariants.length > 0 && !customizing.portion} onClick={applyCustomization} style={{ ...buttonStyle, background: C.gold, color: "#fff" }}>{customizing.cartId ? "Update item" : "Add to order"}</button>
+              <strong style={{ color: "#B45309" }}>Unit price · {inr(activeMenuPrice(customizationBasePrice + customizationAddonTotal))}</strong>
+              <button type="button" disabled={customizationVariants.length > 0 && !customizing.portion} onClick={applyCustomization} style={{ border: "1px solid #C2410C", borderRadius: 8, padding: "9px 14px", background: "#C2410C", color: "#FFFFFF", font: "inherit", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>{customizing.cartId ? "Update item" : "Add to order"}</button>
             </div>
           </section>
         </div>
@@ -9609,7 +9655,16 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
   const haptic = useHaptic();
   const [items, setItems] = useState(null);
   const [vendors, setVendors] = useState([]);
+  const [vendorRates, setVendorRates] = useState([]);
+  const [categoryMeta, setCategoryMeta] = useState({});
   const [inventoryHistory, setInventoryHistory] = useState([]);
+  const [orderViewMode, setOrderViewMode] = useState("supplier");
+  const [expandedOrderGroups, setExpandedOrderGroups] = useState(() => new Set());
+  const [manualOrderQty, setManualOrderQty] = useState({});
+  const [bulkUnassignedVendorId, setBulkUnassignedVendorId] = useState("");
+  const [compareRatesItem, setCompareRatesItem] = useState(null);
+  const [parSettingsOpen, setParSettingsOpen] = useState(false);
+  const [parDraftItem, setParDraftItem] = useState(null);
   const [date, setDate] = useState(invDateKey());
   const [rows, setRows] = useState({});
   const [baselineRows, setBaselineRows] = useState({});
@@ -9647,6 +9702,23 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
     });
     return () => unsubscribe();
   }, [toast]);
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "vendorRates"), snapshot => {
+      setVendorRates(snapshot.docs.map(entry => ({ id: entry.id, ...entry.data() })));
+    }, error => {
+      console.warn("Inventory vendor rates load skipped:", error?.message || error);
+    });
+    return () => unsubscribe();
+  }, []);
+  useEffect(() => {
+    const unsubscribe = onSnapshot(doc(db, "vendorSettings", "main"), snapshot => {
+      const data = snapshot.exists() ? snapshot.data() : {};
+      setCategoryMeta(data.categoryMeta && typeof data.categoryMeta === "object" ? data.categoryMeta : {});
+    }, error => {
+      console.warn("Inventory category meta load skipped:", error?.message || error);
+    });
+    return () => unsubscribe();
+  }, []);
   useEffect(() => {
     const unsubscribe = onSnapshot(
       query(collection(db, "inventoryHistory"), orderBy("createdAt", "desc"), limit(50)),
@@ -9999,14 +10071,54 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
 
   const editItem = async (it) => {
     if (!isOwner) { toast("Sirf owner item badal sakta hai", "warning"); return; }
-    const m = window.prompt(it.name + " - Minimum stock (isse kam par laal alert, 0 = alert nahi) [" + it.unit + "]", String(it.min || 0));
-    if (m === null) return;
-    const o = window.prompt(it.name + " - Mangane ki matra (15 din) [" + it.unit + "]", String(it.ord || 0));
-    if (o === null) return;
+    setParDraftItem({
+      id: it.id,
+      name: it.name || "",
+      unit: it.unit || "",
+      min: String(it.min ?? 0),
+      parLevel: String(it.parLevel ?? 0),
+      ord: String(it.ord ?? 0),
+      vendorId: it.vendorId || "",
+    });
+    setParSettingsOpen(true);
+  };
+
+  const saveParItem = async (draft) => {
+    if (!isOwner || !draft?.id) return;
     try {
-      await saveItems(items.map((x) => x.id === it.id ? { ...x, min: Math.max(0, Number(m) || 0), ord: Math.max(0, Number(o) || 0) } : x));
-      toast("Item update ho gaya", "success");
-    } catch (e) { toast(e.message, "error"); }
+      await saveItems((items || []).map((x) => (x.id === draft.id ? {
+        ...x,
+        min: Math.max(0, Number(draft.min) || 0),
+        parLevel: Math.max(0, Number(draft.parLevel) || 0),
+        ord: Math.max(0, Number(draft.ord) || 0),
+        vendorId: draft.vendorId || "",
+      } : x)));
+      setParDraftItem(null);
+      toast("Par level & supplier settings saved", "success");
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  };
+
+  const bulkAssignUnassignedVendor = async (targetItems, targetVendorId) => {
+    if (!isOwner || !targetVendorId || !targetItems.length) return;
+    try {
+      const idSet = new Set(targetItems.map(item => item.id));
+      await saveItems((items || []).map(item => (idSet.has(item.id) ? { ...item, vendorId: targetVendorId } : item)));
+      setBulkUnassignedVendorId("");
+      toast(`Assigned ${targetItems.length} item${targetItems.length === 1 ? "" : "s"} to supplier`, "success");
+    } catch (error) {
+      toast(`Bulk supplier assignment failed: ${getErrorMessage(error)}`, "error");
+    }
+  };
+
+  const toggleOrderGroup = (groupKey) => {
+    setExpandedOrderGroups(previous => {
+      const next = new Set(previous);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
+      return next;
+    });
   };
 
   const addItem = async () => {
@@ -10026,15 +10138,35 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
   const visible = useMemo(() => (items || []).filter((it) => (cat === "All" || it.cat === cat) && (!debouncedQ.trim() || it.name.toLowerCase().includes(debouncedQ.toLowerCase()))), [items, cat, debouncedQ]);
   const lowItems = (items || []).filter(isLow);
 
-  // Order list
+  // Order list (auto-replenishment uses Target Par Level - Current Stock when set)
   const orderQuantity = item => {
-    const configured = Number(item.ord) || 0;
-    if (configured > 0) return configured;
-    const current = currentOf(item.id);
-    return Math.max(1, Number(item.min) - (current == null ? 0 : current));
+    if (Object.prototype.hasOwnProperty.call(manualOrderQty, item.id)) {
+      const parsed = Number(manualOrderQty[item.id]);
+      if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+    }
+    return computeSuggestedOrderQty({
+      currentStock: currentOf(item.id),
+      minThreshold: Number(item.min) || 0,
+      parLevel: Number(item.parLevel) || 0,
+      defaultOrderQty: Number(item.ord) || 0,
+    });
   };
   const orderList = (items || []).filter((it) => (showAll && Number(it.ord) > 0) || isLow(it));
-  const lowStockOrderItems = lowItems.map(item => ({ ...item, suggestedOrder: orderQuantity(item) }));
+  const enrichedOrderItems = orderList.map(item => ({
+    ...item,
+    suggestedOrder: orderQuantity(item),
+    orderQty: orderQuantity(item),
+  }));
+  const lowStockOrderItems = lowItems.map(item => ({
+    ...item,
+    suggestedOrder: orderQuantity(item),
+    orderQty: orderQuantity(item),
+  }));
+  const { supplierGroups: orderSupplierGroups, unassigned: orderUnassignedItems } = buildSupplierBatchGroups(
+    enrichedOrderItems,
+    vendors,
+    vendorRates,
+  );
   const vendorGroupsById = new Map();
   lowStockOrderItems.forEach(item => {
     const vendor = vendors.find(entry => entry.id === item.vendorId);
@@ -10105,7 +10237,20 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
           <h2 style={{ margin: 0, fontSize: isMobile ? 18 : 22, fontWeight: 800, color: C.ink }}>Manual Inventory / Saman Stock</h2>
           <div style={{ fontSize: 12, color: lowItems.length ? C.red : C.gray, fontWeight: 700, marginTop: 2 }}>{lowItems.length ? lowItems.length + " item kam stock" : "Sab theek hai"}</div>
         </div>
-        <input type="date" value={date} max={invDateKey()} onChange={(e) => changeDate(e.target.value)} style={{ padding: "8px 12px", border: "1px solid " + C.line, borderRadius: 8, fontSize: 13, background: C.card, color: C.ink, fontWeight: 700, outline: "none" }} />
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          {isOwner && (
+            <button
+              type="button"
+              aria-label="Par level & replenishment settings"
+              title="Auto-replenishment / Par levels"
+              onClick={() => { setParDraftItem(null); setParSettingsOpen(true); }}
+              style={{ width: 36, height: 36, borderRadius: 8, border: "1px solid " + C.line, background: C.card, color: C.ink, fontSize: 16, cursor: "pointer", display: "grid", placeItems: "center" }}
+            >
+              ⚙
+            </button>
+          )}
+          <input type="date" value={date} max={invDateKey()} onChange={(e) => changeDate(e.target.value)} style={{ padding: "8px 12px", border: "1px solid " + C.line, borderRadius: 8, fontSize: 13, background: C.card, color: C.ink, fontWeight: 700, outline: "none" }} />
+        </div>
       </div>
 
       <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
@@ -10124,9 +10269,15 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
         <>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Item search..." style={{ width: "100%", boxSizing: "border-box", padding: "10px 14px", border: "1px solid " + C.line, borderRadius: 8, fontSize: 14, outline: "none", background: C.card, color: C.ink, marginBottom: 8 }} />
           <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8, marginBottom: 4 }}>
-            {cats.map((c) => (
-              <button key={c} onClick={() => setCat(c)} style={{ padding: "6px 12px", borderRadius: 20, border: "1px solid " + (cat === c ? C.gold : C.line), background: cat === c ? C.gold : C.card, color: cat === c ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit", flexShrink: 0 }}>{c}</button>
-            ))}
+            {cats.map((c) => {
+              const meta = c === "All" ? null : resolveCategoryMeta(c, categoryMeta);
+              return (
+                <button key={c} onClick={() => setCat(c)} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 12px", borderRadius: 20, border: "1px solid " + (cat === c ? C.gold : meta ? meta.color : C.line), background: cat === c ? C.gold : C.card, color: cat === c ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit", flexShrink: 0 }}>
+                  {meta && <span aria-hidden="true">{meta.icon}</span>}
+                  <span>{c}</span>
+                </button>
+              );
+            })}
           </div>
           {loadingDay && <div style={{ textAlign: "center", padding: 20, color: C.gray, fontSize: 13 }}><Spinner color={C.red} /> Load ho raha hai...</div>}
           {!loadingDay && (
@@ -10169,55 +10320,346 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
 
       {view === "order" && (
         <div>
-          <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
-            <button onClick={() => setShowAll(false)} style={{ padding: "7px 14px", borderRadius: 20, border: "1px solid " + (!showAll ? C.gold : C.line), background: !showAll ? C.gold : C.card, color: !showAll ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Sirf kam stock</button>
-            <button onClick={() => setShowAll(true)} style={{ padding: "7px 14px", borderRadius: 20, border: "1px solid " + (showAll ? C.gold : C.line), background: showAll ? C.gold : C.card, color: showAll ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Poori 15 din ki list</button>
-          </div>
-          {lowStockOrderItems.length > 0 && (
-            <div style={{ display: "grid", gap: 7, marginBottom: 12, padding: 10, border: `1px solid ${C.red}`, borderRadius: 10, background: C.redLight }}>
-              <strong style={{ color: C.red, fontSize: 12 }}>Low-stock supplier order · {lowStockOrderItems.length} items</strong>
-              <button type="button" onClick={() => openWhatsAppOrder(lowStockOrderItems)} style={{ padding: 10, border: 0, borderRadius: 8, background: "#25D366", color: "#fff", fontWeight: 900, fontSize: 12, cursor: "pointer" }}>Send Low-Stock Order on WhatsApp</button>
-              {lowStockVendorGroups.map(group => (
-                <button key={group.vendor.id} type="button" onClick={() => openWhatsAppOrder(group.items, group.phone)} style={{ padding: 9, border: "1px solid #22C55E", borderRadius: 8, background: C.card, color: C.ink, fontWeight: 800, fontSize: 11, textAlign: "left", cursor: "pointer" }}>
-                  Send {group.items.length} item{group.items.length === 1 ? "" : "s"} to {group.vendor.name} on WhatsApp
+          <div style={{ display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button onClick={() => setShowAll(false)} style={{ padding: "7px 14px", borderRadius: 20, border: "1px solid " + (!showAll ? C.gold : C.line), background: !showAll ? C.gold : C.card, color: !showAll ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Sirf kam stock</button>
+              <button onClick={() => setShowAll(true)} style={{ padding: "7px 14px", borderRadius: 20, border: "1px solid " + (showAll ? C.gold : C.line), background: showAll ? C.gold : C.card, color: showAll ? "#fff" : C.gray, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Poori 15 din ki list</button>
+            </div>
+            <div role="group" aria-label="Low-stock view mode" style={{ display: "inline-flex", border: `1px solid ${C.line}`, borderRadius: 20, overflow: "hidden", background: C.card }}>
+              {[["supplier", "By Supplier"], ["category", "By Category"]].map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={orderViewMode === mode}
+                  onClick={() => setOrderViewMode(mode)}
+                  style={{
+                    padding: "6px 12px",
+                    border: 0,
+                    background: orderViewMode === mode ? C.gold : "transparent",
+                    color: orderViewMode === mode ? "#fff" : C.gray,
+                    fontWeight: 800,
+                    fontSize: 11,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {label}
                 </button>
               ))}
-              {lowStockVendorGroups.length === 0 && <span style={{ color: C.gray, fontSize: 10 }}>Assign a vendor to low-stock items below for supplier-specific WhatsApp lists.</span>}
             </div>
-          )}
+          </div>
+
           {orderList.length === 0 && <div style={{ textAlign: "center", padding: 40, color: C.gray }}><div style={{ fontSize: 40, marginBottom: 8 }}>👍</div><div style={{ fontSize: 13, fontWeight: 700 }}>Abhi kuch mangane ki zarurat nahi</div></div>}
-          {Array.from(new Set(orderList.map((x) => x.cat))).map((c) => (
-            <div key={c} style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 800, color: C.gray, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>{c}</div>
-              {orderList.filter((x) => x.cat === c).map((it) => {
-                const cur = currentOf(it.id);
+
+          {orderList.length > 0 && orderViewMode === "supplier" && (
+            <div style={{ display: "grid", gap: 10, marginBottom: 12 }}>
+              {/* Dedicated Unassigned Items alert group (collapsed by default) */}
+              {orderUnassignedItems.length > 0 && (() => {
+                const groupKey = "unassigned";
+                const isOpen = expandedOrderGroups.has(groupKey);
                 return (
-                  <div key={it.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: C.card, border: "1px solid " + C.line, borderRadius: 10, marginBottom: 6, gap: 8 }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 800, fontSize: 14, color: C.ink }}>{it.name}</div>
-                      <div style={{ fontSize: 11, color: C.gray }}>Abhi: {cur === null ? "-" : invFmt(cur)} {it.unit}</div>
-                      {isLow(it) && (
-                        <label style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 5, color: C.gray, fontSize: 10 }}>
-                          Supplier
-                          <select aria-label={`Supplier for ${it.name}`} value={it.vendorId || ""} disabled={!isOwner} onChange={event => assignVendor(it.id, event.target.value)} style={{ maxWidth: 180, padding: "4px 6px", border: `1px solid ${C.line}`, borderRadius: 6, background: C.cardAlt, color: C.ink, fontSize: 10 }}>
-                            <option value="">Not assigned</option>
-                            {vendors.map(vendor => <option key={vendor.id} value={vendor.id}>{vendor.name}{normalizeIndianPhone(vendor.phone) ? "" : " · no WhatsApp phone"}</option>)}
-                          </select>
-                        </label>
-                      )}
+                  <section style={{ border: `1.5px solid ${C.amber || "#F59E0B"}`, borderRadius: 12, overflow: "hidden", background: C.card }}>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => toggleOrderGroup(groupKey)}
+                      style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "11px 12px", border: 0, background: "rgba(245,158,11,0.14)", color: C.ink, cursor: "pointer", font: "inherit", textAlign: "left" }}
+                    >
+                      <span style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 800, fontSize: 13 }}>
+                        <span aria-hidden="true">{isOpen ? "▼" : "▸"}</span>
+                        ⚠ Unassigned Items
+                        <span style={{ padding: "2px 7px", borderRadius: 999, background: "#D97706", color: "#fff", fontSize: 10, fontWeight: 800 }}>{orderUnassignedItems.length}</span>
+                      </span>
+                      <span style={{ fontSize: 11, color: C.gray, fontWeight: 700 }}>{isOpen ? "Hide" : "Assign supplier"}</span>
+                    </button>
+                    {isOpen && (
+                      <div style={{ padding: 10, display: "grid", gap: 8 }}>
+                        {isOwner && (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", paddingBottom: 8, borderBottom: `1px dashed ${C.line}` }}>
+                            <select aria-label="Bulk assign supplier for unassigned items" value={bulkUnassignedVendorId} onChange={event => setBulkUnassignedVendorId(event.target.value)} style={{ flex: "1 1 180px", padding: "7px 8px", border: `1px solid ${C.line}`, borderRadius: 8, background: C.cardAlt, color: C.ink, fontSize: 12 }}>
+                              <option value="">Bulk assign supplier…</option>
+                              {vendors.map(vendor => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
+                            </select>
+                            <button type="button" disabled={!bulkUnassignedVendorId} onClick={() => void bulkAssignUnassignedVendor(orderUnassignedItems, bulkUnassignedVendorId)} style={{ padding: "7px 12px", border: 0, borderRadius: 8, background: C.gold, color: "#fff", fontWeight: 800, fontSize: 11, cursor: bulkUnassignedVendorId ? "pointer" : "not-allowed", opacity: bulkUnassignedVendorId ? 1 : 0.55 }}>
+                              Assign All ({orderUnassignedItems.length})
+                            </button>
+                          </div>
+                        )}
+                        {orderUnassignedItems.map(it => {
+                          const cur = currentOf(it.id);
+                          const rates = compareVendorRatesForItem({ itemName: it.name, qty: it.orderQty, unit: it.unit, vendors, vendorRates });
+                          const lowest = rates.find(r => r.isLowestRate);
+                          return (
+                            <div key={it.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 10px", border: `1px solid ${C.line}`, borderRadius: 9, background: C.bg }}>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontWeight: 800, fontSize: 13, color: C.ink }}>{it.name}</div>
+                                <div style={{ fontSize: 11, color: C.gray }}>Abhi: {cur === null ? "-" : invFmt(cur)} {it.unit} · Min: {it.min || 0}{Number(it.parLevel) > 0 ? ` · Par: ${it.parLevel}` : ""}</div>
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 5, alignItems: "center" }}>
+                                  <select aria-label={`Supplier for ${it.name}`} value={it.vendorId || ""} disabled={!isOwner} onChange={event => assignVendor(it.id, event.target.value)} style={{ maxWidth: 220, padding: "4px 6px", border: `1px solid ${C.line}`, borderRadius: 6, background: C.cardAlt, color: C.ink, fontSize: 10 }}>
+                                    <option value="">Not assigned</option>
+                                    {rates.map(r => (
+                                      <option key={r.vendorId} value={r.vendorId}>
+                                        {r.vendorName}{r.hasRate ? ` · ₹${r.rate}/${r.rateUnit}${r.isLowestRate ? " ★ Lowest" : ""}` : ""}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button type="button" onClick={() => setCompareRatesItem({ ...it, qty: it.orderQty })} style={{ padding: "4px 8px", border: `1px solid ${C.blue}`, borderRadius: 6, background: "transparent", color: C.blue, fontSize: 10, fontWeight: 800, cursor: "pointer" }}>
+                                    ⚖ Compare Rates{lowest ? ` (₹${lowest.rate})` : ""}
+                                  </button>
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                                <input aria-label={`Order quantity for ${it.name}`} type="number" min="0" step="any" value={it.orderQty} onChange={e => setManualOrderQty(prev => ({ ...prev, [it.id]: e.target.value }))} style={{ width: 64, padding: "5px 6px", border: `1px solid ${C.line}`, borderRadius: 6, background: C.card, color: C.ink, textAlign: "center", fontWeight: 800, fontFamily: "monospace" }} />
+                                <span style={{ fontSize: 11, color: C.gray, fontWeight: 700 }}>{it.unit}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+
+              {/* Consolidated Supplier Batch Cards (ALL collapsed by default) */}
+              {orderSupplierGroups.map(group => {
+                const groupKey = `vendor:${group.vendor.id}`;
+                const isOpen = expandedOrderGroups.has(groupKey);
+                const phone = normalizeIndianPhone(group.vendor.phone);
+                return (
+                  <section key={group.vendor.id} style={{ border: `1px solid ${C.line}`, borderRadius: 12, overflow: "hidden", background: C.card }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", padding: "10px 12px", background: C.cardAlt }}>
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() => toggleOrderGroup(groupKey)}
+                        style={{ flex: 1, minWidth: 160, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", color: C.ink, cursor: "pointer", padding: 0, font: "inherit", textAlign: "left" }}
+                      >
+                        <span aria-hidden="true" style={{ fontSize: 11, color: C.gray }}>{isOpen ? "▼" : "▸"}</span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 800, fontSize: 14, color: C.ink }}>{group.vendor.name}</div>
+                          <div style={{ fontSize: 11, color: C.gray }}>
+                            {group.items.length} item{group.items.length === 1 ? "" : "s"}
+                            {group.estimatedTotal > 0 ? ` · Est. ₹${Math.round(group.estimatedTotal).toLocaleString("en-IN")}` : ""}
+                            {!phone ? " · no WhatsApp phone" : ""}
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openWhatsAppOrder(group.items, phone)}
+                        style={{ padding: "7px 11px", border: 0, borderRadius: 8, background: "#25D366", color: "#fff", fontWeight: 800, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }}
+                      >
+                        Send Batch WhatsApp
+                      </button>
                     </div>
-                    <div style={{ fontWeight: 900, fontSize: 15, color: C.goldText, fontFamily: "monospace", flexShrink: 0 }}>Order {orderQuantity(it)} {it.unit}</div>
-                  </div>
+                    {isOpen && (
+                      <div style={{ padding: 10, display: "grid", gap: 7 }}>
+                        {group.items.map(it => {
+                          const cur = currentOf(it.id);
+                          const rates = compareVendorRatesForItem({ itemName: it.name, qty: it.orderQty, unit: it.unit, vendors, vendorRates });
+                          return (
+                            <div key={it.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 10px", border: `1px solid ${C.line}`, borderRadius: 9, background: C.bg }}>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontWeight: 800, fontSize: 13, color: C.ink }}>{it.name}</div>
+                                <div style={{ fontSize: 11, color: C.gray }}>
+                                  Abhi: {cur === null ? "-" : invFmt(cur)} {it.unit}
+                                  {Number(it.parLevel) > 0 ? ` · Par: ${it.parLevel}` : ""}
+                                  {it.unitRate != null ? ` · ₹${it.unitRate}/${it.rateUnit}` : ""}
+                                  {it.estimatedLineTotal != null ? ` · Est. ₹${Math.round(it.estimatedLineTotal)}` : ""}
+                                </div>
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 5, alignItems: "center" }}>
+                                  <select aria-label={`Supplier for ${it.name}`} value={it.vendorId || ""} disabled={!isOwner} onChange={event => assignVendor(it.id, event.target.value)} style={{ maxWidth: 210, padding: "4px 6px", border: `1px solid ${C.line}`, borderRadius: 6, background: C.cardAlt, color: C.ink, fontSize: 10 }}>
+                                    <option value="">Not assigned</option>
+                                    {rates.map(r => (
+                                      <option key={r.vendorId} value={r.vendorId}>
+                                        {r.vendorName}{r.hasRate ? ` · ₹${r.rate}/${r.rateUnit}${r.isLowestRate ? " ★ Lowest" : ""}` : ""}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button type="button" onClick={() => setCompareRatesItem({ ...it, qty: it.orderQty })} style={{ padding: "4px 8px", border: `1px solid ${C.blue}`, borderRadius: 6, background: "transparent", color: C.blue, fontSize: 10, fontWeight: 800, cursor: "pointer" }}>
+                                    ⚖ Compare Rates
+                                  </button>
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                                <input aria-label={`Order quantity for ${it.name}`} type="number" min="0" step="any" value={it.orderQty} onChange={e => setManualOrderQty(prev => ({ ...prev, [it.id]: e.target.value }))} style={{ width: 64, padding: "5px 6px", border: `1px solid ${C.line}`, borderRadius: 6, background: C.card, color: C.ink, textAlign: "center", fontWeight: 800, fontFamily: "monospace" }} />
+                                <span style={{ fontSize: 11, color: C.gray, fontWeight: 700 }}>{it.unit}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
                 );
               })}
             </div>
-          ))}
+          )}
+
+          {orderList.length > 0 && orderViewMode === "category" && (
+            <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
+              {Array.from(new Set(enrichedOrderItems.map((x) => x.cat))).map((c) => {
+                const catItems = enrichedOrderItems.filter((x) => x.cat === c);
+                const groupKey = `cat:${c}`;
+                const isOpen = expandedOrderGroups.has(groupKey);
+                const meta = resolveCategoryMeta(c, categoryMeta);
+                return (
+                  <section key={c} style={{ border: `1px solid ${C.line}`, borderRadius: 12, overflow: "hidden", background: C.card }}>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => toggleOrderGroup(groupKey)}
+                      style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "10px 12px", border: 0, background: C.cardAlt, color: C.ink, cursor: "pointer", font: "inherit", textAlign: "left" }}
+                    >
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontWeight: 800, fontSize: 13 }}>
+                        <span aria-hidden="true" style={{ fontSize: 11, color: C.gray }}>{isOpen ? "▼" : "▸"}</span>
+                        <span style={{ width: 22, height: 22, borderRadius: 6, background: meta.color, display: "inline-grid", placeItems: "center", fontSize: 12 }}>{meta.icon}</span>
+                        <span>{c}</span>
+                        <span style={{ padding: "1px 7px", borderRadius: 999, background: C.bg, color: C.gray, fontSize: 10 }}>{catItems.length}</span>
+                      </span>
+                      <span style={{ fontSize: 11, color: C.gray }}>{isOpen ? "Hide" : "Show"}</span>
+                    </button>
+                    {isOpen && (
+                      <div style={{ padding: 9, display: "grid", gap: 7 }}>
+                        {catItems.map((it) => {
+                          const cur = currentOf(it.id);
+                          const rates = compareVendorRatesForItem({ itemName: it.name, qty: it.orderQty, unit: it.unit, vendors, vendorRates });
+                          return (
+                            <div key={it.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 10px", background: C.bg, border: "1px solid " + C.line, borderRadius: 9, gap: 8, flexWrap: "wrap" }}>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontWeight: 800, fontSize: 13, color: C.ink }}>{it.name}</div>
+                                <div style={{ fontSize: 11, color: C.gray }}>Abhi: {cur === null ? "-" : invFmt(cur)} {it.unit}{Number(it.parLevel) > 0 ? ` · Par: ${it.parLevel}` : ""}</div>
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 5, alignItems: "center" }}>
+                                  <select aria-label={`Supplier for ${it.name}`} value={it.vendorId || ""} disabled={!isOwner} onChange={event => assignVendor(it.id, event.target.value)} style={{ maxWidth: 200, padding: "4px 6px", border: `1px solid ${C.line}`, borderRadius: 6, background: C.cardAlt, color: C.ink, fontSize: 10 }}>
+                                    <option value="">Not assigned</option>
+                                    {rates.map(r => (
+                                      <option key={r.vendorId} value={r.vendorId}>
+                                        {r.vendorName}{r.hasRate ? ` · ₹${r.rate}/${r.rateUnit}${r.isLowestRate ? " ★ Lowest" : ""}` : ""}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button type="button" onClick={() => setCompareRatesItem({ ...it, qty: it.orderQty })} style={{ padding: "4px 8px", border: `1px solid ${C.blue}`, borderRadius: 6, background: "transparent", color: C.blue, fontSize: 10, fontWeight: 800, cursor: "pointer" }}>
+                                    ⚖ Compare Rates
+                                  </button>
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                                <input aria-label={`Order quantity for ${it.name}`} type="number" min="0" step="any" value={it.orderQty} onChange={e => setManualOrderQty(prev => ({ ...prev, [it.id]: e.target.value }))} style={{ width: 64, padding: "5px 6px", border: `1px solid ${C.line}`, borderRadius: 6, background: C.card, color: C.ink, textAlign: "center", fontWeight: 800, fontFamily: "monospace" }} />
+                                <span style={{ fontSize: 11, color: C.gray, fontWeight: 700 }}>{it.unit}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+
           {orderList.length > 0 && (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <button onClick={shareOrder} style={{ padding: 13, border: "none", borderRadius: 10, background: C.green, color: "#fff", fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}>WhatsApp</button>
               <button onClick={printOrder} style={{ padding: 13, border: "1.5px solid " + C.blue, borderRadius: 10, background: "transparent", color: C.blue, fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}>Print</button>
             </div>
           )}
+
+          {/* Compare Rates Modal */}
+          <ModalShell C={C} open={!!compareRatesItem} onClose={() => setCompareRatesItem(null)} isMobile={isMobile} title={`Compare Rates · ${compareRatesItem?.name || ""}`} icon="⚖" maxWidth={480}>
+            {compareRatesItem && (() => {
+              const rows = compareVendorRatesForItem({
+                itemName: compareRatesItem.name,
+                qty: compareRatesItem.qty,
+                unit: compareRatesItem.unit,
+                vendors,
+                vendorRates,
+              });
+              return (
+                <div style={{ display: "grid", gap: 8 }}>
+                  <div style={{ fontSize: 12, color: C.gray }}>Qty: <strong style={{ color: C.ink }}>{compareRatesItem.qty} {compareRatesItem.unit}</strong></div>
+                  <div style={{ display: "grid", gap: 6, maxHeight: "52vh", overflowY: "auto" }}>
+                    {rows.map(row => (
+                      <div key={row.vendorId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: 10, borderRadius: 9, border: `1px solid ${row.isLowestRate ? "#22C55E" : C.line}`, background: row.isLowestRate ? "rgba(22,163,74,0.1)" : C.cardAlt }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <strong style={{ color: C.ink, fontSize: 13 }}>{row.vendorName}</strong>
+                            {row.isLowestRate && <span style={{ padding: "1px 6px", borderRadius: 999, background: "#15803D", color: "#fff", fontSize: 9, fontWeight: 800 }}>Lowest Rate</span>}
+                            {row.priceIncreased && <span style={{ padding: "1px 6px", borderRadius: 999, background: "#B91C1C", color: "#fff", fontSize: 9, fontWeight: 800 }}>▲ +₹{row.priceDelta}</span>}
+                          </div>
+                          {row.hasRate ? (
+                            <div style={{ fontSize: 11, color: C.gray, marginTop: 3 }}>
+                              ₹{row.rate} / {row.rateUnit} · Line: <strong style={{ color: C.ink }}>₹{Math.round(row.lineTotal || 0).toLocaleString("en-IN")}</strong>
+                              {row.lastRate != null && ` · Last: ₹${row.lastRate}`}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: 11, color: C.gray, marginTop: 3 }}>No saved rate yet</div>
+                          )}
+                        </div>
+                        {isOwner && (
+                          <button type="button" onClick={async () => { await assignVendor(compareRatesItem.id, row.vendorId); setCompareRatesItem(null); }} style={{ padding: "6px 10px", border: 0, borderRadius: 7, background: compareRatesItem.vendorId === row.vendorId ? C.green : C.gold, color: "#fff", fontSize: 11, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
+                            {compareRatesItem.vendorId === row.vendorId ? "Selected" : "Use Supplier"}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </ModalShell>
+
+          {/* Auto-Replenishment / Par Levels Settings Modal */}
+          <ModalShell C={C} open={parSettingsOpen} onClose={() => { setParSettingsOpen(false); setParDraftItem(null); }} isMobile={isMobile} title="Auto-Replenishment & Par Levels" icon="⚙" maxWidth={480}>
+            {parDraftItem ? (
+              <div style={{ display: "grid", gap: 10 }}>
+                <strong style={{ color: C.ink, fontSize: 14 }}>{parDraftItem.name} ({parDraftItem.unit})</strong>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <label style={{ display: "grid", gap: 4, fontSize: 11, color: C.gray, fontWeight: 700 }}>
+                    Min Threshold ({parDraftItem.unit})
+                    <input type="number" min="0" step="any" value={parDraftItem.min} onChange={e => setParDraftItem(prev => ({ ...prev, min: e.target.value }))} style={inputStyle} />
+                  </label>
+                  <label style={{ display: "grid", gap: 4, fontSize: 11, color: C.gray, fontWeight: 700 }}>
+                    Target Par Level ({parDraftItem.unit})
+                    <input type="number" min="0" step="any" value={parDraftItem.parLevel} onChange={e => setParDraftItem(prev => ({ ...prev, parLevel: e.target.value }))} style={inputStyle} />
+                  </label>
+                  <label style={{ display: "grid", gap: 4, fontSize: 11, color: C.gray, fontWeight: 700 }}>
+                    Default Order Qty ({parDraftItem.unit})
+                    <input type="number" min="0" step="any" value={parDraftItem.ord} onChange={e => setParDraftItem(prev => ({ ...prev, ord: e.target.value }))} style={inputStyle} />
+                  </label>
+                  <label style={{ display: "grid", gap: 4, fontSize: 11, color: C.gray, fontWeight: 700 }}>
+                    Preferred Supplier
+                    <select value={parDraftItem.vendorId} onChange={e => setParDraftItem(prev => ({ ...prev, vendorId: e.target.value }))} style={{ padding: "8px", border: `1px solid ${C.line}`, borderRadius: 8, background: C.cardAlt, color: C.ink, fontSize: 12 }}>
+                      <option value="">Not assigned</option>
+                      {vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div style={{ fontSize: 11, color: C.gray }}>
+                  Suggested Order: <strong style={{ color: C.goldText }}>
+                    {computeSuggestedOrderQty({ currentStock: currentOf(parDraftItem.id), minThreshold: parDraftItem.min, parLevel: parDraftItem.parLevel, defaultOrderQty: parDraftItem.ord })} {parDraftItem.unit}
+                  </strong> (Target Par − Current Stock)
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="button" onClick={() => setParDraftItem(null)} style={{ flex: 1, padding: 10, borderRadius: 8, border: `1px solid ${C.line}`, background: "transparent", color: C.ink, fontWeight: 700, cursor: "pointer" }}>Back</button>
+                  <button type="button" onClick={() => void saveParItem(parDraftItem)} style={{ flex: 1, padding: 10, borderRadius: 8, border: 0, background: C.gold, color: "#fff", fontWeight: 800, cursor: "pointer" }}>Save Settings</button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: 6, maxHeight: "56vh", overflowY: "auto" }}>
+                {(items || []).map(it => (
+                  <button key={it.id} type="button" onClick={() => setParDraftItem({ id: it.id, name: it.name, unit: it.unit, min: String(it.min ?? 0), parLevel: String(it.parLevel ?? 0), ord: String(it.ord ?? 0), vendorId: it.vendorId || "" })} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 10px", border: `1px solid ${C.line}`, borderRadius: 8, background: C.cardAlt, color: C.ink, cursor: "pointer", textAlign: "left", font: "inherit" }}>
+                    <div>
+                      <strong style={{ display: "block", fontSize: 13 }}>{it.name}</strong>
+                      <span style={{ fontSize: 11, color: C.gray }}>Min: {it.min || 0} · Par: {it.parLevel || 0} · Default Ord: {it.ord || 0} {it.unit}</span>
+                    </div>
+                    <span style={{ color: C.goldText, fontSize: 11, fontWeight: 800 }}>Edit ›</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </ModalShell>
         </div>
       )}
 
@@ -10227,7 +10669,14 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
           {inventoryHistory.map(entry => (
             <div key={entry.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: 10, border: `1px solid ${C.line}`, borderRadius: 9, background: C.card }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ color: C.ink, fontWeight: 800, fontSize: 12 }}>{entry.name || entry.itemId}</div>
+                <div style={{ color: C.ink, fontWeight: 800, fontSize: 12 }}>
+                  {entry.name || entry.itemId}
+                  {entry.reason && (
+                    <span style={{ marginLeft: 6, padding: "1px 6px", borderRadius: 999, background: C.redLight, color: C.red, fontSize: 9, fontWeight: 800 }}>
+                      {entry.reason}
+                    </span>
+                  )}
+                </div>
                 <div style={{ color: C.gray, fontSize: 10 }}>{entry.date || ""} · {entry.updatedBy || "Staff"} · {entry.action || "manual_adjustment"}</div>
               </div>
               <div style={{ flexShrink: 0, textAlign: "right" }}>
@@ -10254,7 +10703,7 @@ function InventoryPanel({ C, isMobile, isOwner, waiterName }) {
 // ===========================================================================
 // HISTORY VIEW - purane orders dekho / print / delete
 // ===========================================================================
-function HistoryView({ C, isMobile, isOwner }) {
+function HistoryView({ C, isMobile, isOwner, onRepeatOrder }) {
   const toast = useToast();
   const haptic = useHaptic();
   const [from, setFrom] = useState(invDateKey());
@@ -10265,6 +10714,8 @@ function HistoryView({ C, isMobile, isOwner }) {
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState(null);
   const [delFor, setDelFor] = useState(null);
+  const [kotFor, setKotFor] = useState(null);
+  const [shareFor, setShareFor] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -10374,26 +10825,128 @@ function HistoryView({ C, isMobile, isOwner }) {
               {open && (
                 <div style={{ padding: isMobile ? "0 10px 12px" : "0 14px 14px", borderTop: "1px solid " + C.line }}>
                   <div style={{ fontSize: 12, color: C.ink, lineHeight: 1.7, padding: "8px 0" }}>
-                    {(o.items || []).map((it, i) => (
-                      <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                        <span>{it.qty}x {it.name}{it.portion ? " (" + it.portion + ")" : ""}</span>
-                        <span style={{ color: C.gray, fontFamily: "monospace", flexShrink: 0 }}>{inr(it.price * it.qty)}</span>
-                      </div>
-                    ))}
+                    {(o.items || []).map((it, i) => {
+                      const noteText = formatItemKitchenNotes(it);
+                      return (
+                        <div key={i} style={{ marginBottom: noteText ? 4 : 0 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                            <span>{it.qty}x {it.name}{it.portion ? " (" + it.portion + ")" : ""}</span>
+                            <span style={{ color: C.gray, fontFamily: "monospace", flexShrink: 0 }}>{inr(it.price * it.qty)}</span>
+                          </div>
+                          {noteText && <div style={{ fontSize: 11, color: C.goldText, fontWeight: 700, paddingLeft: 12 }}>Note: {noteText}</div>}
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div style={{ fontSize: 11, color: C.gray, marginBottom: 8 }}>
+                  <div style={{ fontSize: 11, color: C.gray, marginBottom: 10 }}>
                     {o.waiter ? "Waiter: " + o.waiter + " - " : ""}{o.payment ? "Pay: " + String(o.payment).toUpperCase() : ""}{o.dueName ? " - Due: " + o.dueName : ""}{cancelled && o.cancelledReason ? " - Reason: " + o.cancelledReason : ""}
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: isOwner ? "1fr 1fr" : "1fr", gap: 6 }}>
-                    <button onClick={() => printBill(o)} style={{ padding: 10, border: "1.5px solid " + C.red, borderRadius: 8, background: "transparent", color: C.red, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Print Bill</button>
-                    {isOwner && <button onClick={() => setDelFor(o)} style={{ padding: 10, border: "none", borderRadius: 8, background: C.red, color: "#fff", fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Delete</button>}
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 6 }}>
+                    <button type="button" onClick={() => printBill(o)} style={{ padding: "9px 8px", border: "1.5px solid " + C.line, borderRadius: 8, background: C.cardAlt, color: C.ink, fontWeight: 800, fontSize: 11, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>🖨 Print Bill</button>
+                    <button type="button" onClick={() => { haptic(); setShareFor(o); }} style={{ padding: "9px 8px", border: "1.5px solid " + C.line, borderRadius: 8, background: C.cardAlt, color: C.ink, fontWeight: 800, fontSize: 11, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>📤 Share Receipt</button>
+                    <button type="button" onClick={() => { haptic(); setKotFor(o); }} style={{ padding: "9px 8px", border: "1.5px solid " + C.line, borderRadius: 8, background: C.cardAlt, color: C.ink, fontWeight: 800, fontSize: 11, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>🧾 View KOT</button>
+                    <button type="button" onClick={() => { haptic(); onRepeatOrder?.(o); }} style={{ padding: "9px 8px", border: "1.5px solid " + C.gold, borderRadius: 8, background: "transparent", color: C.goldText, fontWeight: 800, fontSize: 11, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>🔁 Repeat Order</button>
                   </div>
+                  {isOwner && (
+                    <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px dashed " + C.line }}>
+                      <button type="button" onClick={() => setDelFor(o)} style={{ width: "100%", padding: 10, border: "none", borderRadius: 8, background: C.red, color: "#fff", fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Delete</button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           );
         })}
       </div>
+
+      <ModalShell C={C} open={!!kotFor} onClose={() => setKotFor(null)} isMobile={isMobile} title="KOT Preview" icon="🧾" maxWidth={380}>
+        {kotFor && (
+          <div style={{ display: "grid", gap: 10 }}>
+            <div style={{ textAlign: "center", paddingBottom: 8, borderBottom: "1px dashed " + C.line }}>
+              <strong style={{ display: "block", fontSize: 16, color: C.ink }}>
+                {kotFor.orderType === "parcel" ? "PARCEL" : `TABLE ${kotFor.table || "-"}`}
+              </strong>
+              <div style={{ fontSize: 11, color: C.gray, marginTop: 2 }}>
+                #{String(kotFor.id || "").slice(1, 9).toUpperCase()} · {new Date(kotFor.createdAt || 0).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+              </div>
+              {kotFor.customer?.name && <div style={{ fontSize: 12, fontWeight: 700, color: C.ink, marginTop: 2 }}>{kotFor.customer.name}</div>}
+              {kotFor.waiter && <div style={{ fontSize: 11, color: C.gray }}>Waiter: {kotFor.waiter}</div>}
+            </div>
+            <div style={{ display: "grid", gap: 7, maxHeight: "48vh", overflowY: "auto" }}>
+              {(kotFor.items || []).map((it, idx) => {
+                const noteText = formatItemKitchenNotes(it);
+                return (
+                  <div key={idx} style={{ padding: "6px 8px", borderRadius: 8, background: C.cardAlt, border: "1px solid " + C.line }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: C.ink }}>
+                      {it.qty} × {it.name}{it.portion ? ` (${it.portion})` : ""}
+                    </div>
+                    {Array.isArray(it.selectedAddons) && it.selectedAddons.length > 0 && (
+                      <div style={{ marginLeft: 12, marginTop: 2, fontSize: 11, color: C.gray }}>
+                        + {it.selectedAddons.map((addon) => addon?.name).filter(Boolean).join(", ")}
+                      </div>
+                    )}
+                    {noteText && (
+                      <div style={{ marginLeft: 12, marginTop: 3, fontSize: 12, fontWeight: 800, color: C.red }}>
+                        KITCHEN: {noteText}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ textAlign: "center", fontSize: 12, fontWeight: 800, color: C.ink, paddingTop: 6, borderTop: "1px dashed " + C.line }}>
+              Total Items: {(kotFor.items || []).reduce((sum, it) => sum + (Number(it.qty) || 0), 0)}
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" onClick={() => setKotFor(null)} style={{ flex: 1, padding: 11, borderRadius: 8, border: "1px solid " + C.line, background: "transparent", color: C.ink, fontWeight: 700, cursor: "pointer" }}>Close</button>
+              <button type="button" onClick={() => printKOT(kotFor)} style={{ flex: 1, padding: 11, borderRadius: 8, border: "none", background: C.gold, color: "#fff", fontWeight: 800, cursor: "pointer" }}>🖨 Print KOT</button>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+
+      <ModalShell C={C} open={!!shareFor} onClose={() => setShareFor(null)} isMobile={isMobile} title="Share Receipt" icon="📤" maxWidth={400}>
+        {shareFor && (() => {
+          const receiptText = buildShareReceiptText(shareFor);
+          const rawPhone = String(shareFor.customer?.phone || shareFor.duePhone || "").replace(/\D/g, "").slice(-10);
+          const waHref = rawPhone.length === 10
+            ? `https://wa.me/91${rawPhone}?text=${encodeURIComponent(receiptText)}`
+            : `https://wa.me/?text=${encodeURIComponent(receiptText)}`;
+          const smsHref = rawPhone.length === 10
+            ? `sms:+91${rawPhone}?body=${encodeURIComponent(receiptText)}`
+            : `sms:?body=${encodeURIComponent(receiptText)}`;
+          const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+          return (
+            <div style={{ display: "grid", gap: 10 }}>
+              <pre style={{ margin: 0, padding: 10, borderRadius: 8, border: "1px solid " + C.line, background: C.cardAlt, color: C.ink, fontSize: 11, lineHeight: 1.5, whiteSpace: "pre-wrap", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", maxHeight: "42vh", overflowY: "auto" }}>
+                {receiptText}
+              </pre>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <a href={waHref} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 11, borderRadius: 8, background: "#16A34A", color: "#fff", fontWeight: 800, fontSize: 12, textDecoration: "none" }}>WhatsApp</a>
+                <a href={smsHref} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 11, borderRadius: 8, background: "#2563EB", color: "#fff", fontWeight: 800, fontSize: 12, textDecoration: "none" }}>SMS</a>
+                {canNativeShare && (
+                  <button type="button" onClick={async () => {
+                    try {
+                      await navigator.share({ title: `Receipt #${String(shareFor.id || "").slice(1, 9).toUpperCase()}`, text: receiptText });
+                    } catch (err) {
+                      if (err?.name !== "AbortError") toast("Share nahi ho saka", "warning");
+                    }
+                  }} style={{ padding: 11, borderRadius: 8, border: "1px solid " + C.line, background: C.cardAlt, color: C.ink, fontWeight: 800, fontSize: 12, cursor: "pointer" }}>Share Sheet</button>
+                )}
+                <button type="button" onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(receiptText);
+                    toast("Receipt copy ho gaya", "success");
+                  } catch {
+                    toast("Copy failed — manually select text", "warning");
+                  }
+                }} style={{ gridColumn: canNativeShare ? "auto" : "1 / -1", padding: 11, borderRadius: 8, border: "1px solid " + C.gold, background: "transparent", color: C.goldText, fontWeight: 800, fontSize: 12, cursor: "pointer" }}>Copy Receipt</button>
+              </div>
+              <button type="button" onClick={() => setShareFor(null)} style={{ padding: 10, borderRadius: 8, border: "1px solid " + C.line, background: "transparent", color: C.gray, fontWeight: 700, cursor: "pointer" }}>Close</button>
+            </div>
+          );
+        })()}
+      </ModalShell>
 
       <ModalShell C={C} open={!!delFor} onClose={() => setDelFor(null)} isMobile={isMobile} title="Order delete karein?" icon="🗑️" maxWidth={360}>
         {delFor && <div style={{ fontSize: 13, color: C.ink, marginBottom: 6, fontWeight: 700 }}>{delFor.orderType === "parcel" ? "Parcel" : "Table " + delFor.table} - #{(delFor.id || "").slice(1, 5).toUpperCase()} - {inr(delFor.finalTotal || 0)}</div>}

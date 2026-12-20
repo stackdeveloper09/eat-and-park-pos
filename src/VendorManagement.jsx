@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addDoc, arrayRemove, arrayUnion, collection, deleteField, doc, getDocs, onSnapshot, query, runTransaction, setDoc,
+  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, query, runTransaction, setDoc,
   updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "./firebase";
 import { sendPushNotification } from "./utils/sendPush";
+import {
+  buildVendorAlertDigest,
+  formatPaymentDisplayStatus,
+  generatePaymentInvoiceNumber,
+  getVendorCreditStatus,
+  getVendorDueStatus,
+  isUtrExempt,
+  matchesVendorLedgerFilter,
+} from "./lib/vendorAlerts";
+import { CATEGORY_COLOR_PRESETS, CATEGORY_ICON_OPTIONS, resolveCategoryMeta } from "./lib/inventoryHelpers";
 import {
   buildVendorLedger,
   calculateVendorExpectedDue,
@@ -105,8 +115,68 @@ const snapshotRows = (snapshot) => Array.from(new Map(snapshot.docs.map((entry) 
 ])).values());
 
 function Status({ value }) {
-  const status = String(value || "Pending").toLowerCase();
-  return <span className="vendor-status" data-status={status}>{value || "Pending"}</span>;
+  const display = formatPaymentDisplayStatus(value || "Pending");
+  const status = String(display || "Pending").toLowerCase();
+  return <span className="vendor-status" data-status={status}>{display}</span>;
+}
+
+function DueWarningBadge({ dueStatus }) {
+  if (!dueStatus || dueStatus.status === "settled" && dueStatus.alertLevel === "none") {
+    return <span className="vendor-status" data-status="paid">Settled</span>;
+  }
+  if (!dueStatus.dueDate) {
+    return <span className="vendor-status" data-status="pending">Due</span>;
+  }
+  const palette = dueStatus.alertLevel === "critical"
+    ? { background: "#7f1d1d", color: "#fecaca", borderColor: "#b91c1c" }
+    : dueStatus.alertLevel === "warning"
+      ? { background: "#78350f", color: "#fde68a", borderColor: "#d97706" }
+      : { background: "#1e293b", color: "#cbd5e1", borderColor: "#475569" };
+  return (
+    <span className="vendor-status" style={{ ...palette, border: `1px solid ${palette.borderColor}` }}>
+      {dueStatus.label}
+    </span>
+  );
+}
+
+function CreditLimitMeter({ creditStatus, compact = false }) {
+  if (!creditStatus?.hasLimit) return null;
+  const barWidth = Math.min(100, Math.max(0, Math.round(creditStatus.effectivePercent)));
+  const color = creditStatus.level === "exceeded"
+    ? "#ef4444"
+    : creditStatus.level === "danger"
+      ? "#f97316"
+      : creditStatus.level === "warning"
+        ? "#eab308"
+        : "#10b981";
+  const bannerBg = creditStatus.level === "exceeded"
+    ? "#450a0a"
+    : creditStatus.level === "danger"
+      ? "#431407"
+      : creditStatus.level === "warning"
+        ? "#422006"
+        : "#052e16";
+  return (
+    <div style={{ marginTop: compact ? 6 : 8, padding: compact ? "6px 8px" : "8px 10px", borderRadius: 8, background: bannerBg, border: `1px solid ${color}66` }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 10, fontWeight: 750, color: "#f8fafc" }}>
+        <span style={{ color: creditStatus.level === "ok" ? "#86efac" : "#fde68a" }}>
+          {creditStatus.level === "exceeded" || creditStatus.level === "danger" ? "⚠ " : ""}
+          {creditStatus.label}
+        </span>
+        <span style={{ fontFamily: "monospace", color: "#cbd5e1" }}>
+          {money(creditStatus.projectedDue)} / {money(creditStatus.limit)}
+        </span>
+      </div>
+      <div style={{ marginTop: 5, height: 6, borderRadius: 999, background: "#1e293b", overflow: "hidden" }} role="progressbar" aria-valuenow={barWidth} aria-valuemin={0} aria-valuemax={100}>
+        <div style={{ width: `${barWidth}%`, height: "100%", background: color, borderRadius: 999, transition: "width 0.2s ease" }} />
+      </div>
+      {creditStatus.remaining < 0 && (
+        <div style={{ marginTop: 4, fontSize: 10, color: "#fca5a5" }}>
+          Exceeded by {money(Math.abs(creditStatus.remaining))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function VendorManagement({
@@ -118,8 +188,19 @@ export default function VendorManagement({
   const noticeTimerRef = useRef(null);
   const pendingMessageReadsRef = useRef(new Set());
   const sendingRef = useRef(false);
+  const vendorAlertsDispatchedRef = useRef(new Set());
   const [vendors, setVendors] = useState([]);
   const [savedCustomCategories, setSavedCustomCategories] = useState([]);
+  const [categoryMeta, setCategoryMeta] = useState({});
+  const [categoryDraftColor, setCategoryDraftColor] = useState("#F97316");
+  const [categoryDraftIcon, setCategoryDraftIcon] = useState("📦");
+  const [vendorOpsExpanded, setVendorOpsExpanded] = useState(false);
+  const [customCategoriesOpen, setCustomCategoriesOpen] = useState(false);
+  const [expandedCustomCats, setExpandedCustomCats] = useState(() => new Set());
+  const [deletingCategory, setDeletingCategory] = useState(null);
+  const [reassignTargetCategory, setReassignTargetCategory] = useState("Other");
+  const [deletingRequirementId, setDeletingRequirementId] = useState("");
+  const [inventoryItems, setInventoryItems] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [requirements, setRequirements] = useState([]);
   const [vendorRates, setVendorRates] = useState([]);
@@ -163,9 +244,13 @@ export default function VendorManagement({
   const [ledgerView, setLedgerView] = useState("daily");
   const [expandedLedgerMonth, setExpandedLedgerMonth] = useState(() => todayKey().slice(0, 7));
   const [managementSearch, setManagementSearch] = useState("");
+  const [ledgerQuickSearch, setLedgerQuickSearch] = useState("");
+  const [vendorStatusChip, setVendorStatusChip] = useState("All");
+  const [paymentInvoiceModal, setPaymentInvoiceModal] = useState(null);
+  const [alertsExpanded, setAlertsExpanded] = useState(false);
   const [analyticsRange, setAnalyticsRange] = useState("7d");
   const [accountOpen, setAccountOpen] = useState(false);
-  const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
+  const [account, setAccount] = useState({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "", creditLimit: "", creditTermDays: "", nextDueDate: "" });
   const [editingVendor, setEditingVendor] = useState("");
   const [categoryDraft, setCategoryDraft] = useState("");
   const [categoryBusy, setCategoryBusy] = useState("");
@@ -173,7 +258,7 @@ export default function VendorManagement({
   const [requestPaymentDetails, setRequestPaymentDetails] = useState({});
   const [requirementPhoto, setRequirementPhoto] = useState(null);
   const [requestAmounts, setRequestAmounts] = useState({});
-  const [paymentForm, setPaymentForm] = useState({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "" });
+  const [paymentForm, setPaymentForm] = useState({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "", internalClearing: false });
   const [paymentEditor, setPaymentEditor] = useState(null);
   const [adminWhatsAppNumber, setAdminWhatsAppNumber] = useState("");
   const [savingWhatsApp, setSavingWhatsApp] = useState(false);
@@ -227,8 +312,12 @@ export default function VendorManagement({
         const settings = snapshot.exists() ? snapshot.data() : {};
         setAdminWhatsAppNumber(settings.adminWhatsAppNumber || "");
         setSavedCustomCategories(Array.isArray(settings.customCategories) ? settings.customCategories : []);
+        setCategoryMeta(settings.categoryMeta && typeof settings.categoryMeta === "object" ? settings.categoryMeta : {});
         markLoaded("settings");
       }, handleError),
+      onSnapshot(doc(db, "inventory", "items"), (snapshot) => {
+        setInventoryItems(snapshot.exists() && Array.isArray(snapshot.data().list) ? snapshot.data().list : []);
+      }, () => {}),
     ];
     if (canManageVendorAccess) {
       unsubscribers.push(onSnapshot(collection(db, "vendorMessages"), (snapshot) => {
@@ -334,16 +423,21 @@ export default function VendorManagement({
         && !vendorPayments.some((payment) => payment.paymentRequestId === request.id)).length;
     const awaitingConfirmationCount = vendorLedgerEntries.filter((entry) =>
       entry.kind === "payment" && entry.paymentStatus === "Awaiting confirmation").length;
+    const due = calculateVendorDue({
+      openingDue: vendor.openingDue,
+      expenses: vendorExpenses,
+      requirements: vendorRequirements,
+      payments: vendorPayments,
+      paymentRequests: vendorPaymentRequests,
+    });
+    const dueStatus = getVendorDueStatus(vendor, { today: todayKey(), dueAmount: due, requirements: vendorRequirements });
+    const creditStatus = getVendorCreditStatus(due, vendor.creditLimit);
     return {
       ...vendor,
       category: vendorCategory(vendor),
-      due: calculateVendorDue({
-        openingDue: vendor.openingDue,
-        expenses: vendorExpenses,
-        requirements: vendorRequirements,
-        payments: vendorPayments,
-        paymentRequests: vendorPaymentRequests,
-      }),
+      due,
+      dueStatus,
+      creditStatus,
       expectedDue: calculateVendorExpectedDue(vendorRequirements),
       receivedStock,
       purchases: purchaseTotal,
@@ -352,6 +446,38 @@ export default function VendorManagement({
       awaitingConfirmationCount,
     };
   }), [vendors, expenses, requirements, payments, paymentRequests]);
+  const vendorAlerts = useMemo(
+    () => buildVendorAlertDigest(vendorRows, { today: todayKey(), requirements }),
+    [vendorRows, requirements],
+  );
+  useEffect(() => {
+    if (loading || !vendorAlerts.length || !auth.currentUser?.uid) return;
+    const storageKey = "enp_vendor_alert_keys";
+    let seen = new Set();
+    try {
+      seen = new Set(JSON.parse(sessionStorage.getItem(storageKey) || "[]"));
+    } catch { /* ignore storage errors */ }
+    const freshAlerts = vendorAlerts.filter((alert) => !vendorAlertsDispatchedRef.current.has(alert.key) && !seen.has(alert.key));
+    if (!freshAlerts.length) return;
+    freshAlerts.slice(0, 3).forEach((alert) => {
+      vendorAlertsDispatchedRef.current.add(alert.key);
+      seen.add(alert.key);
+      try {
+        void sendPushNotification({
+          targetRole: "admin",
+          targetId: auth.currentUser.uid,
+          title: alert.title,
+          body: alert.body,
+          url: "/",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger vendor alert push:", pushError);
+      }
+    });
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(Array.from(seen).slice(-50)));
+    } catch { /* ignore storage errors */ }
+  }, [loading, vendorAlerts]);
   const activeVendors = vendorRows.filter((vendor) => vendor.active !== false);
   const vendorOptionLabel = (vendor) => {
     const due = Number(vendor.due) || 0;
@@ -420,6 +546,10 @@ export default function VendorManagement({
     try {
       await setDoc(doc(db, "vendorSettings", "main"), {
         customCategories: arrayUnion(category),
+        categoryMeta: {
+          ...categoryMeta,
+          [category]: { color: categoryDraftColor, icon: categoryDraftIcon },
+        },
         updatedAt: Date.now(),
         updatedBy: auth.currentUser?.uid || "",
       }, { merge: true });
@@ -431,24 +561,65 @@ export default function VendorManagement({
       setCategoryBusy("");
     }
   };
-  const deleteVendorCategory = async (category) => {
-    if (DEFAULT_VENDOR_CATEGORIES.includes(category)) return;
-    if (vendorRows.some((vendor) => vendor.category === category)) {
-      showNotice("Reassign all vendors from this category before deleting it.", "error");
-      return;
-    }
-    if (!window.confirm(`Delete the unused "${category}" category?`)) return;
-    setCategoryBusy(category);
+  const updateCategoryMeta = async (category, patch) => {
+    const nextMeta = {
+      ...resolveCategoryMeta(category, categoryMeta),
+      ...patch,
+    };
+    setCategoryBusy(`meta:${category}`);
     try {
       await setDoc(doc(db, "vendorSettings", "main"), {
+        categoryMeta: {
+          ...categoryMeta,
+          [category]: nextMeta,
+        },
+        updatedAt: Date.now(),
+        updatedBy: auth.currentUser?.uid || "",
+      }, { merge: true });
+      showNotice(`Updated style for "${category}".`);
+    } catch (error) {
+      showNotice(`Could not update category style: ${error.message}`, "error");
+    } finally {
+      setCategoryBusy("");
+    }
+  };
+  const openDeleteCategoryModal = (category) => {
+    if (DEFAULT_VENDOR_CATEGORIES.includes(category)) return;
+    const fallbackTarget = categories.find((entry) => entry !== category) || "Other";
+    setReassignTargetCategory(fallbackTarget);
+    setDeletingCategory(category);
+  };
+  const confirmDeleteVendorCategory = async () => {
+    const category = deletingCategory;
+    if (!category || DEFAULT_VENDOR_CATEGORIES.includes(category)) return;
+    const assignedVendors = vendorRows.filter((vendor) => vendor.category === category);
+    const targetCategory = reassignTargetCategory || "Other";
+    if (assignedVendors.length > 0 && targetCategory === category) {
+      showNotice("Choose a different target category to reassign existing vendors.", "error");
+      return;
+    }
+    setCategoryBusy(category);
+    try {
+      const batch = writeBatch(db);
+      assignedVendors.forEach((vendor) => {
+        batch.update(doc(db, "vendors", vendor.id), {
+          category: targetCategory,
+          updatedAt: Date.now(),
+        });
+      });
+      batch.set(doc(db, "vendorSettings", "main"), {
         customCategories: arrayRemove(category),
         updatedAt: Date.now(),
         updatedBy: auth.currentUser?.uid || "",
       }, { merge: true });
+      await batch.commit();
       if (categoryFilter === category) setCategoryFilter("all");
       if (requirementCategoryFilter === category) setRequirementCategoryFilter("all");
-      if (account.category === category) setAccount((previous) => ({ ...previous, category: "Other" }));
-      showNotice("Vendor category deleted.");
+      if (account.category === category) setAccount((previous) => ({ ...previous, category: targetCategory }));
+      setDeletingCategory(null);
+      showNotice(assignedVendors.length
+        ? `Reassigned ${assignedVendors.length} vendor${assignedVendors.length === 1 ? "" : "s"} to "${targetCategory}" and deleted "${category}".`
+        : `Deleted "${category}" category.`);
     } catch (error) {
       showNotice(`Could not delete vendor category: ${error.message}`, "error");
     } finally {
@@ -457,7 +628,12 @@ export default function VendorManagement({
   };
   const filteredVendorRows = vendorRows
     .filter((vendor) => categoryFilter === "all" || vendor.category === categoryFilter)
-    .filter((vendor) => matchesVendorSearch(vendor.id, vendor.due, vendor.expectedDue));
+    .filter((vendor) => matchesVendorSearch(vendor.id, vendor.due, vendor.expectedDue, vendor.dueStatus?.label, vendor.phone))
+    .filter((vendor) => matchesVendorLedgerFilter(vendor, {
+      statusFilter: vendorStatusChip,
+      search: ledgerQuickSearch,
+      dueStatus: vendor.dueStatus,
+    }));
   const getVendorTodayDue = (id, date = todayKey()) => {
     return calculateVendorDue({
       expenses: expenses.filter((entry) => entry.vendorId === id
@@ -593,7 +769,13 @@ export default function VendorManagement({
   const allPaymentRequests = paymentRequests
     .filter((entry) => !vendorId || entry.vendorId === vendorId)
     .filter((entry) => matchesVendorSearch(entry.vendorId, entry.note, entry.reference, entry.amount, entry.status))
-    .filter((entry) => !statusFilter || statusFilter === "all" || String(entry.status || "Pending").toLowerCase() === statusFilter.toLowerCase())
+    .filter((entry) => {
+      if (!statusFilter || statusFilter === "all") return true;
+      const entryStatus = String(entry.status || "Pending").toLowerCase();
+      const filterStatus = statusFilter.toLowerCase();
+      if (filterStatus === "paid") return entryStatus === "confirmed" || entryStatus === "paid";
+      return entryStatus === filterStatus;
+    })
     .filter((entry) => {
       const date = stampDate(entry.date || entry.createdAt);
       return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
@@ -691,10 +873,10 @@ export default function VendorManagement({
     const request = paymentRequestsById.get(payment.paymentRequestId);
     if (request?.confirmationRequired === true) {
       if (request.status === "Disputed") return "Disputed";
-      if (request.status === "Confirmed") return "Confirmed";
+      if (request.status === "Confirmed") return "Paid";
       return "Awaiting confirmation";
     }
-    return confirmedPaymentIds.has(payment.id) ? "Confirmed" : "Awaiting confirmation";
+    return confirmedPaymentIds.has(payment.id) ? "Paid" : "Awaiting confirmation";
   };
   const todayDrawerPayments = drawerVendor ? payments.filter((entry) => entry.vendorId === drawerVendor.id
     && stampDate(entry.date || entry.createdAt) === todayDate) : [];
@@ -806,10 +988,16 @@ export default function VendorManagement({
     const name = account.name.trim();
     const phone = account.phone.trim() ? normalizeIndianPhone(account.phone) : "";
     const openingDue = Number(account.openingDue || 0);
+    const creditLimit = account.creditLimit === "" || account.creditLimit == null ? 0 : Number(account.creditLimit);
+    const creditTermDays = account.creditTermDays === "" || account.creditTermDays == null ? 0 : Math.round(Number(account.creditTermDays));
+    const nextDueDate = String(account.nextDueDate || "").trim();
     const category = account.category === "__custom__" ? account.customCategory.trim() : account.category;
     if (!name || !category || category.length > 80 || !Number.isFinite(openingDue) || openingDue < 0 || openingDue > 100000000
+      || !Number.isFinite(creditLimit) || creditLimit < 0 || creditLimit > 100000000
+      || !Number.isFinite(creditTermDays) || creditTermDays < 0 || creditTermDays > 365
+      || (nextDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(nextDueDate))
       || (account.phone.trim() && !phone)) {
-      showNotice("Enter a vendor name, category, valid phone number, and non-negative opening due.", "error");
+      showNotice("Enter a vendor name, category, valid phone number, non-negative opening due/credit limit, and valid due date.", "error");
       return;
     }
     if (vendors.some((vendor) => vendor.id !== editingVendor && String(vendor.name || "").trim().toLowerCase() === name.toLowerCase())) {
@@ -825,7 +1013,7 @@ export default function VendorManagement({
       && !window.confirm("Changing the opening due will change the existing vendor balance. Continue?")) return;
     setSaving(true);
     try {
-      const details = { name, phone, category, openingDue };
+      const details = { name, phone, category, openingDue, creditLimit, creditTermDays, nextDueDate };
       const batch = writeBatch(db);
       const vendorRef = editingVendor
         ? doc(db, "vendors", editingVendor)
@@ -849,7 +1037,7 @@ export default function VendorManagement({
         }, { merge: true });
       }
       await batch.commit();
-      setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
+      setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "", creditLimit: "", creditTermDays: "", nextDueDate: "" });
       setEditingVendor("");
       setAccountOpen(false);
       showNotice(editingVendor ? "Vendor account updated." : "Vendor added.");
@@ -866,6 +1054,9 @@ export default function VendorManagement({
       openingDue: String(vendor.openingDue || 0),
       category: vendorCategory(vendor),
       customCategory: "",
+      creditLimit: vendor.creditLimit > 0 ? String(vendor.creditLimit) : "",
+      creditTermDays: vendor.creditTermDays > 0 ? String(vendor.creditTermDays) : "",
+      nextDueDate: vendor.nextDueDate || "",
     });
     setAccountOpen(true);
   };
@@ -937,18 +1128,50 @@ export default function VendorManagement({
     }
   };
 
+  const deleteRequirementRow = async (entry) => {
+    if (!window.confirm(`Delete this stock requirement for ${selectedVendor(entry.vendorId)}? This removes it permanently.`)) return;
+    setDeletingRequirementId(entry.id);
+    try {
+      await deleteDoc(doc(db, "vendorRequirements", entry.id));
+      if (expandedRequirementId === entry.id) setExpandedRequirementId("");
+      showNotice("Stock requirement deleted.");
+    } catch (error) {
+      showNotice(`Could not delete stock requirement: ${error.message}`, "error");
+    } finally {
+      setDeletingRequirementId("");
+    }
+  };
+
   const parsePastedStock = () => {
-    const history = requirements.flatMap((entry) => (entry.items || []).map((item) => ({
-      item: item.name,
-      vendorId: entry.vendorId,
-    })));
-    const parsedRows = parseStockList(stockPasteText).map((row, index) => ({
-      ...row,
-      id: `${Date.now()}-${index}`,
-      rowId: `${Date.now()}-${index}`,
-      clientRequestIds: {},
-      ...matchVendor(row, vendors.map((v) => ({ ...v, category: vendorCategory(v) })), history),
-    }));
+    const history = [
+      ...requirements.flatMap((entry) => (entry.items || []).map((item) => ({
+        item: item.name,
+        vendorId: entry.vendorId,
+      }))),
+      ...vendorRates
+        .filter((rate) => rate.vendorId && rate.itemName)
+        .map((rate) => ({ item: rate.itemName, vendorId: rate.vendorId })),
+    ];
+    const preferredVendorByItem = new Map(
+      inventoryItems
+        .filter((item) => item?.name && item?.vendorId)
+        .map((item) => [String(item.name).trim().toLowerCase(), item.vendorId]),
+    );
+    const activeVendorIds = new Set(vendors.filter((v) => v.active !== false).map((v) => v.id));
+    const parsedRows = parseStockList(stockPasteText).map((row, index) => {
+      const normalizedName = String(row.item || "").trim().toLowerCase();
+      const preferredId = preferredVendorByItem.get(normalizedName);
+      const preferredMatch = preferredId && activeVendorIds.has(preferredId)
+        ? { vendorId: preferredId, candidates: [preferredId] }
+        : matchVendor(row, vendors.map((v) => ({ ...v, category: vendorCategory(v) })), history);
+      return {
+        ...row,
+        id: `${Date.now()}-${index}`,
+        rowId: `${Date.now()}-${index}`,
+        clientRequestIds: {},
+        ...preferredMatch,
+      };
+    });
     const mergedRows = new Map();
     parsedRows.forEach((row) => {
       const key = JSON.stringify([row.vendorId || "", row.item.toLowerCase(), row.unit.toLowerCase()]);
@@ -958,7 +1181,12 @@ export default function VendorManagement({
     });
     const rows = [...mergedRows.values()];
     setStockPasteRows(rows);
-    if (!rows.length) showNotice("Paste a list with at least one item to parse.", "error");
+    if (!rows.length) {
+      showNotice("Paste a list with at least one item to parse (e.g. 2 kg onion, paneer 5 kg).", "error");
+    } else {
+      const matchedCount = rows.filter((row) => row.vendorId).length;
+      showNotice(`Parsed ${rows.length} item${rows.length === 1 ? "" : "s"} (${matchedCount} auto-matched to preferred vendors).`);
+    }
   };
 
   const updateStockPasteRow = (rowId, changes) => {
@@ -1331,8 +1559,9 @@ export default function VendorManagement({
       return;
     }
     const paymentRef = doc(collection(db, "vendorPayments"));
+    const invoiceNumber = generatePaymentInvoiceNumber(paymentRef.id, todayKey());
     try {
-      await runTransaction(db, async (transaction) => {
+      const approvedMeta = await runTransaction(db, async (transaction) => {
         const requestRef = doc(db, "vendorPaymentRequests", request.id);
         const freshRequest = await transaction.get(requestRef);
         if (!freshRequest.exists() || !["Pending", "Requested"].includes(freshRequest.data().status)) {
@@ -1340,17 +1569,20 @@ export default function VendorManagement({
         }
         const details = requestPaymentDetails[request.id] || {};
         const mode = details.mode || request.mode || "cash";
+        const internalClearing = Boolean(details.internalClearing);
         const reference = String(details.reference || "").trim();
         if (!["cash", "upi", "bank"].includes(mode)
           || reference.length > 200
-          || (mode !== "cash" && !reference)) {
-          throw new Error("Choose a payment mode and enter a Reference / UTR for UPI or bank transfers.");
+          || (!isUtrExempt(mode, internalClearing) && !reference)) {
+          throw new Error("Choose a payment mode and enter a Reference / UTR for UPI or bank transfers, or tick Quick internal clearing.");
         }
         transaction.update(requestRef, {
           status: "Approved",
           approvedAmount,
           approvedMode: mode,
           reference,
+          internalClearing,
+          invoiceNumber,
           confirmationRequired: true,
           decidedAt: Date.now(),
           decidedBy: auth.currentUser?.uid || "", paymentId: paymentRef.id,
@@ -1360,17 +1592,32 @@ export default function VendorManagement({
           amount: approvedAmount,
           mode,
           reference,
+          internalClearing,
+          invoiceNumber,
           status: "Awaiting Vendor Confirmation",
-          note: request.note || "Approved vendor advance", date: todayKey(),
+          note: request.note || (internalClearing ? "Internal clearing / adjustment" : "Approved vendor advance"), date: todayKey(),
           paymentRequestId: request.id, by: waiterName || "Staff", createdAt: Date.now(),
         });
+        return { mode, reference, internalClearing };
       });
       setRequestPaymentDetails((current) => {
         const next = { ...current };
         delete next[request.id];
         return next;
       });
-      showNotice(`Payment approved for ${money(approvedAmount)}.`);
+      setPaymentInvoiceModal({
+        invoiceNumber,
+        vendorName: selectedVendor(request.vendorId),
+        phone: vendors.find((v) => v.id === request.vendorId)?.phone || "",
+        date: todayKey(),
+        amount: approvedAmount,
+        mode: approvedMeta?.mode || request.mode || "cash",
+        reference: approvedMeta?.reference || "",
+        note: request.note || (approvedMeta?.internalClearing ? "Internal clearing / adjustment" : "Approved vendor advance"),
+        status: "Paid (Awaiting vendor confirmation)",
+        internalClearing: Boolean(approvedMeta?.internalClearing),
+      });
+      showNotice(`Payment approved for ${money(approvedAmount)}. Invoice ${invoiceNumber} generated.`);
       try {
         void sendPushNotification({
           targetRole: "vendor",
@@ -1394,14 +1641,20 @@ export default function VendorManagement({
       showNotice("Choose a vendor and enter a payment greater than zero.", "error");
       return;
     }
+    const reference = String(paymentForm.reference || "").trim();
+    const internalClearing = Boolean(paymentForm.internalClearing);
     setSaving(true);
     try {
       const paymentRef = doc(collection(db, "vendorPayments"));
       const createdAt = nowMillis();
+      const invoiceNumber = generatePaymentInvoiceNumber(paymentRef.id, paymentForm.date);
+      const { internalClearing: _ignore, ...cleanForm } = paymentForm;
       const payment = {
-        ...paymentForm, amount,
-        note: paymentForm.note.trim(),
-        reference: String(paymentForm.reference || "").trim(),
+        ...cleanForm, amount,
+        note: paymentForm.note.trim() || (internalClearing ? "Internal clearing / adjustment" : ""),
+        reference,
+        internalClearing,
+        invoiceNumber,
         by: waiterName || "Staff", createdAt,
       };
       const batch = writeBatch(db);
@@ -1411,10 +1664,75 @@ export default function VendorManagement({
         id: paymentRef.id,
       }, vendorNameForId(payment.vendorId)));
       await batch.commit();
-      setPaymentForm({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "" });
-      showNotice("Vendor payment recorded; the balance has been recalculated.");
+      setPaymentInvoiceModal({
+        invoiceNumber,
+        vendorName: selectedVendor(payment.vendorId),
+        phone: vendors.find((v) => v.id === payment.vendorId)?.phone || "",
+        date: payment.date,
+        amount: payment.amount,
+        mode: payment.mode,
+        reference: payment.reference,
+        note: payment.note,
+        status: "Paid",
+        internalClearing,
+      });
+      setPaymentForm({ vendorId: "", amount: "", mode: "cash", date: todayKey(), note: "", reference: "", internalClearing: false });
+      showNotice(`Vendor payment recorded (Paid · ${invoiceNumber}); balance recalculated.`);
     } catch (error) { showNotice(`Could not record payment: ${error.message}`, "error"); }
     finally { setSaving(false); }
+  };
+
+  const payFullDueForVendor = async (vendor, { internalClearing = true, mode = "cash", note = "Full due settlement (internal clearing)" } = {}) => {
+    const fullDue = displayedDue(vendor?.due);
+    if (!vendor?.id || fullDue <= 0) {
+      showNotice("No outstanding due balance to settle for this vendor.", "error");
+      return;
+    }
+    if (!window.confirm(`Settle full due of ${money(fullDue)} for ${formatVendorName(vendor.name)} as Paid?`)) return;
+    setSaving(true);
+    try {
+      const paymentRef = doc(collection(db, "vendorPayments"));
+      const date = todayKey();
+      const createdAt = nowMillis();
+      const invoiceNumber = generatePaymentInvoiceNumber(paymentRef.id, date);
+      const payment = {
+        vendorId: vendor.id,
+        amount: Number(fullDue.toFixed(2)),
+        mode,
+        date,
+        note,
+        reference: "",
+        internalClearing,
+        settlementType: "full_due",
+        invoiceNumber,
+        by: waiterName || "Staff",
+        createdAt,
+      };
+      const batch = writeBatch(db);
+      batch.set(paymentRef, payment);
+      batch.set(doc(db, "expenses", vendorPaymentExpenseId(paymentRef.id)), vendorPaymentExpenseData({
+        ...payment,
+        id: paymentRef.id,
+      }, vendorNameForId(vendor.id)));
+      await batch.commit();
+      setPaymentInvoiceModal({
+        invoiceNumber,
+        vendorName: formatVendorName(vendor.name),
+        phone: vendor.phone || "",
+        date,
+        amount: payment.amount,
+        mode: payment.mode,
+        reference: "",
+        note,
+        status: "Paid",
+        internalClearing,
+      });
+      showNotice(`Full due of ${money(payment.amount)} settled as Paid. Invoice ${invoiceNumber} created.`);
+    } catch (error) {
+      showNotice(`Could not settle full due: ${error.message}`, "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const savePaymentEdit = async (event) => {
@@ -1514,7 +1832,7 @@ export default function VendorManagement({
   const vendorNameForId = (id) => vendors.find((vendor) => vendor.id === id)?.name || "Vendor";
   const selectedVendor = (id) => formatVendorName(vendorNameForId(id));
   const ledgerStatusMatches = (entry) => statusFilter === "all"
-    || (statusFilter === "Paid" && entry.kind === "payment" && entry.paymentStatus === "Confirmed")
+    || ((statusFilter === "Paid" || statusFilter === "Confirmed") && entry.kind === "payment" && (entry.paymentStatus === "Confirmed" || entry.paymentStatus === "Paid"))
     || (["Awaiting confirmation", "Disputed"].includes(statusFilter)
       && entry.kind === "payment" && entry.paymentStatus === statusFilter)
     || (["Received", "Partial", "Approved"].includes(statusFilter)
@@ -1748,6 +2066,29 @@ export default function VendorManagement({
         <button type="button" className={button} onClick={() => setPendingShare(null)}>Dismiss</button>
       </div>}
       {loadError && <div role="alert" className="vendor-card" style={{ color: "#ffb4a9", marginBottom: 14 }}>Could not load vendor ledger: {loadError}</div>}
+      {vendorAlerts.length > 0 && (
+        <section className="vendor-card" style={{ marginBottom: 12, padding: 10, borderColor: vendorAlerts.some((a) => a.level === "critical") ? "#ef4444" : "#d97706", background: "#1b1416" }}>
+          <button
+            type="button"
+            aria-expanded={alertsExpanded}
+            onClick={() => setAlertsExpanded((open) => !open)}
+            style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", border: 0, background: "transparent", color: "#fde68a", fontWeight: 800, fontSize: 12, cursor: "pointer", padding: 0 }}
+          >
+            <span>⚠ {vendorAlerts.length} Vendor Due / Credit Alert{vendorAlerts.length === 1 ? "" : "s"}</span>
+            <span style={{ fontSize: 11, color: "#fca5a5" }}>{alertsExpanded ? "Hide" : "Show"}</span>
+          </button>
+          {alertsExpanded && (
+            <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+              {vendorAlerts.map((alert) => (
+                <div key={alert.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 8, background: alert.level === "critical" ? "#450a0a" : "#422006", fontSize: 11, color: "#f8fafc" }}>
+                  <span><strong>{alert.title}</strong> · {alert.body}</span>
+                  <button type="button" className={button} style={{ padding: "3px 8px", fontSize: 10 }} onClick={() => openVendorDrawer(alert.vendorId, "Ledger")}>Open</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
       {loading && <div role="status" style={{ color: "#9ba8ba", padding: 18 }}>Loading vendor ledger…</div>}
       <nav className="vendor-section-tabs" aria-label="Vendor management sections">
         {[
@@ -1792,7 +2133,22 @@ export default function VendorManagement({
         showNotice={showNotice}
       />}
 
-      {sectionTab === "overview" && <section className="vendor-summary-strip" aria-label="Vendor operations summary">
+      {sectionTab === "overview" && (
+        <section className="vendor-card" style={{ marginBottom: 12, padding: 12 }}>
+          <button
+            type="button"
+            aria-expanded={vendorOpsExpanded}
+            onClick={() => setVendorOpsExpanded((open) => !open)}
+            style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "transparent", border: 0, color: "#F8FAFC", font: "inherit", fontWeight: 800, fontSize: 14, cursor: "pointer", padding: 0, textAlign: "left" }}
+          >
+            <span>{vendorOpsExpanded ? "▼" : "▸"} Vendor Operations Summary</span>
+            <span style={{ color: "#FDBA74", fontSize: 12 }}>
+              Due: {loading ? "—" : money(totalLiveDue)} · Pending: {loading ? "—" : pendingPaymentRequestCount}
+            </span>
+          </button>
+          {vendorOpsExpanded && (
+            <div style={{ marginTop: 12, display: "grid", gap: 12 }}>
+              <section className="vendor-summary-strip" aria-label="Vendor operations summary">
         <article className="vendor-summary-card vendor-summary-card-primary">
           <span>Total Vendor Due</span>
           <strong>{loading ? "—" : money(totalLiveDue)}</strong>
@@ -1805,9 +2161,9 @@ export default function VendorManagement({
           <span>Pending Requests</span>
           <strong>{loading ? "—" : pendingPaymentRequestCount}</strong>
         </article>
-      </section>}
+      </section>
 
-      {sectionTab === "overview" && <section className="vendor-overview-dashboard" aria-label="Daily vendor overview">
+      <section className="vendor-overview-dashboard" aria-label="Daily vendor overview">
         <section className="vendor-card vendor-analytics-card">
           <div className="vendor-overview-card-heading">
             <div>
@@ -1859,7 +2215,11 @@ export default function VendorManagement({
             </button>
           )}
         </section>
-      </section>}
+      </section>
+            </div>
+          )}
+        </section>
+      )}
 
       {sectionTab === "messages" && canManageVendorAccess && <section className="vendor-card vendor-message-admin" aria-label="Vendor messages and notifications">
         <h2 style={{ fontSize: 17, marginBottom: 6 }}>Vendor Messages / Notifications</h2>
@@ -1931,9 +2291,43 @@ export default function VendorManagement({
         <h2 className="vendor-section-heading">Vendor directory</h2>
         <button type="button" className={`${button} primary`} onClick={() => {
           setEditingVendor("");
-          setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "" });
+          setAccount({ name: "", phone: "", openingDue: "", category: "Other", customCategory: "", creditLimit: "", creditTermDays: "", nextDueDate: "" });
           setAccountOpen(true);
         }}>+ Add vendor account</button>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 12 }}>
+        <input
+          className={field}
+          type="search"
+          aria-label="Quick search vendor ledger"
+          placeholder="Search vendor name, phone, or status…"
+          value={ledgerQuickSearch}
+          onChange={(event) => setLedgerQuickSearch(event.target.value)}
+          style={{ flex: "1 1 220px", maxWidth: 340 }}
+        />
+        <div role="group" aria-label="Vendor ledger status filter" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {["All", "Active", "Settled", "Overdue", "Due"].map((chip) => {
+            const active = vendorStatusChip === chip;
+            return (
+              <button
+                key={chip}
+                type="button"
+                className={button}
+                aria-pressed={active}
+                onClick={() => setVendorStatusChip(chip)}
+                style={{
+                  borderColor: active ? "#F97316" : undefined,
+                  background: active ? "#F97316" : undefined,
+                  color: active ? "#fff" : undefined,
+                  padding: "5px 10px",
+                  fontSize: 11,
+                }}
+              >
+                {chip}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div aria-label="Filter vendor accounts by category" style={{ display: "flex", gap: 8, overflowX: "auto", marginBottom: 14, paddingBottom: 4 }}>
         {[{
@@ -2008,9 +2402,14 @@ export default function VendorManagement({
                     <Status value="Awaiting confirmation" />
                   </button>
                 )}
+                <DueWarningBadge dueStatus={vendor.dueStatus} />
               </div>
             </div>
-            <div className="vendor-account-last-transaction">Last transaction · {vendorLastTransactionDate(vendor.id)}</div>
+            <div className="vendor-account-last-transaction">
+              Last transaction · {vendorLastTransactionDate(vendor.id)}
+              {vendor.dueStatus?.dueDate && vendor.due > 0 ? ` · Due date ${vendor.dueStatus.dueDate}` : ""}
+            </div>
+            <CreditLimitMeter creditStatus={vendor.creditStatus} compact />
             <div className="vendor-account-metrics">
               <button type="button" onClick={(event) => {
                 event.stopPropagation();
@@ -2027,6 +2426,22 @@ export default function VendorManagement({
                 <span>Today's Due</span><strong>{money(getVendorTodayDue(vendor.id))}</strong>
               </button>
             </div>
+            {displayedDue(vendor.due) > 0 && (
+              <div style={{ marginTop: 8, display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className={`${button} primary`}
+                  disabled={saving}
+                  style={{ fontSize: 11, padding: "5px 10px" }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void payFullDueForVendor(vendor);
+                  }}
+                >
+                  Pay Full Due ({money(displayedDue(vendor.due))})
+                </button>
+              </div>
+            )}
           </article>
         ))}
         {!loading && filteredVendorRows.length === 0 && <div className="vendor-card" style={{ color: "#9ba8ba" }}>{vendorRows.length ? "No vendors in this category." : "No vendor accounts yet. Add one to start tracking balances."}</div>}
@@ -2062,42 +2477,133 @@ export default function VendorManagement({
         </div>
       </section>}
 
-      {sectionTab === "requirements" && <section className="vendor-card vendor-custom-categories">
-          <div className="vendor-overview-card-heading">
-            <div>
-              <span className="vendor-eyebrow">ORGANIZE SUPPLIERS</span>
-              <h2 className="vendor-section-heading">Custom categories</h2>
-            </div>
-          </div>
-          <form onSubmit={addVendorCategory} className="vendor-category-form">
-            <input className={field} aria-label="New vendor category" maxLength={80} value={categoryDraft}
-              onChange={(event) => setCategoryDraft(event.target.value)} placeholder="New category name" />
-            <button type="submit" className={`${button} primary`} disabled={Boolean(categoryBusy)}>
-              {categoryBusy === "__adding__" ? "Adding…" : "+ Add Category"}
-            </button>
-          </form>
-          <div className="vendor-category-list">
-            {categories.filter((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category)).map((category) => {
-              const assignedCount = vendorRows.filter((vendor) => vendor.category === category).length;
-              return (
-                <div key={category} className="vendor-category-row">
-                  <span className="vendor-category-label">
-                    <strong title={formatVendorName(category)}>{formatVendorName(category)}</strong>
-                    <small>· {assignedCount} vendor{assignedCount === 1 ? "" : "s"}</small>
-                  </span>
-                  <button type="button" className={`${button} danger`} aria-label={`Delete ${category} category`}
-                    title={assignedCount ? "Reassign its vendors before deleting" : "Delete unused category"}
-                    disabled={Boolean(categoryBusy) || assignedCount > 0}
-                    onClick={() => deleteVendorCategory(category)}>
-                    {categoryBusy === category ? "Deleting…" : "Delete"}
-                  </button>
+      {sectionTab === "requirements" && <>
+        <section className="vendor-card vendor-custom-categories">
+          <button
+            type="button"
+            aria-expanded={customCategoriesOpen}
+            onClick={() => setCustomCategoriesOpen((open) => !open)}
+            style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "transparent", border: 0, color: "#F8FAFC", font: "inherit", fontWeight: 800, fontSize: 14, cursor: "pointer", padding: 0, textAlign: "left" }}
+          >
+            <span>{customCategoriesOpen ? "▼" : "▸"} Custom categories ({categories.filter((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category)).length})</span>
+            <span style={{ color: "#9ba8ba", fontSize: 11 }}>{customCategoriesOpen ? "Hide" : "Expand"}</span>
+          </button>
+          {customCategoriesOpen && (
+            <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+              <form onSubmit={addVendorCategory} className="vendor-category-form" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <select aria-label="Category icon" value={categoryDraftIcon} onChange={(e) => setCategoryDraftIcon(e.target.value)} className={field} style={{ width: 64 }}>
+                  {CATEGORY_ICON_OPTIONS.map((icon) => <option key={icon} value={icon}>{icon}</option>)}
+                </select>
+                <input className={field} style={{ flex: "1 1 160px" }} aria-label="New vendor category" maxLength={80} value={categoryDraft}
+                  onChange={(event) => setCategoryDraft(event.target.value)} placeholder="New category name" />
+                <div style={{ display: "flex", gap: 4, alignItems: "center" }} role="group" aria-label="Category color presets">
+                  {CATEGORY_COLOR_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      title={preset.label}
+                      aria-label={`Color ${preset.label}`}
+                      aria-pressed={categoryDraftColor === preset.hex}
+                      onClick={() => setCategoryDraftColor(preset.hex)}
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: "50%",
+                        background: preset.hex,
+                        border: categoryDraftColor === preset.hex ? "2px solid #fff" : "1px solid rgba(255,255,255,0.25)",
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    />
+                  ))}
                 </div>
-              );
-            })}
-            {!categories.some((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category))
-              && <span className="vendor-category-empty">No custom categories yet.</span>}
+                <button type="submit" className={`${button} primary`} disabled={Boolean(categoryBusy)}>
+                  {categoryBusy === "__adding__" ? "Adding…" : "+ Add Category"}
+                </button>
+              </form>
+              <div className="vendor-category-list" style={{ display: "grid", gap: 8 }}>
+                {categories.filter((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category)).map((category) => {
+                  const assignedVendors = vendorRows.filter((vendor) => vendor.category === category);
+                  const assignedCount = assignedVendors.length;
+                  const meta = resolveCategoryMeta(category, categoryMeta);
+                  const isOpen = expandedCustomCats.has(category);
+                  return (
+                    <div key={category} style={{ border: `1px solid ${meta.color}66`, borderRadius: 10, overflow: "hidden", background: "rgba(15,23,42,0.45)" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() => setExpandedCustomCats((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(category)) next.delete(category);
+                            else next.add(category);
+                            return next;
+                          })}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "transparent", border: 0, color: "#F8FAFC", font: "inherit", cursor: "pointer", padding: 0, textAlign: "left" }}
+                        >
+                          <span aria-hidden="true" style={{ fontSize: 11, color: "#94A3B8" }}>{isOpen ? "▼" : "▸"}</span>
+                          <span style={{ width: 22, height: 22, borderRadius: 6, background: meta.color, display: "inline-grid", placeItems: "center", fontSize: 12 }}>{meta.icon}</span>
+                          <strong title={formatVendorName(category)}>{formatVendorName(category)}</strong>
+                          <small style={{ color: "#9ba8ba" }}>· {assignedCount} vendor{assignedCount === 1 ? "" : "s"}</small>
+                        </button>
+                        <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap" }}>
+                          <select aria-label={`Icon for ${category}`} value={meta.icon} disabled={Boolean(categoryBusy)} onChange={(e) => void updateCategoryMeta(category, { icon: e.target.value })} className={field} style={{ width: 54, minHeight: 28, padding: "2px 4px" }}>
+                            {CATEGORY_ICON_OPTIONS.map((icon) => <option key={icon} value={icon}>{icon}</option>)}
+                          </select>
+                          <div style={{ display: "flex", gap: 3 }}>
+                            {CATEGORY_COLOR_PRESETS.slice(0, 5).map((preset) => (
+                              <button key={preset.id} type="button" aria-label={`Set ${category} color to ${preset.label}`} onClick={() => void updateCategoryMeta(category, { color: preset.hex })} style={{ width: 15, height: 15, borderRadius: "50%", background: preset.hex, border: meta.color === preset.hex ? "2px solid #fff" : "1px solid transparent", cursor: "pointer", padding: 0 }} />
+                            ))}
+                          </div>
+                          <button type="button" className={`${button} danger`} aria-label={`Delete ${category} category`}
+                            disabled={Boolean(categoryBusy)}
+                            onClick={() => openDeleteCategoryModal(category)}>
+                            {categoryBusy === category ? "Deleting…" : "Delete"}
+                          </button>
+                        </div>
+                      </div>
+                      {isOpen && (
+                        <div style={{ padding: "8px 12px", borderTop: "1px solid rgba(148,163,184,0.18)", fontSize: 12, color: "#CBD5E1" }}>
+                          {assignedCount === 0
+                            ? "No vendors assigned to this category yet."
+                            : assignedVendors.map((v) => formatVendorName(v.name)).join(" · ")}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {!categories.some((category) => !DEFAULT_VENDOR_CATEGORIES.includes(category))
+                  && <span className="vendor-category-empty">No custom categories yet.</span>}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {deletingCategory && (
+          <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !categoryBusy) setDeletingCategory(null); }} style={{ position: "fixed", inset: 0, zIndex: 3000, display: "grid", placeItems: "center", padding: 14, background: "rgba(0,0,0,0.75)" }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="delete-category-title" className="vendor-card" style={{ width: "min(440px, 100%)", display: "grid", gap: 12 }}>
+              <h3 id="delete-category-title" style={{ margin: 0, color: "#FCA5A5" }}>Delete &ldquo;{formatVendorName(deletingCategory)}&rdquo;?</h3>
+              <p style={{ margin: 0, fontSize: 12, color: "#CBD5E1" }}>
+                Choose a target category to reassign any linked vendors so nothing becomes orphaned.
+              </p>
+              <label style={{ display: "grid", gap: 5, fontSize: 11, fontWeight: 700, color: "#CBD5E1" }}>
+                Reassign Items / Vendors to
+                <select className={field} value={reassignTargetCategory} onChange={(e) => setReassignTargetCategory(e.target.value)}>
+                  {categories.filter((c) => c !== deletingCategory).map((c) => (
+                    <option key={c} value={c}>{formatVendorName(c)}</option>
+                  ))}
+                </select>
+              </label>
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <button type="button" className={button} disabled={Boolean(categoryBusy)} onClick={() => setDeletingCategory(null)}>Cancel</button>
+                <button type="button" className={`${button} danger`} disabled={Boolean(categoryBusy)} onClick={() => void confirmDeleteVendorCategory()}>
+                  {categoryBusy === deletingCategory ? "Deleting…" : "Reassign & Delete"}
+                </button>
+              </div>
+            </section>
           </div>
-      </section>}
+        )}
+      </>}
 
       <div className="vendor-grid" style={{ alignItems: "start" }}>
         {sectionTab === "requirements" && (
@@ -2259,6 +2765,16 @@ export default function VendorManagement({
             </label>
           </div>
           <div style={{ color: "#9ba8ba", fontSize: 12, margin: "10px 0" }}>Requirement total: <strong style={{ color: "#f5f7fb" }}>{requirement.items.some((item) => item.unitPrice.trim()) ? money(itemTotal) : "Vendor to quote"}</strong> · Pending approval does not change due.</div>
+          {(() => {
+            const poVendor = vendorRows.find((vendor) => vendor.id === requirement.vendorId);
+            if (!poVendor) return null;
+            const projectedCredit = getVendorCreditStatus(poVendor.due, poVendor.creditLimit, itemTotal);
+            return projectedCredit.hasLimit ? (
+              <div style={{ marginBottom: 10 }}>
+                <CreditLimitMeter creditStatus={projectedCredit} />
+              </div>
+            ) : null;
+          })()}
           <button type="button" className={`${button} primary`} onClick={() => sendRequirement()}
             disabled={saving || stockPasteBusy || !activeVendors.length}>
             {saving || stockPasteBusy ? "Sending…" : "Send for vendor approval"}
@@ -2305,7 +2821,15 @@ export default function VendorManagement({
             <input className={field} maxLength={500} value={paymentForm.note} onChange={(event) => setPaymentForm({ ...paymentForm, note: event.target.value })} placeholder="Payment note" />
           </label>
           <label className="vendor-labeled-field">Reference / UTR
-            <input className={field} maxLength={200} value={paymentForm.reference} onChange={(event) => setPaymentForm({ ...paymentForm, reference: event.target.value })} placeholder="Reference / UTR" />
+            <input className={field} maxLength={200} value={paymentForm.reference} onChange={(event) => setPaymentForm({ ...paymentForm, reference: event.target.value })} placeholder={paymentForm.internalClearing ? "Optional (internal clearing)" : "Reference / UTR (optional)"} />
+          </label>
+          <label style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#cbd5e1" }}>
+            <input
+              type="checkbox"
+              checked={Boolean(paymentForm.internalClearing)}
+              onChange={(event) => setPaymentForm({ ...paymentForm, internalClearing: event.target.checked })}
+            />
+            Quick internal clearing / cash adjustment (bypass UTR / reference requirement)
           </label>
           {(() => {
             const previewVendor = vendorRows.find((vendor) => vendor.id === paymentForm.vendorId);
@@ -2314,14 +2838,53 @@ export default function VendorManagement({
             const payAmount = Math.max(0, Number(paymentForm.amount) || 0);
             const afterDue = currentDue - payAmount;
             return (
-              <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 14, padding: "10px 12px", borderRadius: 10, background: "#141b29", border: "1px solid #293448", fontSize: 12 }}>
-                <span>Current: <strong>{remainingBalanceLabel(currentDue)}</strong></span>
-                <span style={{ color: "#80d6ad" }}>Payment: <strong>−{money(payAmount)}</strong></span>
-                <span style={{ color: afterDue < 0 ? "#80d6ad" : "#ffd09b" }}>After Payment: <strong>{remainingBalanceLabel(afterDue)}</strong></span>
+              <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 14, padding: "10px 12px", borderRadius: 10, background: "#141b29", border: "1px solid #293448", fontSize: 12 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
+                  <span>Current: <strong>{remainingBalanceLabel(currentDue)}</strong></span>
+                  <span style={{ color: "#80d6ad" }}>Payment: <strong>−{money(payAmount)}</strong></span>
+                  <span style={{ color: afterDue < 0 ? "#80d6ad" : "#ffd09b" }}>After Payment: <strong>{remainingBalanceLabel(afterDue)}</strong></span>
+                  <DueWarningBadge dueStatus={previewVendor.dueStatus} />
+                </div>
+                {displayedDue(currentDue) > 0 && (
+                  <button
+                    type="button"
+                    className={button}
+                    style={{ fontSize: 11, borderColor: "#10b981", color: "#86efac" }}
+                    onClick={() => setPaymentForm({
+                      ...paymentForm,
+                      amount: String(displayedDue(currentDue).toFixed(2)),
+                      internalClearing: true,
+                      note: paymentForm.note || "Full due settlement",
+                    })}
+                  >
+                    Fill Full Due ({money(displayedDue(currentDue))})
+                  </button>
+                )}
               </div>
             );
           })()}
-          <button type="submit" className={`${button} primary`} disabled={saving}>{saving ? "Saving…" : "Save Payment"}</button>
+          <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="submit" className={`${button} primary`} disabled={saving}>{saving ? "Saving…" : "Save Payment"}</button>
+            {(() => {
+              const targetVendor = vendorRows.find((vendor) => vendor.id === paymentForm.vendorId);
+              if (!targetVendor || displayedDue(targetVendor.due) <= 0) return null;
+              return (
+                <button
+                  type="button"
+                  className={button}
+                  disabled={saving}
+                  style={{ background: "#059669", borderColor: "#059669", color: "#fff" }}
+                  onClick={() => void payFullDueForVendor(targetVendor, {
+                    mode: paymentForm.mode,
+                    internalClearing: true,
+                    note: paymentForm.note.trim() || "Full due settlement",
+                  })}
+                >
+                  Pay Full Due ({money(displayedDue(targetVendor.due))})
+                </button>
+              );
+            })()}
+          </div>
         </form>
       </section>}
 
@@ -2329,7 +2892,7 @@ export default function VendorManagement({
         <h2 style={{ fontSize: 16, marginBottom: 12 }}>{sectionTab === "requirements" ? "Stock requirements" : "Incoming payment requests"}</h2>
         <div className="vendor-grid" style={{ marginBottom: 12 }}>
           <select className={field} value={vendorId} onChange={(event) => setVendorId(event.target.value)}><option value="">All vendors</option>{vendorRows.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}</select>
-          <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Requested">Requested</option><option value="Pending Vendor Approval">Pending Vendor Approval (legacy)</option><option value="Pending">Pending (legacy)</option><option value="Approved">Approved · expected</option><option value="Received">Received</option><option value="Partial">Partial</option><option value="Confirmed">Confirmed</option><option value="Disputed">Disputed</option><option value="Rejected">Rejected</option><option value="Cancelled">Cancelled</option><option value="Canceled">Canceled</option><option value="Paid">Paid</option></select>
+          <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Requested">Requested</option><option value="Pending Vendor Approval">Pending Vendor Approval (legacy)</option><option value="Pending">Pending (legacy)</option><option value="Approved">Approved · expected</option><option value="Received">Received</option><option value="Partial">Partial</option><option value="Paid">Paid</option><option value="Disputed">Disputed</option><option value="Rejected">Rejected</option><option value="Cancelled">Cancelled</option><option value="Canceled">Canceled</option></select>
           <label className="vendor-labeled-field">From date
             <input className={field} type="date" aria-label="Filter from date" placeholder="From date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
           </label>
@@ -2398,6 +2961,17 @@ export default function VendorManagement({
                     <button type="button" className={`${button} primary`} disabled={receiptSaving}
                       onClick={() => openReceiptEditor(entry)}>Saman mil gaya</button>
                   )}
+                  <button
+                    type="button"
+                    className={`${button} danger`}
+                    aria-label={`Delete requirement for ${selectedVendor(entry.vendorId)}`}
+                    title="Delete stock requirement"
+                    disabled={deletingRequirementId === entry.id}
+                    onClick={() => void deleteRequirementRow(entry)}
+                    style={{ padding: "4px 8px", fontSize: 11, lineHeight: 1.2, minHeight: 26 }}
+                  >
+                    {deletingRequirementId === entry.id ? "…" : "✕"}
+                  </button>
                 </div>
               </div>
               {expanded && <div className="vendor-requirement-details">
@@ -2441,7 +3015,7 @@ export default function VendorManagement({
                 <span className="vendor-request-category">{vendorRows.find((vendor) => vendor.id === entry.vendorId)?.category || "Vendor"}</span>
               </div>
               <div className="vendor-payment-request-meta">{entry.date || stampDate(entry.createdAt)} · requested {money(entry.amount)}{entry.note ? ` · ${entry.note}` : ""}</div>
-              {entry.approvedAmount != null && <div className="vendor-payment-request-meta">Approved {money(entry.approvedAmount)} via {entry.approvedMode || entry.mode || "cash"}{entry.reference ? ` · Ref / UTR ${entry.reference}` : ""}{entry.confirmationRequired === true ? ` · ${entry.status === "Approved" ? "awaiting vendor confirmation" : entry.status}` : ""}</div>}
+              {entry.approvedAmount != null && <div className="vendor-payment-request-meta">Approved {money(entry.approvedAmount)} via {entry.approvedMode || entry.mode || "cash"}{entry.reference ? ` · Ref / UTR ${entry.reference}` : ""}{entry.internalClearing ? " · Internal clearing" : ""}{entry.confirmationRequired === true ? ` · ${entry.status === "Approved" ? "awaiting vendor confirmation" : formatPaymentDisplayStatus(entry.status)}` : ""}</div>}
               {entry.rejectionReason && <div className="vendor-payment-request-reason">Reason: {entry.rejectionReason}</div>}
             </div>
             <div className="vendor-payment-request-actions">
@@ -2462,7 +3036,7 @@ export default function VendorManagement({
                 <input
                   className={field}
                   aria-label={`Reference / UTR for ${selectedVendor(entry.vendorId)}`}
-                  placeholder="Reference / UTR (required for UPI / bank)"
+                  placeholder={requestPaymentDetails[entry.id]?.internalClearing ? "Optional (internal clearing)" : "Reference / UTR (required for UPI / bank)"}
                   maxLength={200}
                   style={{ width: 220 }}
                   value={requestPaymentDetails[entry.id]?.reference ?? ""}
@@ -2471,9 +3045,63 @@ export default function VendorManagement({
                     [entry.id]: { ...current[entry.id], reference: event.target.value },
                   }))}
                 />
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, color: "#cbd5e1", whiteSpace: "nowrap" }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(requestPaymentDetails[entry.id]?.internalClearing)}
+                    onChange={(event) => setRequestPaymentDetails((current) => ({
+                      ...current,
+                      [entry.id]: { ...current[entry.id], internalClearing: event.target.checked },
+                    }))}
+                  />
+                  Internal / Cash (no UTR)
+                </label>
                 <button type="button" className={`${button} primary`} onClick={() => decidePaymentRequest(entry, true)}>Approve &amp; Pay</button>
+                {(() => {
+                  const reqVendor = vendorRows.find((vendor) => vendor.id === entry.vendorId);
+                  if (!reqVendor || displayedDue(reqVendor.due) <= 0) return null;
+                  return (
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={saving}
+                      style={{ background: "#059669", borderColor: "#059669", color: "#fff" }}
+                      onClick={() => void payFullDueForVendor(reqVendor, {
+                        mode: requestPaymentDetails[entry.id]?.mode || entry.mode || "cash",
+                        internalClearing: true,
+                        note: `Full due settlement (via request ${entry.date || todayKey()})`,
+                      })}
+                    >
+                      Pay Full Due ({money(displayedDue(reqVendor.due))})
+                    </button>
+                  );
+                })()}
                 <button type="button" className={`${button} danger`} onClick={() => decidePaymentRequest(entry, false)}>Reject</button>
-              </> : <><strong>{money(entry.approvedAmount ?? entry.amount)}</strong><Status value={entry.status} /></>}
+              </> : <>
+                <strong>{money(entry.approvedAmount ?? entry.amount)}</strong>
+                <Status value={entry.status} />
+                {entry.invoiceNumber && (
+                  <button
+                    type="button"
+                    className={button}
+                    style={{ padding: "4px 8px", fontSize: 10 }}
+                    onClick={() => setPaymentInvoiceModal({
+                      invoiceNumber: entry.invoiceNumber,
+                      vendorName: selectedVendor(entry.vendorId),
+                      phone: vendors.find((v) => v.id === entry.vendorId)?.phone || "",
+                      date: entry.date || stampDate(entry.createdAt),
+                      amount: entry.approvedAmount ?? entry.amount,
+                      mode: entry.approvedMode || entry.mode || "cash",
+                      reference: entry.reference || "",
+                      note: entry.note || "",
+                      status: formatPaymentDisplayStatus(entry.status),
+                      internalClearing: Boolean(entry.internalClearing),
+                    })}
+                  >
+                    Invoice {entry.invoiceNumber}
+                  </button>
+                )}
+              </>}
             </div>
           </article>
         ))}
@@ -2509,7 +3137,7 @@ export default function VendorManagement({
             <select className={field} aria-label="Ledger status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
               <option value="all">All statuses</option><option value="Received">Received stock</option>
               <option value="Partial">Partial stock</option><option value="Approved">Legacy received stock</option>
-              <option value="Paid">Confirmed payments</option>
+              <option value="Paid">Paid payments</option>
               <option value="Awaiting confirmation">Awaiting vendor confirmation</option>
               <option value="Disputed">Disputed payments</option>
             </select>
@@ -2577,6 +3205,26 @@ export default function VendorManagement({
                 <strong>{money(payment.amount)}</strong>
               </div>
               <div className="vendor-payment-history-actions" style={{ flexWrap: "wrap" }}>
+                {payment.invoiceNumber && (
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() => setPaymentInvoiceModal({
+                      invoiceNumber: payment.invoiceNumber,
+                      vendorName: selectedVendor(payment.vendorId),
+                      phone: vendors.find((vendor) => vendor.id === payment.vendorId)?.phone || "",
+                      date: payment.date || stampDate(payment.createdAt),
+                      amount: payment.amount,
+                      mode: payment.mode || "cash",
+                      reference: payment.reference || "",
+                      note: payment.note || "",
+                      status: paymentStatusLabel(payment),
+                      internalClearing: Boolean(payment.internalClearing),
+                    })}
+                  >
+                    Invoice {payment.invoiceNumber}
+                  </button>
+                )}
                 {canManageVendorAccess && <VendorReceiptButton
                   vendorName={selectedVendor(payment.vendorId)}
                   phone={vendors.find((vendor) => vendor.id === payment.vendorId)?.phone}
@@ -2601,6 +3249,26 @@ export default function VendorManagement({
               <td style={{ padding: "10px 8px", color: "#9ba8ba" }}>{String(payment.mode || "cash").toUpperCase()} · {payment.note || "Payment"}{payment.reference ? ` · ${payment.reference}` : ""}<div><Status value={paymentStatusLabel(payment)} /></div></td>
               <td style={{ padding: "10px 8px", color: confirmedPaymentIds.has(payment.id) ? "#80d6ad" : "#ffd09b", fontFamily: "monospace", whiteSpace: "nowrap" }}>{money(payment.amount)}</td>
               <td style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>
+                {payment.invoiceNumber && (
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() => setPaymentInvoiceModal({
+                      invoiceNumber: payment.invoiceNumber,
+                      vendorName: selectedVendor(payment.vendorId),
+                      phone: vendors.find((vendor) => vendor.id === payment.vendorId)?.phone || "",
+                      date: payment.date || stampDate(payment.createdAt),
+                      amount: payment.amount,
+                      mode: payment.mode || "cash",
+                      reference: payment.reference || "",
+                      note: payment.note || "",
+                      status: paymentStatusLabel(payment),
+                      internalClearing: Boolean(payment.internalClearing),
+                    })}
+                  >
+                    Invoice
+                  </button>
+                )}{" "}
                 {canManageVendorAccess && <VendorReceiptButton
                   vendorName={selectedVendor(payment.vendorId)}
                   phone={vendors.find((vendor) => vendor.id === payment.vendorId)?.phone}
@@ -2627,6 +3295,12 @@ export default function VendorManagement({
               <div>
                 <h2>{formatVendorName(drawerVendor.name)}</h2>
                 <p>{drawerVendor.category} · {drawerVendor.phone ? `+91 ${drawerVendor.phone}` : "No login phone"}</p>
+                <div style={{ marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <DueWarningBadge dueStatus={drawerVendor.dueStatus} />
+                  {drawerVendor.dueStatus?.dueDate && drawerVendor.due > 0 && (
+                    <span style={{ fontSize: 10, color: "#9ba8ba" }}>Due {drawerVendor.dueStatus.dueDate}</span>
+                  )}
+                </div>
               </div>
               <button type="button" className={button} aria-label="Close vendor drawer" onClick={() => setDrawerVendorId("")}>×</button>
             </header>
@@ -2647,6 +3321,19 @@ export default function VendorManagement({
                   </button>
                   <button type="button" onClick={() => { setVendorId(drawerVendor.id); setSectionTab("payments"); setDrawerVendorId(""); }}><span>Payments</span><strong>{money(drawerVendor.paid)}</strong></button>
                 </div>
+                <CreditLimitMeter creditStatus={drawerVendor.creditStatus} />
+                {displayedDue(drawerVendor.due) > 0 && (
+                  <div style={{ marginTop: 10, display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      className={`${button} primary`}
+                      disabled={saving}
+                      onClick={() => void payFullDueForVendor(drawerVendor)}
+                    >
+                      Pay Full Due ({money(displayedDue(drawerVendor.due))})
+                    </button>
+                  </div>
+                )}
                 <div className="vendor-drawer-list">
                   <div className="vendor-drawer-list-heading">
                     <h3>Ledger</h3>
@@ -2811,6 +3498,17 @@ export default function VendorManagement({
               <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Opening due carried from Reports
                 <input className={field} type="number" min="0" step="0.01" value={account.openingDue} onChange={(event) => setAccount({ ...account, openingDue: event.target.value })} />
               </label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Credit limit (₹, optional)
+                  <input className={field} type="number" min="0" step="0.01" placeholder="e.g. 25000" value={account.creditLimit ?? ""} onChange={(event) => setAccount({ ...account, creditLimit: event.target.value })} />
+                </label>
+                <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Credit term (days, optional)
+                  <input className={field} type="number" min="0" max="365" step="1" placeholder="e.g. 15" value={account.creditTermDays ?? ""} onChange={(event) => setAccount({ ...account, creditTermDays: event.target.value })} />
+                </label>
+              </div>
+              <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Next due date (optional reminder)
+                <input className={field} type="date" value={account.nextDueDate ?? ""} onChange={(event) => setAccount({ ...account, nextDueDate: event.target.value })} />
+              </label>
             </div>
             <p style={{ color: "#8592a7", fontSize: 11, lineHeight: 1.5, margin: "12px 0" }}>Changing an existing opening balance requires confirmation. Legacy credit bills and payments remain unchanged.</p>
             <div style={{ display: "flex", gap: 8 }}>
@@ -2934,6 +3632,50 @@ export default function VendorManagement({
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 14 }}><button type="submit" className={`${button} primary`}>Save changes</button><button type="button" className={button} onClick={() => setPaymentEditor(null)}>Cancel</button></div>
           </form>
+        </div>
+      )}
+      {paymentInvoiceModal && (
+        <div
+          role="presentation"
+          onClick={(event) => { if (event.target === event.currentTarget) setPaymentInvoiceModal(null); }}
+          style={{ position: "fixed", inset: 0, zIndex: 320, display: "grid", placeItems: "center", padding: 16, background: "rgba(0,0,0,.76)" }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="vendor-invoice-modal-title" className="vendor-card" style={{ width: "min(100%, 440px)", display: "grid", gap: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+              <div>
+                <span className="vendor-eyebrow">DIGITAL PAYMENT INVOICE</span>
+                <h2 id="vendor-invoice-modal-title" style={{ fontSize: 18, margin: "2px 0 0" }}>{paymentInvoiceModal.invoiceNumber}</h2>
+              </div>
+              <Status value={paymentInvoiceModal.status || "Paid"} />
+            </div>
+            <div style={{ display: "grid", gap: 6, padding: 12, borderRadius: 10, background: "#0f172a", border: "1px solid #30394c", fontSize: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: "#9ba8ba" }}>Vendor</span><strong>{paymentInvoiceModal.vendorName}</strong></div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: "#9ba8ba" }}>Date</span><span>{paymentInvoiceModal.date}</span></div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: "#9ba8ba" }}>Mode</span><span>{String(paymentInvoiceModal.mode || "cash").toUpperCase()}{paymentInvoiceModal.internalClearing ? " · Internal clearing" : ""}</span></div>
+              {paymentInvoiceModal.reference && <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: "#9ba8ba" }}>Reference / UTR</span><span>{paymentInvoiceModal.reference}</span></div>}
+              {paymentInvoiceModal.note && <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><span style={{ color: "#9ba8ba" }}>Note</span><span style={{ textAlign: "right" }}>{paymentInvoiceModal.note}</span></div>}
+              <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8, marginTop: 4, borderTop: "1px solid #30394c", fontSize: 15 }}>
+                <span style={{ color: "#9ba8ba" }}>Amount Paid</span>
+                <strong style={{ color: "#80d6ad", fontFamily: "monospace" }}>{money(paymentInvoiceModal.amount)}</strong>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "space-between" }}>
+              <VendorReceiptButton
+                vendorName={paymentInvoiceModal.vendorName}
+                phone={paymentInvoiceModal.phone}
+                className={button}
+                receipt={{
+                  kind: `Payment Invoice ${paymentInvoiceModal.invoiceNumber}`,
+                  date: paymentInvoiceModal.date,
+                  amount: paymentInvoiceModal.amount,
+                  mode: paymentInvoiceModal.mode,
+                  reference: paymentInvoiceModal.reference,
+                  note: `${paymentInvoiceModal.status || "Paid"}${paymentInvoiceModal.note ? ` · ${paymentInvoiceModal.note}` : ""}`,
+                }}
+              />
+              <button type="button" className={`${button} primary`} onClick={() => setPaymentInvoiceModal(null)}>Done</button>
+            </div>
+          </div>
         </div>
       )}
     </div>
