@@ -4,7 +4,6 @@ import { db } from "../firebase";
 import {
   buildWhatsAppBillUrl,
   cleanIndianWhatsAppNumber,
-  formatWhatsAppBillText,
 } from "../lib/whatsappBill";
 
 const initialPhoneFromOrder = (order) => {
@@ -39,9 +38,58 @@ export default function WhatsAppBillModal({ C = {}, isMobile = false, order, onC
       setError(check.error);
       return;
     }
-    const text = formatWhatsAppBillText(order);
-    const url = buildWhatsAppBillUrl(check.digits, text);
+    const rawOrderId = String(order?.id || "").trim();
+    const safeBillId = (rawOrderId || displayBillNo).replace(/[^a-zA-Z0-9_-]/g, "") || displayBillNo;
+    const items = (Array.isArray(order?.items) ? order.items : []).map((item) => ({
+      name: String(item?.name || "Item"),
+      ...(item?.portion ? { portion: String(item.portion) } : {}),
+      qty: Number(item?.qty) || 0,
+      price: Number(item?.price) || 0,
+    }));
+    const subtotal = order?.subtotal != null
+      ? Number(order.subtotal) || 0
+      : items.reduce((sum, item) => sum + item.qty * item.price, 0);
+    const gstAmount = Number(order?.gstAmount ?? order?.gst) || 0;
+    const discountAmount = (Number(order?.billDiscount ?? order?.discount) || 0)
+      + (Number(order?.cashDiscount) || 0)
+      + (Number(order?.settleDiscount) || 0);
+    const finalTotal = order?.finalTotal != null
+      ? Number(order.finalTotal) || 0
+      : Math.max(0, subtotal - discountAmount + gstAmount);
+    const paymentMode = String(order?.payment || order?.settlementPaymentMode || "paid").trim();
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const shortMessage = [
+      "*Eat & Park*",
+      `Bill No.: #${displayBillNo}`,
+      `Total: *₹${finalTotal.toLocaleString("en-IN", { maximumFractionDigits: 2 })}* (${paymentMode.toUpperCase()})`,
+      `View your receipt here: ${origin}/bill/${encodeURIComponent(safeBillId)}`,
+    ].join("\n");
+
+    const url = buildWhatsAppBillUrl(check.digits, shortMessage);
     window.open(url, "_blank", "noopener,noreferrer");
+
+    try {
+      void setDoc(
+        doc(db, "publicBills", safeBillId),
+        {
+          billNo: displayBillNo,
+          orderType: order?.orderType || "dine_in",
+          ...(order?.fulfillmentMode ? { fulfillmentMode: String(order.fulfillmentMode) } : {}),
+          ...(order?.table ? { table: order.table } : {}),
+          createdAt: Number(order?.createdAt) || Date.now(),
+          items,
+          subtotal,
+          gstAmount,
+          discountAmount,
+          finalTotal,
+          paymentMode,
+        },
+        { merge: true },
+      ).catch(() => {});
+    } catch {
+      // Never block WhatsApp sharing or billing if public bill save fails.
+    }
+
     const rawName = String(order?.customer?.name || order?.dueName || "").trim();
     const cleanName = rawName && !/^walk[-\s]*in$/i.test(rawName) ? rawName : "";
     try {
