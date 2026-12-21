@@ -8,6 +8,7 @@ import StaffPayroll from "./Staff";
 import ProfitLossView from "./ProfitLossView";
 import DailyTargetWidget from "./DailyTargetWidget";
 import ManagementAgent from "./ManagementAgent";
+import WhatsAppBillModal from "./components/WhatsAppBillModal";
 import StaffPasswordChange from "./StaffPasswordChange";
 import VendorManagement from "./VendorManagement";
 import MenuManager from "./features/MenuManager";
@@ -2818,6 +2819,7 @@ function StaffAppInner() {
   const [detailOrderOverride, setDetailOrderOverride] = useState(null);
   const [statusMenuOrderId, setStatusMenuOrderId] = useState(null);
   const [confetti, setConfetti] = useState(false);
+  const [whatsAppBillOrder, setWhatsAppBillOrder] = useState(null);
   const [showEstimate, setShowEstimate] = useState(false);
   const [estItems, setEstItems] = useState(() => { try { return JSON.parse(localStorage.getItem("staff_estimate_items") || "[]"); } catch (e) { return []; } });
   const [estPersons, setEstPersons] = useState(() => Number(safeStorageGet("staff_estimate_persons", "0")) || 2);
@@ -3212,12 +3214,13 @@ function StaffAppInner() {
         else if (feedbackOrder) setFeedbackOrder(null);
         else if (tableMerge) setTableMerge(null);
         else if (splitBillOrder) setSplitBillOrder(null);
+        else if (whatsAppBillOrder) setWhatsAppBillOrder(null);
         else if (sidebarOpen) setSidebarOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedTable, feedbackOrder, tableMerge, splitBillOrder, sidebarOpen]);
+  }, [selectedTable, feedbackOrder, tableMerge, splitBillOrder, whatsAppBillOrder, sidebarOpen]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -3806,7 +3809,15 @@ function StaffAppInner() {
           onShowEstimate={() => setShowEstimate(true)}
           onQuickKharcha={roleAllowedTabs == null || roleAllowedTabs.has("expenses") ? () => { setSelectedTable(null); setActiveTab("expenses"); } : undefined}
           onBack={() => { setSelectedTable(null); setCart({}); setEstimatePending(false); setBillOrder(null); setAddMoreMode(false); }}
-          onSwitchAdd={() => { setCart({}); setAddMoreMode(true); }} onSplit={(o) => setSplitBillOrder(o)} onPaidSuccess={() => { haptic(60); setConfetti(true); setTimeout(() => setConfetti(false), 1800); }} />
+          onSwitchAdd={() => { setCart({}); setAddMoreMode(true); }} onSplit={(o) => setSplitBillOrder(o)} onPaidSuccess={() => { haptic(60); setConfetti(true); setTimeout(() => setConfetti(false), 1800); }} onOfferWhatsAppBill={setWhatsAppBillOrder} />
+      )}
+      {whatsAppBillOrder && (
+        <WhatsAppBillModal
+          C={C}
+          isMobile={isMobile}
+          order={whatsAppBillOrder}
+          onClose={() => setWhatsAppBillOrder(null)}
+        />
       )}
      </div> </div>
 
@@ -6653,7 +6664,7 @@ function getOrderLineKey(item) {
   return makeBillingLineKey(item?.itemId || item?.id, item?.portion || "", item?.selectedAddons || [], item?.kitchenNote || "");
 }
 
-function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, onQuickKharcha, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10, cabinPricing, happyHourOffer = DEFAULT_HAPPY_HOUR_OFFER, showMenuImages = true }) {
+function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCart, waiterName, existingOrder, addMoreMode, onBack, onQuickKharcha, isOwner, canManagePartyDue = false, partiesAvailable = false, onPaidSuccess, onOfferWhatsAppBill, onSwitchAdd, onSplit, onShowEstimate, tableOptions, onGuestChange, parcelMarkupEnabled = true, parcelMarkupPercent = 10, cabinPricing, happyHourOffer = DEFAULT_HAPPY_HOUR_OFFER, showMenuImages = true }) {
   const toast = useToast();
   const haptic = useHaptic();
   const [search, setSearch] = useState("");
@@ -8023,6 +8034,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         printBill(order);
         logAudit("paid", { orderId, total: finalTotal, mode });
         if (onPaidSuccess) onPaidSuccess();
+        if (onOfferWhatsAppBill) onOfferWhatsAppBill(order);
       }
       if (newPartyDue) {
         printBill(order, {
@@ -8194,6 +8206,25 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           printAppliedBill(applied, partialMode, totalPaid.advance, true);
           logAudit("paid", { orderId: existingOrder.id, total: applied.finalTotal, mode: partialMode });
           if (onPaidSuccess) onPaidSuccess();
+          if (onOfferWhatsAppBill) {
+            onOfferWhatsAppBill({
+              ...existingOrder,
+              orderType: orderMode === "dine_in" ? "dine_in" : "parcel",
+              fulfillmentMode: orderMode !== "dine_in" ? orderMode : existingOrder.fulfillmentMode,
+              items: applied.finalItems,
+              subtotal: applied.sub,
+              billDiscount: applied.discAmt,
+              cashDiscount: applied.cashDiscount,
+              gstAmount: applied.gstAmt,
+              finalTotal: applied.finalTotal,
+              payment: partialMode,
+              customer: {
+                ...(existingOrder.customer || {}),
+                name: custName || existingOrder.customer?.name || "",
+                phone: custPhone || existingOrder.customer?.phone || existingOrder.duePhone || "",
+              },
+            });
+          }
           toast("Payment received! Bill printing", "success");
         } else {
           const dn = dueCustomerName.trim();
@@ -8326,6 +8357,26 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       }
       logAudit("paid", { orderId: existingOrder.id, total: finalTotals.total, mode }); toast("Payment received! Bill printing", "success");
       if (onPaidSuccess) onPaidSuccess();
+      if (onOfferWhatsAppBill) {
+        onOfferWhatsAppBill({
+          ...existingOrder,
+          orderType: orderMode === "dine_in" ? "dine_in" : "parcel",
+          fulfillmentMode: orderMode !== "dine_in" ? orderMode : existingOrder.fulfillmentMode,
+          items: applied.finalItems,
+          subtotal: applied.sub,
+          billDiscount: applied.discAmt,
+          cashDiscount: applied.cashDiscount,
+          settleDiscount,
+          gstAmount: applied.gstAmt,
+          finalTotal: finalTotals.total,
+          payment: mode,
+          customer: {
+            ...(existingOrder.customer || {}),
+            name: custName || existingOrder.customer?.name || "",
+            phone: custPhone || existingOrder.customer?.phone || existingOrder.duePhone || "",
+          },
+        });
+      }
       onBack();
     } catch (e) {
         if (e.message === "REFRESH_NEEDED" || e.message.includes("badal diya")) {
