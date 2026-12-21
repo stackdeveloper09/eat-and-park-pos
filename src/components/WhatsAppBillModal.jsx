@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { doc, setDoc } from "firebase/firestore";
+import { db } from "../firebase";
 import {
   buildWhatsAppBillUrl,
   cleanIndianWhatsAppNumber,
@@ -40,6 +42,21 @@ export default function WhatsAppBillModal({ C = {}, isMobile = false, order, onC
     const text = formatWhatsAppBillText(order);
     const url = buildWhatsAppBillUrl(check.digits, text);
     window.open(url, "_blank", "noopener,noreferrer");
+    const rawName = String(order?.customer?.name || order?.dueName || "").trim();
+    const cleanName = rawName && !/^walk[-\s]*in$/i.test(rawName) ? rawName : "";
+    try {
+      void setDoc(
+        doc(db, "customers", check.digits),
+        {
+          phone: check.digits,
+          ...(cleanName ? { name: cleanName } : {}),
+          updatedAt: Date.now(),
+        },
+        { merge: true },
+      ).catch(() => {});
+    } catch {
+      // Never block WhatsApp sharing or billing if customer save fails.
+    }
     onClose();
   };
 
