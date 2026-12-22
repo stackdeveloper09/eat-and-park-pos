@@ -3964,16 +3964,109 @@ function TableQrPrintModal({ tables, cabinTables, onClose }) {
   const printTables = printTableIds
     ? tables.filter(table => printTableIds.includes(table.table))
     : tables;
+  const isThermal = cardsPerPage === "thermal";
+  const pageSize = isThermal ? 1 : cardsPerPage;
   const qrPages = [];
-  for (let index = 0; index < printTables.length; index += cardsPerPage) {
-    qrPages.push(printTables.slice(index, index + cardsPerPage));
+  for (let index = 0; index < printTables.length; index += pageSize) {
+    qrPages.push(printTables.slice(index, index + pageSize));
   }
   const tableUrl = (tableNumber) => {
     const origin = baseUrl.trim().replace(/\/+$/, "") || window.location.origin;
     return `${origin}/?table=${encodeURIComponent(tableNumber)}`;
   };
+  const printThermalCards = (tableIds) => {
+    const targets = tables.filter(table => tableIds.includes(table.table));
+    if (!targets.length) return;
+    let iframe;
+    try {
+      const pagesHtml = targets.map((table) => {
+        const canvas = cardRefs.current.get(table.table)?.querySelector("canvas");
+        if (!canvas) throw new Error(`QR code for Table ${table.table} is not ready yet.`);
+        const qrDataUrl = canvas.toDataURL("image/png");
+        const isCabin = cabinTables.includes(Number(table.table));
+        return `<section class="page">
+          <div class="brand">EAT &amp; PARK RESTAURANT</div>
+          <div class="table-row"><span class="table-no">TABLE ${esc(table.table)}</span>${isCabin ? `<span class="cabin">CABIN</span>` : ""}</div>
+          <div class="qr-box"><img src="${qrDataUrl}" alt="Table ${esc(table.table)} QR" /></div>
+          <div class="cta">Scan to order</div>
+        </section>`;
+      }).join("");
+      const html = `<!doctype html>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><title>Thermal Table QRs</title>
+<style>
+  *{box-sizing:border-box;color:#000!important}
+  @page{size:80mm 110mm;margin:0}
+  html,body{margin:0;padding:0;background:#fff;font-family:Arial,sans-serif}
+  .page{width:72mm;height:110mm;margin:0 auto;padding:6mm 0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#fff;break-inside:avoid;page-break-inside:avoid;break-after:page;page-break-after:always}
+  .page:last-child{break-after:auto;page-break-after:auto}
+  .brand{font-size:13pt;font-weight:900;letter-spacing:.04em;margin-bottom:3mm}
+  .table-row{display:flex;align-items:center;justify-content:center;gap:2.5mm;margin-bottom:4mm}
+  .table-no{font-size:18pt;font-weight:900;border:2px solid #000;padding:1mm 4mm}
+  .cabin{font-size:9pt;font-weight:900;background:#000;color:#fff!important;padding:1.2mm 2.5mm;letter-spacing:.05em}
+  .qr-box{padding:2mm;background:#fff;border:2px solid #000;line-height:0}
+  .qr-box img{display:block;width:55mm;height:55mm;background:#fff;image-rendering:pixelated}
+  .cta{font-size:12pt;font-weight:900;margin-top:4mm}
+</style></head><body>${pagesHtml}</body></html>`;
+      iframe = document.createElement("iframe");
+      iframe.title = "Thermal Table QR print";
+      iframe.style.cssText = "position:fixed;left:-9999px;top:0;width:80mm;height:0;border:0;visibility:hidden;pointer-events:none;";
+      document.body.appendChild(iframe);
+      const printWindow = iframe.contentWindow;
+      const cleanup = () => {
+        window.setTimeout(() => {
+          if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        }, 1000);
+      };
+      printWindow.addEventListener("afterprint", cleanup, { once: true });
+      window.setTimeout(cleanup, 90000);
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      const images = Array.from(printWindow.document.images || []);
+      const pending = images.filter(img => !img.complete);
+      const runPrint = () => {
+        window.setTimeout(() => {
+          try {
+            printWindow.focus();
+            printWindow.print();
+          } catch (error) {
+            setDownloadError(`Thermal print failed: ${error.message || "browser error"}`);
+          }
+        }, 150);
+      };
+      if (!pending.length) {
+        runPrint();
+      } else {
+        let done = false;
+        let remaining = pending.length;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          window.clearTimeout(fallbackTimer);
+          runPrint();
+        };
+        const fallbackTimer = window.setTimeout(finish, 4000);
+        const onImgDone = () => {
+          remaining -= 1;
+          if (remaining <= 0) finish();
+        };
+        pending.forEach(img => {
+          img.addEventListener("load", onImgDone, { once: true });
+          img.addEventListener("error", onImgDone, { once: true });
+        });
+      }
+      setDownloadError("");
+    } catch (error) {
+      if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      setDownloadError(`Thermal print failed: ${error.message || "browser error"}`);
+    }
+  };
   const printCards = (tableIds) => {
     if (!tableIds.length) return;
+    if (isThermal) {
+      printThermalCards(tableIds);
+      return;
+    }
     if (printTimer.current) window.clearTimeout(printTimer.current);
     setPrintTableIds(tableIds);
     printTimer.current = window.setTimeout(() => window.print(), 100);
@@ -4098,9 +4191,10 @@ function TableQrPrintModal({ tables, cabinTables, onClose }) {
               </label>
               <label className="ep-table-qr-modal__field" style={{ display: "flex", alignItems: "center", gap: 8, color: "#F5F1E8", fontSize: 12, fontWeight: 700 }}>
                 A4 layout
-                <select className="ep-table-qr-modal__button ep-table-qr-modal__layout-select" value={cardsPerPage} onChange={event => setCardsPerPage(Number(event.target.value))}>
+                <select className="ep-table-qr-modal__button ep-table-qr-modal__layout-select" value={cardsPerPage} onChange={event => setCardsPerPage(event.target.value === "thermal" ? "thermal" : Number(event.target.value))}>
                   <option value={4}>4 per A4 (Standee size)</option>
                   <option value={6}>6 per A4 (Sticker size)</option>
+                  <option value="thermal">Thermal 80mm (TVS 3150)</option>
                 </select>
               </label>
             </div>
@@ -4118,7 +4212,7 @@ function TableQrPrintModal({ tables, cabinTables, onClose }) {
           </div>
           <div className="ep-table-qr-print-root">
             {qrPages.map((page, pageIndex) => (
-              <div className={`ep-table-qr-page ep-table-qr-page--${cardsPerPage === 4 ? "four" : "six"}`} key={pageIndex}>
+              <div className={`ep-table-qr-page ep-table-qr-page--${isThermal ? "thermal" : cardsPerPage === 4 ? "four" : "six"}`} key={pageIndex}>
                 {page.map(table => (
                   <article
                     className="ep-table-qr-card"
