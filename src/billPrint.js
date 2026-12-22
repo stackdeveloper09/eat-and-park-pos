@@ -126,6 +126,15 @@ export function buildBillHTML(order = {}, opts = {}) {
   }).join("");
   const cfg = { ...BILL_CFG, ...(opts.billConfig || {}) };
   const gstin = String(cfg.gstin || "").trim();
+  const rawQrSrc = String(opts.qrSrc ?? cfg.qrSrc ?? "").trim();
+  const rawQrData = String(opts.qrData ?? cfg.qrData ?? "").trim();
+  const rawQrLabel = String(opts.qrLabel ?? cfg.qrLabel ?? "").trim();
+  const qrSrc = rawQrSrc || (rawQrData
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=420x420&ecc=H&margin=4&data=${encodeURIComponent(rawQrData)}`
+    : "");
+  const qrBlock = qrSrc
+    ? `<div class="qr"><img src="${escapeHtml(qrSrc)}" alt="QR Code">${rawQrLabel ? `<div class="qr-label">${escapeHtml(rawQrLabel)}</div>` : ""}</div>`
+    : "";
   const customerRows = customerName || customerPhone
     ? `<tr><td colspan="2">${customerName ? `Customer: ${escapeHtml(customerName)}` : ""}${customerPhone ? `<br>Phone: ${escapeHtml(customerPhone)}` : ""}</td></tr>`
     : "";
@@ -135,27 +144,37 @@ export function buildBillHTML(order = {}, opts = {}) {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><title>Bill ${escapeHtml(billNo)}</title>
 <style>
-  *{box-sizing:border-box;color:#000}
+  *{box-sizing:border-box;color:#000!important}
   @page{size:80mm auto;margin:0}
-  body{width:74mm;margin:0 auto;padding:3mm;font:11px Arial,sans-serif}
+  html,body{margin:0;padding:0;background:#fff;height:auto}
+  body{width:72mm;margin:0 auto;padding:2mm 0 0;font:11px Arial,sans-serif;page-break-before:auto;page-break-after:auto}
   h1{font-size:19px;text-align:center;margin:0 0 3px}
   h2{font-size:14px;text-align:center;letter-spacing:1px;margin:7px 0}
   .center{text-align:center}
   .muted{font-size:9px;line-height:1.35;overflow-wrap:anywhere}
   .gstin{display:block;margin-top:1px;font-size:9px;font-weight:700;line-height:1.3;overflow-wrap:anywhere;word-break:break-word}
-  @media print{.gstin{display:block!important;visibility:visible!important;color:#000!important;overflow-wrap:anywhere;word-break:break-word}}
-  .rule{border-top:1px dashed #333;margin:6px 0}
+  .rule{border-top:1px dashed #000;margin:6px 0}
   .meta,.totals{width:100%;border-collapse:collapse}
   .meta td,.totals td{padding:2px 0;vertical-align:top}
   table.items{width:100%;border-collapse:collapse;font-size:9px}
-  .items th,.items td{padding:4px 1px;border-bottom:1px dashed #999}
-  .items th{text-align:left;border-bottom:1px solid #333}
+  .items tr,.totals tr,.qr,.footer{break-inside:avoid;page-break-inside:avoid}
+  .items th,.items td{padding:4px 1px;border-bottom:1px dashed #000}
+  .items th{text-align:left;border-bottom:1px solid #000}
   .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   .totals{font-size:10px}
   .grand td{font-size:14px;font-weight:700;border-top:2px solid #000;border-bottom:2px solid #000;padding:5px 2px}
   .balance td{font-size:12px;font-weight:700;padding-top:4px}
   .badge{display:inline-block;padding:3px 8px;border:1px solid #000;border-radius:10px;font-weight:700}
-  .footer{text-align:center;font-size:10px;margin-top:10px;line-height:1.4}
+  .qr{text-align:center;margin:8px auto 4px}
+  .qr img{display:block;width:35mm;height:35mm;margin:0 auto;padding:2mm;background:#fff;border:2mm solid #fff;box-sizing:content-box;image-rendering:pixelated}
+  .qr-label{font-size:9px;font-weight:700;margin-top:2px}
+  .footer{text-align:center;font-size:10px;margin-top:8px;line-height:1.4}
+  .cut-space{height:10mm;width:100%}
+  @media print{
+    html,body{width:72mm;height:auto;margin:0 auto;padding:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .gstin{display:block!important;visibility:visible!important;color:#000!important;overflow-wrap:anywhere;word-break:break-word}
+    .qr,.footer,.cut-space{break-inside:avoid;page-break-inside:avoid}
+  }
 </style></head><body>
 <h1>${escapeHtml(cfg.name)}</h1>
 <div class="center muted">${escapeHtml(cfg.address)}</div>
@@ -190,8 +209,39 @@ ${gstin ? `<div class="center gstin">GSTIN: ${escapeHtml(gstin)}</div>` : ""}
 <div class="rule"></div>
 <div class="center">Payment Mode: ${escapeHtml(paymentLabel)} &nbsp; <span class="badge">${status}</span></div>
 ${notes ? `<div class="muted" style="margin-top:8px">Notes: ${escapeHtml(notes)}</div>` : ""}
+${qrBlock}
 <div class="footer">${escapeHtml(cfg.footer)}</div>
+<div class="cut-space" aria-hidden="true"></div>
 </body></html>`;
+}
+
+function waitForImages(doc, timeoutMs = 4000) {
+  const images = Array.from(doc?.images || []);
+  if (images.length === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    const pending = images.filter((img) => !img.complete);
+    if (pending.length === 0) {
+      finish();
+      return;
+    }
+    let remaining = pending.length;
+    const onDone = () => {
+      remaining -= 1;
+      if (remaining <= 0) finish();
+    };
+    pending.forEach((img) => {
+      img.addEventListener("load", onDone, { once: true });
+      img.addEventListener("error", onDone, { once: true });
+    });
+  });
 }
 
 export function printBill(order, opts = {}) {
@@ -200,7 +250,7 @@ export function printBill(order, opts = {}) {
   try {
     iframe = document.createElement("iframe");
     iframe.title = "Bill print";
-    iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
+    iframe.style.cssText = "position:fixed;left:-9999px;top:0;width:80mm;height:0;border:0;visibility:hidden;pointer-events:none;";
     document.body.appendChild(iframe);
     const printWindow = iframe.contentWindow;
     const cleanup = () => {
@@ -213,15 +263,17 @@ export function printBill(order, opts = {}) {
     printWindow.document.open();
     printWindow.document.write(buildBillHTML(order, opts));
     printWindow.document.close();
-    window.setTimeout(() => {
-      try {
-        printWindow.focus();
-        printWindow.print();
-      } catch (error) {
-        console.error("Bill print failed:", error);
-        window.alert(`Print error: ${error.message}`);
-      }
-    }, 400);
+    waitForImages(printWindow.document).then(() => {
+      window.setTimeout(() => {
+        try {
+          printWindow.focus();
+          printWindow.print();
+        } catch (error) {
+          console.error("Bill print failed:", error);
+          window.alert(`Print error: ${error.message}`);
+        }
+      }, 150);
+    });
   } catch (error) {
     if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
     console.error("Bill print failed:", error);
