@@ -1176,4 +1176,36 @@ describe("other collections", () => {
     uid: "d1", name: "Rider", role: "delivery", action: "present",
     at: Date.now(), date: todayIndiaKey(), distanceMeters: 80,
   })));
+  test("receipts allow public get only, block list, and allow only staff to create valid bill-only docs", async () => {
+    const validId = "0123456789abcdef0123456789abcdef";
+    const shortId = "short123";
+    const receipt = {
+      billNo: "12345678",
+      orderType: "dine_in",
+      table: 5,
+      createdAt: Date.now(),
+      items: [{ name: "Paneer Tikka", qty: 1, price: 280 }],
+      subtotal: 280,
+      gstAmount: 14,
+      discountAmount: 20,
+      roundOff: 0,
+      finalTotal: 274,
+      paymentMode: "upi",
+    };
+    const anonDb = env.unauthenticatedContext().firestore();
+    const staffDb = as("w1");
+    const adminDb = as("a1");
+
+    await assertFails(setDoc(doc(anonDb, "receipts", validId), receipt));
+    await assertFails(setDoc(doc(staffDb, "receipts", shortId), receipt));
+    await assertFails(setDoc(doc(staffDb, "receipts", validId), { ...receipt, phone: "9876543210" }));
+    await assertSucceeds(setDoc(doc(staffDb, "receipts", validId), receipt));
+    await assertFails(updateDoc(doc(staffDb, "receipts", validId), { finalTotal: 1 }));
+    await assertSucceeds(getDoc(doc(anonDb, "receipts", validId)));
+    await assertFails(getDocs(collection(anonDb, "receipts")));
+    await assertFails(getDocs(collection(anonDb, "orders")));
+    await assertFails(getDoc(doc(anonDb, "customers", "9876543210")));
+    await assertFails(deleteDoc(doc(staffDb, "receipts", validId)));
+    await assertSucceeds(deleteDoc(doc(adminDb, "receipts", validId)));
+  });
 });

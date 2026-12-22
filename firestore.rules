@@ -928,6 +928,40 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function validReceipt(id, data) {
+      return id.matches('^[A-Za-z0-9_-]{24,64}$')
+        && data.keys().hasAll([
+          'billNo', 'orderType', 'createdAt', 'items',
+          'subtotal', 'gstAmount', 'discountAmount', 'finalTotal', 'paymentMode'
+        ])
+        && data.keys().hasOnly([
+          'billNo', 'orderType', 'fulfillmentMode', 'table', 'createdAt',
+          'items', 'subtotal', 'gstAmount', 'discountAmount',
+          'deliveryFee', 'roundOff', 'finalTotal', 'paymentMode'
+        ])
+        && data.billNo is string && data.billNo.size() > 0 && data.billNo.size() <= 32
+        && data.orderType in ['dine_in', 'parcel']
+        && (!('fulfillmentMode' in data) || (data.fulfillmentMode is string && data.fulfillmentMode.size() <= 20))
+        && (!('table' in data) || data.table is int || (data.table is string && data.table.size() <= 20))
+        && data.createdAt is number
+        && data.items is list && data.items.size() > 0 && data.items.size() <= 100
+        && data.subtotal is number && data.subtotal >= 0
+        && data.gstAmount is number && data.gstAmount >= 0
+        && data.discountAmount is number && data.discountAmount >= 0
+        && (!('deliveryFee' in data) || (data.deliveryFee is number && data.deliveryFee >= 0))
+        && (!('roundOff' in data) || data.roundOff is number)
+        && data.finalTotal is number && data.finalTotal >= 0
+        && data.paymentMode is string && data.paymentMode.size() > 0 && data.paymentMode.size() <= 32;
+    }
+
+    match /receipts/{id} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isStaff() && validReceipt(id, request.resource.data);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
     // ============================================================
     // ✅ FIXED — Customer khud apna doc padh/bana/update kar sake
     // ============================================================

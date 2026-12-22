@@ -40,29 +40,41 @@ const formatPaymentMode = (mode) => {
 export default function PublicBillView({ billId }) {
   const [bill, setBill] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       if (!billId) {
-        setError("Invalid receipt link.");
+        setBill(null);
+        setNotFound(true);
+        setError("");
         setLoading(false);
         return;
       }
       setLoading(true);
+      setNotFound(false);
       setError("");
       try {
-        const snap = await getDoc(doc(db, "publicBills", billId));
+        const snap = await getDoc(doc(db, "receipts", billId));
         if (cancelled) return;
         if (!snap.exists()) {
-          setError("Receipt not found or link has expired.");
           setBill(null);
+          setNotFound(true);
         } else {
           setBill({ id: snap.id, ...snap.data() });
         }
-      } catch {
-        if (!cancelled) setError("Could not load this receipt right now. Please try again.");
+      } catch (err) {
+        console.error("Failed to load e-receipt:", err);
+        if (!cancelled) {
+          setBill(null);
+          setError(
+            err?.code === "permission-denied"
+              ? "This receipt cannot be accessed right now. Please contact the restaurant."
+              : "Could not load this receipt right now. Please check your internet connection and try again.",
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -79,7 +91,11 @@ export default function PublicBillView({ billId }) {
     : items.reduce((sum, item) => sum + (Number(item?.qty) || 0) * (Number(item?.price) || 0), 0);
   const gstAmount = Number(bill?.gstAmount) || 0;
   const discountAmount = Number(bill?.discountAmount) || 0;
-  const grandTotal = bill?.finalTotal != null ? Number(bill.finalTotal) || 0 : Math.max(0, subtotal - discountAmount + gstAmount);
+  const deliveryFee = Number(bill?.deliveryFee) || 0;
+  const roundOff = Number(bill?.roundOff) || 0;
+  const grandTotal = bill?.finalTotal != null
+    ? Number(bill.finalTotal) || 0
+    : Math.max(0, subtotal - discountAmount + gstAmount + deliveryFee + roundOff);
 
   return (
     <main
@@ -111,7 +127,27 @@ export default function PublicBillView({ billId }) {
         </div>
       )}
 
-      {!loading && error && (
+      {!loading && notFound && (
+        <div
+          role="alert"
+          style={{
+            width: "min(420px, 100%)",
+            background: "#fff",
+            border: "1px solid #e5e7eb",
+            borderRadius: 12,
+            padding: 24,
+            textAlign: "center",
+            boxShadow: "0 8px 24px rgba(0,0,0,0.06)",
+          }}
+        >
+          <h1 style={{ margin: "0 0 8px", fontSize: 18 }}>Bill not found</h1>
+          <p style={{ margin: 0, color: "#4b5563", fontSize: 14 }}>
+            This receipt link is invalid or the bill could not be found.
+          </p>
+        </div>
+      )}
+
+      {!loading && !notFound && error && (
         <div
           role="alert"
           style={{
@@ -215,6 +251,18 @@ export default function PublicBillView({ billId }) {
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span style={{ color: "#4b5563" }}>GST</span>
                   <span>{money(gstAmount)}</span>
+                </div>
+              )}
+              {deliveryFee > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#4b5563" }}>Delivery Fee</span>
+                  <span>{money(deliveryFee)}</span>
+                </div>
+              )}
+              {roundOff !== 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#4b5563" }}>Round Off</span>
+                  <span>{roundOff > 0 ? `+${money(roundOff)}` : `-${money(Math.abs(roundOff))}`}</span>
                 </div>
               )}
               <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #111827", marginTop: 6, paddingTop: 8, fontSize: 16, fontWeight: 900 }}>
