@@ -4,27 +4,39 @@ import { db } from "./firebase";
 import { STRUCTURED_CATEGORIES, getItemDietTag, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import "./TableQrExperience.css";
 
-const CATEGORY_FLOW = [
-  /chef|bestseller|best seller|combo/,
-  /soup/,
-  /starter|snack|appetizer|appetiser/,
-  /tandoor|kebab/,
-  /chinese|noodle|chowmein|fried rice/,
-  /non[\s-]?veg|chicken|mutton|egg|fish|meat/,
-  /veg|paneer/,
-  /dal|curry|curries/,
-  /biryani|rice|pulao/,
-  /bread|roti|naan|paratha/,
-  /raita|salad|side/,
-  /beverage|drink|shake|mocktail|lassi|tea|coffee|juice/,
-  /dessert|sweet|ice.?cream/,
+const MENU_PAGE_GROUPS = [
+  {
+    title: "P1",
+    categories: [
+      "Chef's Special",
+      "Soup",
+      "Chinese Starter",
+      "Snacks",
+      "Momos",
+      "Chicken Starters",
+      "Burgers & Sandwiches",
+      "Pizza",
+      "Rolls",
+    ],
+  },
+  {
+    title: "P2",
+    categories: [
+      "Tandoori",
+      "Sabji & Dal",
+      "Indian Bread",
+      "Raita & Salad",
+      "Indian Main Course",
+      "Paneer Specials",
+      "Chicken Main Course",
+      "Pasta & Noodles",
+    ],
+  },
+  {
+    title: "P3",
+    categories: ["Rice & Biryani", "Beverages & Desserts", "Booking"],
+  },
 ];
-
-function categoryRank(category) {
-  const normalized = String(category || "").toLowerCase();
-  const index = CATEGORY_FLOW.findIndex((pattern) => pattern.test(normalized));
-  return index < 0 ? CATEGORY_FLOW.length : index;
-}
 
 function sortItems(items) {
   return [...items].sort((a, b) => {
@@ -102,6 +114,9 @@ function MenuBookDishCard({ item, priceFor, showMenuImages = true }) {
   useEffect(() => setImageFailed(false), [imageUrl]);
   const veg = getItemDietTag(item) === "veg";
   const nonVeg = !veg;
+  const variants = item.variants && typeof item.variants === "object"
+    ? Object.entries(item.variants).filter(([, price]) => price != null && price !== "" && Number.isFinite(Number(price)))
+    : [];
   return (
     <article className={`table-qr-dish-card${item.available === false ? " is-unavailable" : ""}${showMenuImages ? "" : " is-text-only"}`}>
       {showMenuImages && (
@@ -121,10 +136,20 @@ function MenuBookDishCard({ item, priceFor, showMenuImages = true }) {
         </div>
         {portionFor(item) && <span className="table-qr-portion">{portionFor(item)}</span>}
         {item.description && <span className="table-qr-dish-description">{item.description}</span>}
-        <div className="table-qr-dish-price-row">
-          <span className="table-qr-leader" aria-hidden="true" />
-          <strong className="table-qr-price">₹{Number(priceFor(item.price) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</strong>
-        </div>
+        {variants.length ? (
+          <div className="table-qr-variant-chips">
+            {variants.map(([name, price]) => (
+              <span className="table-qr-variant-chip" key={name}>
+                {name} <strong>₹{Number(priceFor(price) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</strong>
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="table-qr-dish-price-row">
+            <span className="table-qr-leader" aria-hidden="true" />
+            <strong className="table-qr-price">₹{Number(priceFor(item.price) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</strong>
+          </div>
+        )}
         {item.available === false && <span className="table-qr-unavailable-label">Currently unavailable</span>}
       </div>
     </article>
@@ -195,33 +220,36 @@ export default function TableQrExperience({
         const sa = structuredRank.has(a) ? structuredRank.get(a) : Number.MAX_SAFE_INTEGER;
         const sb = structuredRank.has(b) ? structuredRank.get(b) : Number.MAX_SAFE_INTEGER;
         if (sa !== sb) return sa - sb;
-        return categoryRank(a) - categoryRank(b) || a.localeCompare(b);
+        return a.localeCompare(b);
       });
     }
     const ranks = new Map(savedCategoryOrder.map((category, index) => [category, index]));
     return names.sort((a, b) => {
       const aRank = ranks.has(a) ? ranks.get(a) : Number.MAX_SAFE_INTEGER;
       const bRank = ranks.has(b) ? ranks.get(b) : Number.MAX_SAFE_INTEGER;
-      return aRank - bRank || categoryRank(a) - categoryRank(b) || a.localeCompare(b);
+      return aRank - bRank || a.localeCompare(b);
     });
   }, [menu, savedCategoryOrder]);
   const pages = useMemo(
     () => {
       const visibleItems = (menu || []).filter((item) => item.hideInMenuBook !== true);
       const featured = sortItems(visibleItems.filter((item) => item.isBestseller === true));
-      const categoryPages = categories.map((category) => ({
-        category,
-        title: category,
-        items: sortItems(visibleItems.filter((item) => resolveStructuredCategory(item) === category)),
+      const groupedCategories = new Set(MENU_PAGE_GROUPS.flatMap(({ categories: names }) => names));
+      const extraCategories = categories.filter((category) => !groupedCategories.has(category));
+      return MENU_PAGE_GROUPS.map(({ title, categories: names }, index) => ({
+        title,
+        sections: [...names, ...(index === MENU_PAGE_GROUPS.length - 1 ? extraCategories : [])].map((category) => {
+          const items = visibleItems.filter((item) => resolveStructuredCategory(item) === category);
+          return {
+            category,
+            items: sortItems(category === "Chef's Special" ? [...new Set([...items, ...featured])] : items),
+          };
+        }),
       }));
-      return [
-        ...(featured.length ? [{ category: "chef-picks", title: "Chef’s Picks / Bestsellers", items: featured, isFeatured: true }] : []),
-        ...categoryPages,
-      ];
     },
     [categories, menu],
   );
-  const totalPages = pages.length + 1;
+  const totalPages = pages.length;
   const goToPage = (nextPage) => setPage(Math.max(0, Math.min(totalPages - 1, nextPage)));
   const handleTouchStart = (event) => {
     const touch = event.touches[0];
@@ -289,45 +317,89 @@ export default function TableQrExperience({
         <span className="table-qr-eyebrow">THE DIGITAL MENU BOOK</span>
       </div>
 
+      <style>{`
+        .table-qr-book {
+          --table-qr-gold: #F97316;
+          --table-qr-gold-border: rgba(249, 115, 22, .3);
+          --table-qr-orange: #F97316;
+          --table-qr-orange-light: #FB923C;
+        }
+        .table-qr-book .table-qr-category-sections {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          align-content: start;
+          gap: 16px 18px;
+        }
+        .table-qr-book .table-qr-category-section { min-width: 0; }
+        .table-qr-book .table-qr-category-section h2 {
+          margin: 0 0 8px;
+          padding-bottom: 5px;
+          border-bottom: 1px solid var(--table-qr-gold-border);
+          color: var(--table-qr-gold);
+          font-family: "Cormorant Garamond", Georgia, serif;
+          font-size: 22px;
+          font-weight: 600;
+        }
+        .table-qr-book .table-qr-items { gap: 7px; }
+        .table-qr-book .table-qr-dish-card {
+          grid-template-columns: 52px minmax(0, 1fr);
+          gap: 8px;
+          padding: 8px;
+          border-color: var(--table-qr-gold-border);
+        }
+        .table-qr-book .table-qr-dish-card.is-text-only { grid-template-columns: minmax(0, 1fr); }
+        .table-qr-book .table-qr-dish-photo { width: 52px; height: 52px; }
+        .table-qr-book .table-qr-variant-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+        .table-qr-book .table-qr-variant-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          padding: 3px 7px;
+          border: 1px solid var(--table-qr-gold-border);
+          border-radius: 999px;
+          color: var(--table-qr-ink);
+          font-size: 10px;
+          line-height: 1.2;
+          white-space: nowrap;
+        }
+        .table-qr-book .table-qr-variant-chip strong { color: var(--table-qr-gold); }
+        @media (max-width: 720px) {
+          .table-qr-book .table-qr-category-sections { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+          .table-qr-book .table-qr-category-section h2 { margin-bottom: 6px; font-size: 19px; }
+          .table-qr-book .table-qr-items { gap: 5px; }
+          .table-qr-book .table-qr-dish-card { grid-template-columns: 42px minmax(0, 1fr); gap: 7px; padding: 6px 7px; }
+          .table-qr-book .table-qr-dish-card.is-text-only { grid-template-columns: minmax(0, 1fr); }
+          .table-qr-book .table-qr-dish-photo { width: 42px; height: 42px; }
+          .table-qr-book .table-qr-dish-details { gap: 3px; }
+          .table-qr-book .table-qr-dish-title > strong { font-size: 12px; }
+        }
+      `}</style>
+
       <section
         className="table-qr-page-stage"
         aria-live="polite"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
-        {page === 0 ? (
-          <article className="table-qr-page table-qr-cover">
-            <img src="/logo192.png.jpg" alt="" className="table-qr-cover-logo" />
-            <span className="table-qr-eyebrow">A TASTE OF HOME</span>
-            <h1>EAT &amp; PARK<br />RESTAURANT</h1>
-            <p>Your Second Kitchen</p>
-            <p className="table-qr-cover-welcome">Welcome to a cozy dining experience — crafted fresh for you.</p>
-            <TableBadge table={table} isCabin={isCabin} />
-            <div className="table-qr-cover-details" aria-label="Restaurant information">
-              <div><span>Timings</span><strong>Open Daily · 11:00 AM – 10:00 PM</strong></div>
-              <div><span>Location</span><strong>Girja More, Ara, Bihar</strong></div>
-              <div><span>Order / Enquiry</span><strong><a href="tel:8271918062">8271918062</a></strong></div>
-            </div>
-            <button type="button" className="table-qr-open-menu" onClick={() => goToPage(1)}>
-              Open Menu <span aria-hidden="true">→</span>
-            </button>
-            <span className="table-qr-swipe-hint">Swipe to begin · or tap above</span>
-          </article>
-        ) : (
-          <article className="table-qr-page table-qr-category-page" key={pages[page - 1]?.category || page}>
-            <div className="table-qr-category-heading">
-              <span className="table-qr-eyebrow">FROM OUR KITCHEN</span>
-              <h1>{pages[page - 1]?.title || "Our Menu"}</h1>
-              <span className="table-qr-ornament" aria-hidden="true">✦</span>
-            </div>
-            {pages[page - 1]?.isFeatured && <p className="table-qr-featured-intro">A few guest favourites, chosen by our kitchen.</p>}
-            <div className="table-qr-items">
-              {(pages[page - 1]?.items || []).map((item) => (
-                <MenuBookDishCard item={item} priceFor={priceFor} showMenuImages={liveShowMenuImages} key={item.id || `${item.name}-${item.category}`} />
-              ))}
-            </div>
-          </article>
-        )}
+        <article className="table-qr-page table-qr-category-page" key={pages[page]?.title || page}>
+          <div className="table-qr-category-heading">
+            <span className="table-qr-eyebrow">FROM OUR KITCHEN</span>
+            <h1>{pages[page]?.title || "Our Menu"}</h1>
+            <span className="table-qr-ornament" aria-hidden="true">✦</span>
+          </div>
+          <div className="table-qr-category-sections">
+            {(pages[page]?.sections || []).map(({ category, items }) => (
+              <section className="table-qr-category-section" key={category}>
+                <h2>{category}</h2>
+                <div className="table-qr-items">
+                  {items.map((item) => (
+                    <MenuBookDishCard item={item} priceFor={priceFor} showMenuImages={liveShowMenuImages} key={item.id || `${item.name}-${item.category}`} />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </article>
       </section>
 
       <footer className="table-qr-page-controls">
@@ -345,10 +417,9 @@ export default function TableQrExperience({
               <div><span className="table-qr-eyebrow">EXPLORE</span><h2>Menu Contents</h2></div>
               <button type="button" className="table-qr-small-button" onClick={() => setContentsOpen(false)} aria-label="Close contents">✕</button>
             </div>
-            <button type="button" className="table-qr-content-link" onClick={() => { goToPage(0); setContentsOpen(false); }}>Cover <span>Page 1</span></button>
-            {pages.map(({ category }, index) => (
-              <button type="button" className="table-qr-content-link" key={category} onClick={() => { goToPage(index + 1); setContentsOpen(false); }}>
-                {pages[index].title}<span>Page {index + 2}</span>
+            {pages.map(({ title }, index) => (
+              <button type="button" className="table-qr-content-link" key={title} onClick={() => { goToPage(index); setContentsOpen(false); }}>
+                {title}<span>Page {index + 1}</span>
               </button>
             ))}
           </section>
