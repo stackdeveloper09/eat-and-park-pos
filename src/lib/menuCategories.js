@@ -1,13 +1,22 @@
 export const STRUCTURED_CATEGORIES = [
+  "Chef's Special",
   "Momos",
-  "Rolls",
-  "Pasta & Noodles",
-  "Burgers & Sandwiches",
-  "Pizza",
-  "Paneer Specials",
   "Chicken Starters",
+  "Tandoori",
+  "Rolls",
+  "Soup",
+  "Pizza",
+  "Burgers & Sandwiches",
+  "Snacks",
+  "Pasta & Noodles",
+  "Chinese Starter",
+  "Paneer Specials",
+  "Indian Main Course",
   "Chicken Main Course",
+  "Indian Bread",
+  "Sabji & Dal",
   "Rice & Biryani",
+  "Raita & Salad",
   "Beverages & Desserts",
 ];
 
@@ -16,18 +25,27 @@ const STRUCTURED_CATEGORY_SET = new Set(STRUCTURED_CATEGORIES);
 const DISH_TYPE_RULES = [
   { category: "Momos", pattern: /\b(momos?|dumplings?)\b/i },
   { category: "Rolls", pattern: /\b(rolls?|kathi|shawarma|frankie|wraps?)\b/i },
+  { category: "Soup", pattern: /\b(soups?|shorba|manchow)\b/i },
+  { category: "Pizza", pattern: /\b(pizzas?|margherita|farmhouse|calzone)\b/i },
+  {
+    category: "Burgers & Sandwiches",
+    pattern: /\b(burgers?|sandwich(?:es)?|panini|hot\s?dogs?|club\s+sandwich|grilled\s+sandwich)\b/i,
+  },
   {
     category: "Pasta & Noodles",
     pattern: /\b(pasta|noodles?|chow\s?mein|chowmin|spaghetti|macaroni|penne|hakka|chop\s?suey|choupsey|thukpa|ramen|lo\s?mein|maggi)\b/i,
   },
   {
-    category: "Burgers & Sandwiches",
-    pattern: /\b(burgers?|sandwich(?:es)?|panini|hot\s?dogs?|club\s+sandwich|grilled\s+sandwich)\b/i,
-  },
-  { category: "Pizza", pattern: /\b(pizzas?|margherita|farmhouse|calzone)\b/i },
-  {
     category: "Rice & Biryani",
-    pattern: /\b(biry?ani|biriyani|pulao|pulav|fried\s+rice|jeera\s+rice|steam(?:ed)?\s+rice|schezwan\s+rice|khichdi|tehri|rice)\b/i,
+    pattern: /\b(biry?ani|biriyani|pulao|pulav|fried\s+rice|jeera\s+rice|steam(?:ed)?\s+rice|schezwan\s+rice|khichdi|tehri|rice|thalis?)\b/i,
+  },
+  {
+    category: "Indian Bread",
+    pattern: /\b(roti|naan|paratha|kulcha|chapati|chapatti|phulka|lachha|bhatura|poori|puri)\b/i,
+  },
+  {
+    category: "Raita & Salad",
+    pattern: /\b(raita|salad|papad)\b/i,
   },
   {
     category: "Beverages & Desserts",
@@ -36,13 +54,20 @@ const DISH_TYPE_RULES = [
   },
 ];
 
-const EXCLUDE_FROM_PROTEIN_REMAP = /\b(soups?|thali|combo|platter)\b/i;
+const EXCLUDE_FROM_PROTEIN_REMAP = /\b(combo|platter)\b/i;
+const CHEF_SPECIAL_PATTERN = /\bchef'?s?\s*specials?\b/i;
 const CHICKEN_PATTERN = /\b(chicken|murgh|tangdi|drumsticks?|loll[iy]pop|wings?)\b/i;
 const PANEER_PATTERN = /\bpaneer\b/i;
 const CHICKEN_MAIN_PATTERN =
   /\b(gravy|curry|masala|butter\s+chicken|kadhai|kadai|handi|korma|do\s?pyaza|lababdar|rogan|kolhapuri|nihari|bharta|raara|rara|saag|palak|bhuna|makhani|hyderabadi|mughlai|stew|rezala|patiala|angara|changezi|dehati|ahuna|champaran|punjabi)\b/i;
 const CHICKEN_STARTER_PATTERN =
   /\b(tikka|kebabs?|kababs?|tandoori|loll[iy]pop|wings?|tangdi|drumsticks?|65|chill?i|chilly|manchurian|dry|fry|fried|pakor[ae]|pakod[ae]|crispy|popcorn|nuggets?|fingers?|cutlets?|starters?|snacks?|afghani|malai|seekh|reshmi|hariyali|pepper\s+dry|salt\s*(?:&|and)\s*pepper|dragon|roast(?:ed)?|honey|bbq|barbecue|strips|satay|tawa)\b/i;
+const TANDOORI_PATTERN = /\b(tandoor|tandoori|seekh|seek|kebabs?|kababs?|tikka|malai\s+chaap|afghani\s+chaap)\b/i;
+const CHINESE_STARTER_PATTERN =
+  /\b(manchurian|chilli\s+potato|honey\s+chilli|crispy\s+corn|baby\s+corn|chilli\s+mushroom|chilli\s+chaap|chilli\s+gobi|dragon\s+veg|salt\s*(?:&|and)\s*pepper)\b/i;
+const SNACKS_PATTERN = /\b(french\s+fries|fries|finger\s+chips|masala\s+corn|sweet\s+corn|pakor[ae]|pakod[ae]|cutlets?|nuggets?|bread\s+omelette|peanut\s+masala|chana\s+chilli|snacks?)\b/i;
+const SABJI_DAL_PATTERN = /\b(dal|daal|chole|chana\s+masala|rajma|mix\s+veg|aloo|bhindi|gobhi|gobi|baingan|jeera\s+aloo|mushroom\s+masala|mushroom\s+do\s+pyaza|palak\s+corn|veg\s+kofta|malai\s+kofta|kadhi\s+pakora)\b/i;
+const INDIAN_MAIN_PATTERN = /\b(mutton|lamb|fish|egg\s+curry|egg\s+masala|keema|curry|masala|handi|kadhai|kadai|korma|do\s?pyaza|lababdar|rogan|bhuna|makhani|kolhapuri|hyderabadi|mughlai)\b/i;
 const STARTER_CATEGORY_PATTERN = /\b(starter|snack|tandoor|kebab|kabab|appetiz|appetis)/i;
 const DESSERT_CATEGORY_PATTERN = /\b(sweet|dessert|beverage|drink|shake|bakery)\b/i;
 
@@ -51,7 +76,26 @@ function isStructuredCategory(category) {
 }
 
 /**
- * Maps a menu item to one of the 10 structured categories using dish-type
+ * Returns "veg" or "non-veg" consistently across POS, Menu Book, and Customer QR Menu.
+ */
+export function getItemDietTag(item) {
+  if (item?.veg === false || item?.isVeg === false) return "non-veg";
+  if (item?.veg === true || item?.isVeg === true) return "veg";
+  const declared = [item?.type, item?.diet, item?.dietType, item?.foodType, item?.vegType]
+    .map((value) => String(value || "").trim().toLowerCase())
+    .filter(Boolean)
+    .join(" ");
+  if (/non[\s-]?veg|\begg\b|\banda\b/.test(declared)) return "non-veg";
+  if (/\bveg(etarian)?\b/.test(declared)) return "veg";
+  const text = `${item?.name || ""} ${item?.category || ""}`.toLowerCase();
+  if (/\b(chicken|mutton|lamb|fish|prawn|shrimp|seafood|meat|keema|egg|eggs|anda|omelette|omlette|bhurji|beef|pork)\b/.test(text)) {
+    return "non-veg";
+  }
+  return "veg";
+}
+
+/**
+ * Maps a menu item to one of the 19 structured PDF categories using dish-type
  * priority BEFORE protein keywords (e.g. "Chicken Roll" -> "Rolls",
  * "Paneer Momos" -> "Momos").
  *
@@ -64,12 +108,15 @@ export function categorizeMenuItem(item) {
 
   if (!name && !existingCat) return null;
 
+  // Preserve explicit Chef's Special assignments.
+  if (CHEF_SPECIAL_PATTERN.test(existingCat)) return "Chef's Special";
+
   // 1. Check dish-type keywords in item NAME first (highest priority).
   for (const rule of DISH_TYPE_RULES) {
     if (rule.pattern.test(name)) return rule.category;
   }
 
-  // 2. Keep soups/thalis/combos/platters in their existing category when name didn't match a dish type.
+  // 2. Keep combos/platters in their existing category when name didn't match a dish type.
   if (EXCLUDE_FROM_PROTEIN_REMAP.test(name) || EXCLUDE_FROM_PROTEIN_REMAP.test(existingCat)) {
     return null;
   }
@@ -96,6 +143,17 @@ export function categorizeMenuItem(item) {
     return "Paneer Specials";
   }
 
+  // 5. Additional PDF menu categories (non-chicken, non-paneer).
+  if (CHINESE_STARTER_PATTERN.test(name)) return "Chinese Starter";
+  if (TANDOORI_PATTERN.test(name)) return "Tandoori";
+  if (SNACKS_PATTERN.test(name)) return "Snacks";
+  if (SABJI_DAL_PATTERN.test(name)) return "Sabji & Dal";
+  if (INDIAN_MAIN_PATTERN.test(name)) return "Indian Main Course";
+  if (/\bchinese\b/i.test(existingCat)) return "Chinese Starter";
+  if (/\btandoor/i.test(existingCat)) return "Tandoori";
+  if (/\bsnack/i.test(existingCat)) return "Snacks";
+  if (/\b(dal|sabji|sabzi)\b/i.test(existingCat)) return "Sabji & Dal";
+
   return null;
 }
 
@@ -114,7 +172,7 @@ export function resolveStructuredCategory(item) {
 }
 
 /**
- * Sorts a list of category names so the 10 structured categories always appear
+ * Sorts a list of category names so the 19 structured categories always appear
  * first in their exact canonical order, followed by any unmatched existing
  * categories (preserving relative order). Never drops any category.
  */
@@ -200,4 +258,134 @@ export function applyCategoryMigration(menu = [], changes = []) {
     if (!byId.has(item.id)) return item;
     return { ...item, category: byId.get(item.id) };
   });
+}
+
+const TYPO_RULES = [
+  {
+    pattern: /\bbrust\b/gi,
+    replace: (match) => (match[0] === match[0].toLowerCase() ? "burst" : "Burst"),
+    reason: '"Brust" → "Burst"',
+  },
+  {
+    pattern: /\bkadhi\b/gi,
+    shouldApply: (name) => !/\bkadhi\s*(pakora|chawal)\b/i.test(name) && /\b(chicken|paneer|mushroom|veg|mix|egg|mutton|fish|soya|chaap)\b/i.test(name),
+    replace: (match) => (match[0] === match[0].toLowerCase() ? "kadhai" : "Kadhai"),
+    reason: '"Kadhi" → "Kadhai"',
+  },
+  {
+    pattern: /\bseek\s+(k[ae]bab)\b/gi,
+    replace: (match, kabab) => `${match[0] === match[0].toLowerCase() ? "seekh" : "Seekh"} ${kabab}`,
+    reason: '"Seek Kabab" → "Seekh Kabab"',
+  },
+];
+
+const KNOWN_PRICE_REVIEW_NAMES = new Set([
+  "veg roll",
+  "veg burger",
+  "veg sandwich",
+  "paneer paratha",
+  "plain rice",
+  "bread omelette",
+  "bread omlette",
+]);
+
+function normalizeDishNameKey(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/\(\s*\d+\s*(?:pc|pcs|piece|pieces)\s*\)/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function suggestTypoFix(name) {
+  const original = String(name || "").trim();
+  if (!original) return null;
+  let updated = original;
+  const reasons = [];
+  for (const rule of TYPO_RULES) {
+    if (rule.shouldApply && !rule.shouldApply(updated)) continue;
+    if (rule.pattern.test(updated)) {
+      rule.pattern.lastIndex = 0;
+      updated = updated.replace(rule.pattern, rule.replace);
+      reasons.push(rule.reason);
+    }
+    rule.pattern.lastIndex = 0;
+  }
+  return updated !== original ? { fromName: original, toName: updated, reasons } : null;
+}
+
+/**
+ * Builds a non-destructive review report for duplicates/splits, known typos,
+ * and missing/glitched prices. Never mutates or deletes any menu items.
+ */
+export function buildMenuCleanupReview(menu = []) {
+  const groups = new Map();
+  const typos = [];
+  const priceReviews = [];
+
+  for (const item of menu) {
+    const rawName = String(item?.name || "").trim();
+    const key = normalizeDishNameKey(rawName);
+    if (key) {
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+
+    const typo = suggestTypoFix(rawName);
+    if (typo) {
+      typos.push({
+        id: item.id,
+        category: item.category || "Uncategorized",
+        price: Number(item.price) || 0,
+        ...typo,
+      });
+    }
+
+    const numPrice = Number(item?.price);
+    const missingOrBadPrice = !Number.isFinite(numPrice) || numPrice <= 0;
+    const isKnownPriceCheck = KNOWN_PRICE_REVIEW_NAMES.has(key);
+    if (missingOrBadPrice || isKnownPriceCheck) {
+      priceReviews.push({
+        id: item.id,
+        name: rawName || "Unnamed dish",
+        category: item.category || "Uncategorized",
+        price: Number.isFinite(numPrice) ? numPrice : 0,
+        veg: getItemDietTag(item) === "veg",
+        reason: missingOrBadPrice ? "Missing or invalid price" : "Verify printed menu price",
+      });
+    }
+  }
+
+  const duplicates = [];
+  for (const [key, items] of groups.entries()) {
+    if (items.length < 2) continue;
+    const distinctPrices = new Set(items.map((item) => Number(item.price) || 0));
+    const distinctCategories = new Set(items.map((item) => String(item.category || "").trim()));
+    const isPaneerTikkaSplit = key === "paneer tikka" && (distinctPrices.size > 1 || distinctCategories.size > 1);
+    duplicates.push({
+      key,
+      displayName: items[0]?.name || key,
+      kind: isPaneerTikkaSplit ? "split" : "duplicate",
+      note: isPaneerTikkaSplit
+        ? "Split entry (e.g. 8 Pc Tandoori vs 6 Pc Paneer Specials) — keep both or remove one."
+        : distinctPrices.size > 1
+          ? "Same dish with different prices — keep only the correct price."
+          : "Duplicate dish name — review and keep one.",
+      items: items.map((item) => ({
+        id: item.id,
+        name: item.name,
+        category: item.category || "Uncategorized",
+        portion: item.portion || "",
+        price: Number(item.price) || 0,
+        veg: getItemDietTag(item) === "veg",
+      })),
+    });
+  }
+
+  return {
+    duplicates,
+    typos,
+    priceReviews,
+    totalIssues: duplicates.length + typos.length + priceReviews.length,
+  };
 }

@@ -8,6 +8,7 @@ import {
   smartArrangeMenuBookCategories,
   standardizePortionLabel,
 } from "./lib/menuBookHelpers";
+import { getItemDietTag } from "./lib/menuCategories";
 
 const PHOTO_ID_BY_KEYWORD = {
   "champaran handi chicken": "photo-1565557623262-b51c2513a641",
@@ -701,7 +702,18 @@ export default function MenuBookManager({ onClose }) {
         </div>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-            <strong style={{ minWidth: 0, color: "#F5EBDD", fontSize: 13, overflowWrap: "anywhere" }}>{item.name || "Unnamed item"}</strong>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+              {(() => {
+                const isVegItem = getItemDietTag(item) === "veg";
+                const color = isVegItem ? "#22C55E" : "#EF4444";
+                return (
+                  <span role="img" aria-label={isVegItem ? "Veg" : "Non-veg"} title={isVegItem ? "Veg" : "Non-veg"} style={{ width: 13, height: 13, border: `1.5px solid ${color}`, borderRadius: 2, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <span style={{ width: 6, height: 6, borderRadius: "50%", background: color }} />
+                  </span>
+                );
+              })()}
+              <strong style={{ minWidth: 0, color: "#F5EBDD", fontSize: 13, overflowWrap: "anywhere" }}>{item.name || "Unnamed item"}</strong>
+            </span>
             <div style={{ display: "flex", gap: 4 }}>
               <button type="button" onClick={() => moveItem(item.category, (sortedItemsByCategory.get(item.category) || []).indexOf(item), -1)} aria-label={`Move ${item.name} up`} style={buttonStyle}>↑</button>
               <button type="button" onClick={() => moveItem(item.category, (sortedItemsByCategory.get(item.category) || []).indexOf(item), 1)} aria-label={`Move ${item.name} down`} style={buttonStyle}>↓</button>

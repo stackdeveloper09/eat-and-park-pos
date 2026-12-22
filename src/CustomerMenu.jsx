@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { db } from "./firebase";
 import { collection, onSnapshot, addDoc, doc } from "firebase/firestore";
-import { resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
+import { getItemDietTag, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 
 const C = {
   bg: "#fff", card: "#fff", cardAlt: "#F4F4F5", line: "#EEEEEE",
@@ -142,18 +142,24 @@ export default function CustomerMenu() {
           <div style={{ padding: 28, textAlign: "center", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, color: C.gray }}>No menu items available.</div>
         ) : filteredMenu.map((item) => {
           const itemImg = item.image || item.imageUrl;
+          const isVegItem = getItemDietTag(item) === "veg";
+          const dietColor = isVegItem ? "#15803D" : "#B91C1C";
           return (
           <article key={item.id} style={{ display: "flex", alignItems: "center", gap: showMenuImages ? 12 : 8, minWidth: 0, padding: showMenuImages ? 12 : "10px 12px", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, color: C.ink }}>
             {showMenuImages && (
               <div style={{ position: "relative", width: 96, height: 96, flex: "0 0 96px", display: "grid", placeItems: "center", borderRadius: 14, overflow: "hidden", background: "#F4F4F5", fontSize: 30 }}>
                 {itemImg ? <img src={itemImg} alt={item.name || "Menu item"} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
-                {item.veg !== undefined && <span aria-label={item.veg ? "Vegetarian" : "Non-vegetarian"} style={{ position: "absolute", top: 7, left: 7, width: 12, height: 12, borderRadius: "50%", border: `2px solid ${item.veg ? "#15803D" : "#B91C1C"}`, background: item.veg ? "#15803D" : "#B91C1C", boxShadow: "0 0 0 2px #fff" }} />}
+                <span role="img" aria-label={isVegItem ? "Vegetarian" : "Non-vegetarian"} style={{ position: "absolute", top: 7, left: 7, width: 14, height: 14, borderRadius: 3, border: `1.5px solid ${dietColor}`, background: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }}>
+                  <span style={{ width: 7, height: 7, borderRadius: "50%", background: dietColor }} />
+                </span>
               </div>
             )}
             <div style={{ flex: 1, minWidth: 0, minHeight: showMenuImages ? 96 : 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
               <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-                {!showMenuImages && item.veg !== undefined && (
-                  <span aria-label={item.veg ? "Vegetarian" : "Non-vegetarian"} style={{ marginTop: 4, flex: "0 0 10px", width: 10, height: 10, borderRadius: "50%", background: item.veg ? "#15803D" : "#B91C1C" }} />
+                {!showMenuImages && (
+                  <span role="img" aria-label={isVegItem ? "Vegetarian" : "Non-vegetarian"} style={{ marginTop: 4, flex: "0 0 13px", width: 13, height: 13, borderRadius: 3, border: `1.5px solid ${dietColor}`, background: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                    <span style={{ width: 6, height: 6, borderRadius: "50%", background: dietColor }} />
+                  </span>
                 )}
                 <div style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", color: C.ink, fontSize: 14, fontWeight: 600, lineHeight: 1.35 }}>{item.name}</div>
               </div>

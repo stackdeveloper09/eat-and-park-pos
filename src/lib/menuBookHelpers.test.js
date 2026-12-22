@@ -8,24 +8,50 @@ import {
 } from "./menuBookHelpers";
 
 describe("menuBookHelpers", () => {
-  it("arranges categories into the logical Menu Book order", () => {
+  it("arranges categories into the official Menu Book PDF order and preserves fallback order", () => {
     const result = smartArrangeMenuBookCategories([
-      "Beverages",
-      "Desserts",
+      "Beverages & Desserts",
+      "Raita & Salad",
       "Rice & Biryani",
-      "Breads",
-      "Main Course",
-      "Starters",
+      "Sabji & Dal",
+      "Indian Bread",
+      "Chicken Main Course",
+      "Indian Main Course",
+      "Paneer Specials",
+      "Chinese Starter",
+      "Pasta & Noodles",
+      "Snacks",
+      "Burgers & Sandwiches",
+      "Pizza",
+      "Soup",
+      "Rolls",
+      "Tandoori",
+      "Chicken Starters",
+      "Momos",
       "Chef's Special",
+      "Custom Sides",
     ]);
     expect(result).toEqual([
       "Chef's Special",
-      "Starters",
-      "Main Course",
-      "Breads",
+      "Momos",
+      "Chicken Starters",
+      "Tandoori",
+      "Rolls",
+      "Soup",
+      "Pizza",
+      "Burgers & Sandwiches",
+      "Snacks",
+      "Pasta & Noodles",
+      "Chinese Starter",
+      "Paneer Specials",
+      "Indian Main Course",
+      "Chicken Main Course",
+      "Indian Bread",
+      "Sabji & Dal",
       "Rice & Biryani",
-      "Desserts",
-      "Beverages",
+      "Raita & Salad",
+      "Beverages & Desserts",
+      "Custom Sides",
     ]);
   });
 

@@ -3,23 +3,35 @@ import {
   STRUCTURED_CATEGORIES,
   applyCategoryMigration,
   buildCategoryMigrationPreview,
+  buildMenuCleanupReview,
   categorizeMenuItem,
+  getItemDietTag,
   resolveStructuredCategory,
   sortCategoriesByOrder,
+  suggestTypoFix,
 } from "./menuCategories";
 
 describe("menuCategories", () => {
-  it("defines the 10 structured categories in the exact required order", () => {
+  it("defines the 19 PDF categories in the exact required order", () => {
     expect(STRUCTURED_CATEGORIES).toEqual([
+      "Chef's Special",
       "Momos",
-      "Rolls",
-      "Pasta & Noodles",
-      "Burgers & Sandwiches",
-      "Pizza",
-      "Paneer Specials",
       "Chicken Starters",
+      "Tandoori",
+      "Rolls",
+      "Soup",
+      "Pizza",
+      "Burgers & Sandwiches",
+      "Snacks",
+      "Pasta & Noodles",
+      "Chinese Starter",
+      "Paneer Specials",
+      "Indian Main Course",
       "Chicken Main Course",
+      "Indian Bread",
+      "Sabji & Dal",
       "Rice & Biryani",
+      "Raita & Salad",
       "Beverages & Desserts",
     ]);
   });
@@ -38,6 +50,12 @@ describe("menuCategories", () => {
     expect(categorizeMenuItem({ name: "Chicken Fried Rice", category: "Chinese" })).toBe("Rice & Biryani");
     expect(categorizeMenuItem({ name: "Chicken Biryani", category: "Main Course" })).toBe("Rice & Biryani");
     expect(categorizeMenuItem({ name: "Paneer Pulao", category: "Rice" })).toBe("Rice & Biryani");
+    expect(categorizeMenuItem({ name: "Veg Thali", category: "Meals" })).toBe("Rice & Biryani");
+    expect(categorizeMenuItem({ name: "Sweet Corn Soup", category: "Soups" })).toBe("Soup");
+    expect(categorizeMenuItem({ name: "Chicken Hot & Sour Soup", category: "Soups" })).toBe("Soup");
+    expect(categorizeMenuItem({ name: "Butter Naan", category: "Breads & Roti" })).toBe("Indian Bread");
+    expect(categorizeMenuItem({ name: "Dal Tadka", category: "Dal & Veg Mains" })).toBe("Sabji & Dal");
+    expect(categorizeMenuItem({ name: "Boondi Raita", category: "Sides" })).toBe("Raita & Salad");
   });
 
   it("separates Chicken Starters from Chicken Main Course accurately", () => {
@@ -52,21 +70,21 @@ describe("menuCategories", () => {
     expect(categorizeMenuItem({ name: "Chicken Curry", category: "Main" })).toBe("Chicken Main Course");
   });
 
-  it("maps Paneer mains/starters and beverages/desserts correctly", () => {
+  it("maps Paneer, Tandoori, Chinese Starter, Snacks, and Beverages & Desserts correctly", () => {
     expect(categorizeMenuItem({ name: "Paneer Butter Masala", category: "Main" })).toBe("Paneer Specials");
     expect(categorizeMenuItem({ name: "Chilli Paneer", category: "Chinese" })).toBe("Paneer Specials");
     expect(categorizeMenuItem({ name: "Paneer Tikka", category: "Tandoor" })).toBe("Paneer Specials");
+    expect(categorizeMenuItem({ name: "Malai Chaap", category: "Tandoor" })).toBe("Tandoori");
+    expect(categorizeMenuItem({ name: "Veg Manchurian", category: "Chinese" })).toBe("Chinese Starter");
+    expect(categorizeMenuItem({ name: "French Fries", category: "Fast Food" })).toBe("Snacks");
     expect(categorizeMenuItem({ name: "Cold Coffee", category: "Drinks" })).toBe("Beverages & Desserts");
     expect(categorizeMenuItem({ name: "Gulab Jamun", category: "Sweets" })).toBe("Beverages & Desserts");
     expect(categorizeMenuItem({ name: "Virgin Mojito", category: "Mocktails" })).toBe("Beverages & Desserts");
   });
 
   it("returns null for unmatched items so existing categories are preserved", () => {
-    expect(categorizeMenuItem({ name: "Dal Tadka", category: "Dal & Veg Mains" })).toBeNull();
-    expect(categorizeMenuItem({ name: "Butter Naan", category: "Breads & Roti" })).toBeNull();
-    expect(categorizeMenuItem({ name: "Sweet Corn Soup", category: "Soups" })).toBeNull();
-    expect(categorizeMenuItem({ name: "Chicken Hot & Sour Soup", category: "Soups" })).toBeNull();
-    expect(resolveStructuredCategory({ name: "Dal Tadka", category: "Dal & Veg Mains" })).toBe("Dal & Veg Mains");
+    expect(categorizeMenuItem({ name: "Special House Combo", category: "Combos" })).toBeNull();
+    expect(resolveStructuredCategory({ name: "Special House Combo", category: "Combos" })).toBe("Combos");
   });
 
   it("respects manual category overrides over auto keyword rules", () => {
@@ -74,19 +92,19 @@ describe("menuCategories", () => {
       resolveStructuredCategory({ name: "Chicken Roll", category: "Chicken Starters", categoryOverride: true }),
     ).toBe("Chicken Starters");
     expect(
-      resolveStructuredCategory({ name: "Chicken Roll", category: "Chef Specials", categoryOverride: true }),
-    ).toBe("Chef Specials");
+      resolveStructuredCategory({ name: "Chicken Roll", category: "Chef's Special", categoryOverride: true }),
+    ).toBe("Chef's Special");
     expect(
-      resolveStructuredCategory({ name: "Chicken Roll", category: "Chicken Main Course" }),
-    ).toBe("Chicken Main Course");
+      resolveStructuredCategory({ name: "Paneer Tikka", category: "Tandoori" }),
+    ).toBe("Tandoori");
   });
 
   it("sorts structured categories first in exact order and appends unmatched categories", () => {
     const sorted = sortCategoriesByOrder([
-      "Breads & Roti",
+      "Custom Category",
       "Beverages & Desserts",
       "Pizza",
-      "Dal",
+      "Other",
       "Momos",
       "Chicken Main Course",
       "Rolls",
@@ -95,12 +113,57 @@ describe("menuCategories", () => {
       "Paneer Specials",
       "Burgers & Sandwiches",
       "Pasta & Noodles",
+      "Chef's Special",
+      "Tandoori",
+      "Soup",
+      "Snacks",
+      "Chinese Starter",
+      "Indian Main Course",
+      "Indian Bread",
+      "Sabji & Dal",
+      "Raita & Salad",
     ]);
     expect(sorted).toEqual([
       ...STRUCTURED_CATEGORIES,
-      "Breads & Roti",
-      "Dal",
+      "Custom Category",
+      "Other",
     ]);
+  });
+
+  it("detects duplicates, Paneer Tikka split, known typos, and price reviews non-destructively", () => {
+    const menu = [
+      { id: "1", name: "Chicken Lemon Coriander Soup", category: "Soup", price: 180, veg: false },
+      { id: "2", name: "Chicken Lemon Coriander Soup", category: "Soup", price: 160, veg: false },
+      { id: "3", name: "Paneer Tikka (8 Pc)", category: "Tandoori", price: 330, veg: true },
+      { id: "4", name: "Paneer Tikka (6 Pc)", category: "Paneer Specials", price: 299, veg: true },
+      { id: "5", name: "Cheese Brust Pizza", category: "Pizza", price: 240, veg: true },
+      { id: "6", name: "Kadhi Chicken", category: "Chicken Main Course", price: 320, veg: false },
+      { id: "7", name: "Kadhi Pakora", category: "Sabji & Dal", price: 160, veg: true },
+      { id: "8", name: "Chicken Seek Kabab", category: "Tandoori", price: 280, veg: false },
+      { id: "9", name: "Veg Roll", category: "Rolls", price: 0, veg: true },
+      { id: "10", name: "Plain Rice", category: "Rice & Biryani", price: 120, veg: true },
+    ];
+
+    expect(suggestTypoFix("Cheese Brust Pizza")?.toName).toBe("Cheese Burst Pizza");
+    expect(suggestTypoFix("Kadhi Chicken")?.toName).toBe("Kadhai Chicken");
+    expect(suggestTypoFix("Kadhi Pakora")).toBeNull();
+    expect(suggestTypoFix("Chicken Seek Kabab")?.toName).toBe("Chicken Seekh Kabab");
+
+    const review = buildMenuCleanupReview(menu);
+    expect(review.duplicates.map((d) => d.kind)).toEqual(["duplicate", "split"]);
+    expect(review.typos.map((t) => t.toName)).toEqual([
+      "Cheese Burst Pizza",
+      "Kadhai Chicken",
+      "Chicken Seekh Kabab",
+    ]);
+    expect(review.priceReviews.map((p) => p.name)).toEqual(["Veg Roll", "Plain Rice"]);
+  });
+
+  it("resolves Veg / Non-Veg tags accurately", () => {
+    expect(getItemDietTag({ name: "Paneer Tikka", veg: true })).toBe("veg");
+    expect(getItemDietTag({ name: "Chicken Tikka", veg: false })).toBe("non-veg");
+    expect(getItemDietTag({ name: "Bread Omelette" })).toBe("non-veg");
+    expect(getItemDietTag({ name: "Plain Rice" })).toBe("veg");
   });
 
   it("builds a non-destructive migration preview and preserves all non-category item fields", () => {
@@ -125,9 +188,9 @@ describe("menuCategories", () => {
       },
       {
         id: "m3",
-        name: "Butter Naan",
-        category: "Breads",
-        price: 40,
+        name: "Special Combo",
+        category: "Combos",
+        price: 299,
         veg: true,
       },
     ];
@@ -147,7 +210,6 @@ describe("menuCategories", () => {
     });
     expect(updated[1]).toBe(menu[1]);
     expect(updated[2]).toBe(menu[2]);
-    // Ensure original array was not mutated
     expect(menu[0].category).toBe("Chicken");
   });
 });

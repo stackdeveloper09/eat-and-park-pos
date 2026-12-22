@@ -5,6 +5,8 @@ import {
   STRUCTURED_CATEGORIES,
   applyCategoryMigration,
   buildCategoryMigrationPreview,
+  buildMenuCleanupReview,
+  getItemDietTag,
   sortCategoriesByOrder,
 } from "../lib/menuCategories";
 import { resolveBulkFavoriteTarget } from "../lib/menuBookHelpers";
@@ -209,6 +211,9 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   const [editing, setEditing] = useState(null);
   const [pendingImport, setPendingImport] = useState(null);
   const [pendingCategoryMigration, setPendingCategoryMigration] = useState(null);
+  const [cleanupReview, setCleanupReview] = useState(null);
+  const [selectedTypoIds, setSelectedTypoIds] = useState(() => new Set());
+  const [priceDrafts, setPriceDrafts] = useState({});
   const [showImagesLocal, setShowImagesLocal] = useState(showMenuImages !== false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [showDeleteAll, setShowDeleteAll] = useState(false);
@@ -683,6 +688,88 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     setPendingCategoryMigration(preview);
   };
 
+  const openCleanupReview = () => {
+    setError("");
+    setNotice("");
+    const review = buildMenuCleanupReview(menu);
+    setSelectedTypoIds(new Set(review.typos.map((entry) => entry.id)));
+    const nextDrafts = {};
+    review.priceReviews.forEach((entry) => {
+      nextDrafts[entry.id] = entry.price > 0 ? String(entry.price) : "";
+    });
+    setPriceDrafts(nextDrafts);
+    setCleanupReview(review);
+  };
+
+  const applySelectedTypoFixes = async () => {
+    if (!cleanupReview?.typos?.length || !selectedTypoIds.size || busy) return;
+    const fixes = cleanupReview.typos.filter((entry) => selectedTypoIds.has(entry.id));
+    if (!fixes.length) return;
+    setBusy("typo-fixes");
+    setError("");
+    setNotice("");
+    try {
+      const nameById = new Map(fixes.map((entry) => [entry.id, entry.toName]));
+      const next = menu.map((item) => (nameById.has(item.id) ? { ...item, name: nameById.get(item.id) } : item));
+      await persistItems(next, "update");
+      const refreshed = buildMenuCleanupReview(next);
+      setCleanupReview(refreshed);
+      setSelectedTypoIds(new Set(refreshed.typos.map((entry) => entry.id)));
+      setNotice(`Fixed ${fixes.length} item name${fixes.length === 1 ? "" : "s"}. IDs, prices, and variants were untouched.`);
+    } catch (caught) {
+      console.error("Typo fix failed:", caught);
+      setError(`Could not apply name fixes: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const saveReviewedPrice = async (entry) => {
+    const parsed = Number(priceDrafts[entry.id]);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setError(`Enter a valid positive price for "${entry.name}".`);
+      return;
+    }
+    setBusy(`price-${entry.id}`);
+    setError("");
+    setNotice("");
+    try {
+      const next = menu.map((item) => (item.id === entry.id ? { ...item, price: parsed } : item));
+      await persistItems(next, "update");
+      setCleanupReview(buildMenuCleanupReview(next));
+      setNotice(`Updated price for "${entry.name}" to ₹${parsed.toFixed(2)}.`);
+    } catch (caught) {
+      console.error("Price review save failed:", caught);
+      setError(`Could not update price: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const removeDuplicateItem = async (targetItem) => {
+    let confirmed = false;
+    try {
+      confirmed = window.confirm(`Remove "${targetItem.name}" (₹${targetItem.price} · ${targetItem.category})? Other copies stay untouched.`);
+    } catch {
+      return;
+    }
+    if (!confirmed) return;
+    setBusy(`dup-remove-${targetItem.id}`);
+    setError("");
+    setNotice("");
+    try {
+      const next = menu.filter((item) => item.id !== targetItem.id);
+      await persistItems(next, "update");
+      setCleanupReview(buildMenuCleanupReview(next));
+      setNotice(`Removed duplicate "${targetItem.name}" (₹${targetItem.price}).`);
+    } catch (caught) {
+      console.error("Duplicate removal failed:", caught);
+      setError(`Could not remove duplicate item: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const confirmCategoryMigration = async () => {
     if (!pendingCategoryMigration?.changes?.length || busy) return;
     setBusy("category-migration");
@@ -873,6 +960,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
           </div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
             <button type="button" disabled={busy !== "" || menu.length === 0} onClick={openCategoryMigrationPreview} style={{ ...buttonStyle, borderColor: "#60A5FA", color: "#BFDBFE" }}>Organize Categories (Preview)</button>
+            <button type="button" disabled={busy !== "" || menu.length === 0} onClick={openCleanupReview} style={{ ...buttonStyle, borderColor: "#F59E0B", color: "#FDE68A" }}>Review Duplicates, Typos &amp; Prices</button>
             <button type="button" onClick={downloadTemplate} style={buttonStyle}>Download CSV template</button>
             <button type="button" disabled={menu.length === 0} onClick={exportCurrentMenu} style={{ ...buttonStyle, opacity: menu.length ? 1 : 0.55, cursor: menu.length ? "pointer" : "not-allowed" }}>⬇ Export Current Menu (CSV)</button>
             <button type="button" onClick={() => fileInput.current?.click()} style={{ ...buttonStyle, background: C.gold, color: "#fff" }}>Bulk Upload CSV</button>
@@ -1301,7 +1389,8 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                   {isOpen && (
                     <div style={{ display: "grid", gap: 7, padding: 8 }}>
                       {group.items.map((item) => {
-                        const diet = item.veg === false || item.isVeg === false ? "Non-veg" : "Veg";
+                        const isVegItem = getItemDietTag(item) === "veg";
+                        const diet = isVegItem ? "Veg" : "Non-veg";
                         const locked = busy !== "";
                         const isFav = item.favorite === true;
                         return (
@@ -1350,7 +1439,12 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                                 {item.categoryOverride === true && (
                                   <span style={{ padding: "1px 6px", borderRadius: 999, border: "1px solid #60A5FA", color: "#93C5FD", fontSize: 10, fontWeight: 700 }}>Manual</span>
                                 )}
-                                <span>{diet === "Veg" ? "🟢 Veg" : "🔴 Non-veg"}</span>
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: isVegItem ? "#86EFAC" : "#FCA5A5", fontWeight: 700 }}>
+                                  <span role="img" aria-label={diet} style={{ width: 12, height: 12, border: `1.5px solid ${isVegItem ? "#22C55E" : "#EF4444"}`, borderRadius: 2, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                                    <span style={{ width: 6, height: 6, borderRadius: "50%", background: isVegItem ? "#22C55E" : "#EF4444" }} />
+                                  </span>
+                                  {diet}
+                                </span>
                                 <strong style={{ color: C.gold }}>₹{Number(item.price || 0).toFixed(2)}</strong>
                               </div>
                             </div>
@@ -1469,11 +1563,14 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                 </p>
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {sortCategoriesByOrder(Object.keys(pendingCategoryMigration.countsByTarget)).map((cat) => (
-                  <span key={cat} style={{ padding: "3px 8px", borderRadius: 999, border: `1px solid ${C.line}`, background: "#101827", color: "#E2E8F0", fontSize: 11 }}>
-                    {cat}: <strong>{pendingCategoryMigration.countsByTarget[cat]}</strong>
-                  </span>
-                ))}
+                {sortCategoriesByOrder(Object.keys(pendingCategoryMigration.countsByTarget)).map((cat) => {
+                  const pdfIndex = STRUCTURED_CATEGORIES.indexOf(cat);
+                  return (
+                    <span key={cat} style={{ padding: "3px 8px", borderRadius: 999, border: `1px solid ${C.line}`, background: "#101827", color: "#E2E8F0", fontSize: 11 }}>
+                      {pdfIndex >= 0 ? `${pdfIndex + 1}. ` : ""}{cat}: <strong>{pendingCategoryMigration.countsByTarget[cat]}</strong>
+                    </span>
+                  );
+                })}
               </div>
               {pendingCategoryMigration.changes.length > 0 ? (
                 <div style={{ display: "grid", gap: 4, maxHeight: 320, overflowY: "auto", border: `1px solid ${C.line}`, borderRadius: 8, padding: 8, background: "#0F172A" }}>
@@ -1501,6 +1598,117 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                   {busy === "category-migration" ? "Applying…" : `Confirm & Apply (${pendingCategoryMigration.changes.length})`}
                 </button>
                 <button type="button" disabled={busy === "category-migration"} onClick={() => setPendingCategoryMigration(null)} style={buttonStyle}>Cancel</button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {cleanupReview && (
+          <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setCleanupReview(null); }} style={{ position: "fixed", inset: 0, zIndex: 3000, display: "grid", placeItems: "center", padding: 12, background: "rgba(0,0,0,.8)" }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="menu-cleanup-review-title" style={{ ...cardStyle, width: "min(760px, 100%)", maxHeight: "90vh", overflowY: "auto", display: "grid", gap: 14, boxSizing: "border-box" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                <div>
+                  <h3 id="menu-cleanup-review-title" style={{ margin: 0, color: "#FDE68A" }}>Review Duplicates, Typos &amp; Prices</h3>
+                  <p style={{ margin: "4px 0 0", color: "#CBD5E1", fontSize: 12 }}>
+                    One-tap preview only — nothing is deleted or overwritten until you confirm each change.
+                  </p>
+                </div>
+                <button type="button" disabled={busy !== ""} onClick={() => setCleanupReview(null)} style={buttonStyle}>Close</button>
+              </div>
+
+              <div style={{ display: "grid", gap: 8 }}>
+                <strong style={{ color: "#F8FAFC", fontSize: 13 }}>Duplicates &amp; Split Entries ({cleanupReview.duplicates.length})</strong>
+                {cleanupReview.duplicates.length === 0 ? (
+                  <div style={{ color: "#86EFAC", fontSize: 12 }}>No duplicate or split dish names found.</div>
+                ) : cleanupReview.duplicates.map((group) => (
+                  <div key={group.key} style={{ border: `1px solid ${group.kind === "split" ? "#60A5FA" : "#F59E0B"}`, borderRadius: 9, padding: 10, background: "#0F172A", display: "grid", gap: 6 }}>
+                    <div style={{ fontSize: 12, color: "#F8FAFC", fontWeight: 800 }}>
+                      {group.displayName} <span style={{ color: group.kind === "split" ? "#93C5FD" : "#FCD34D", fontWeight: 600 }}>· {group.note}</span>
+                    </div>
+                    {group.items.map((entry) => (
+                      <div key={entry.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "6px 8px", borderRadius: 7, background: "#1E293B", fontSize: 12 }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span role="img" aria-label={entry.veg ? "Veg" : "Non-veg"} style={{ width: 11, height: 11, border: `1.5px solid ${entry.veg ? "#22C55E" : "#EF4444"}`, borderRadius: 2, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                            <span style={{ width: 5, height: 5, borderRadius: "50%", background: entry.veg ? "#22C55E" : "#EF4444" }} />
+                          </span>
+                          <strong>{entry.name}</strong>
+                          <span style={{ color: "#CBD5E1" }}>{entry.category}{entry.portion ? ` · ${entry.portion}` : ""}</span>
+                          <strong style={{ color: "#FDBA74" }}>₹{entry.price}</strong>
+                        </span>
+                        <button type="button" disabled={busy !== ""} onClick={() => void removeDuplicateItem(entry)} style={{ ...buttonStyle, padding: "4px 9px", fontSize: 11, borderColor: C.red, color: "#FCA5A5" }}>
+                          {busy === `dup-remove-${entry.id}` ? "Removing…" : "Remove This Copy"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: "grid", gap: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ color: "#F8FAFC", fontSize: 13 }}>Typo Fixes ({cleanupReview.typos.length})</strong>
+                  {cleanupReview.typos.length > 0 && (
+                    <button type="button" disabled={busy !== "" || selectedTypoIds.size === 0} onClick={() => void applySelectedTypoFixes()} style={{ ...buttonStyle, background: C.green, borderColor: C.green, color: "#fff" }}>
+                      {busy === "typo-fixes" ? "Applying…" : `Apply Selected Fixes (${selectedTypoIds.size})`}
+                    </button>
+                  )}
+                </div>
+                {cleanupReview.typos.length === 0 ? (
+                  <div style={{ color: "#86EFAC", fontSize: 12 }}>No known typos found ("Brust", "Kadhi", "Seek Kabab").</div>
+                ) : cleanupReview.typos.map((entry) => (
+                  <label key={entry.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px", borderRadius: 8, background: "#0F172A", border: `1px solid ${C.line}`, fontSize: 12, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedTypoIds.has(entry.id)}
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
+                        setSelectedTypoIds((prev) => {
+                          const next = new Set(prev);
+                          if (checked) next.add(entry.id);
+                          else next.delete(entry.id);
+                          return next;
+                        });
+                      }}
+                    />
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ color: "#FCA5A5", textDecoration: "line-through" }}>{entry.fromName}</span>
+                      {" → "}
+                      <strong style={{ color: "#86EFAC" }}>{entry.toName}</strong>
+                      <span style={{ color: "#94A3B8", fontSize: 11 }}> · {entry.category} · ₹{entry.price}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+
+              <div style={{ display: "grid", gap: 8 }}>
+                <strong style={{ color: "#F8FAFC", fontSize: 13 }}>Prices to Verify / Fix ({cleanupReview.priceReviews.length})</strong>
+                {cleanupReview.priceReviews.length === 0 ? (
+                  <div style={{ color: "#86EFAC", fontSize: 12 }}>No missing or flagged prices found.</div>
+                ) : cleanupReview.priceReviews.map((entry) => (
+                  <div key={entry.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "7px 9px", borderRadius: 8, background: "#0F172A", border: `1px solid ${C.line}`, fontSize: 12 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span role="img" aria-label={entry.veg ? "Veg" : "Non-veg"} style={{ width: 11, height: 11, border: `1.5px solid ${entry.veg ? "#22C55E" : "#EF4444"}`, borderRadius: 2, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                        <span style={{ width: 5, height: 5, borderRadius: "50%", background: entry.veg ? "#22C55E" : "#EF4444" }} />
+                      </span>
+                      <strong>{entry.name}</strong>
+                      <span style={{ color: "#94A3B8", fontSize: 11 }}>{entry.category} · {entry.reason}</span>
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <input
+                        type="number"
+                        min="1"
+                        step="0.01"
+                        aria-label={`Price for ${entry.name}`}
+                        value={priceDrafts[entry.id] ?? ""}
+                        onChange={(event) => setPriceDrafts((prev) => ({ ...prev, [entry.id]: event.target.value }))}
+                        style={{ ...inputStyle, width: 92, padding: "5px 8px", fontSize: 12 }}
+                      />
+                      <button type="button" disabled={busy !== ""} onClick={() => void saveReviewedPrice(entry)} style={{ ...buttonStyle, padding: "5px 10px", fontSize: 11, borderColor: C.green, color: "#86EFAC" }}>
+                        {busy === `price-${entry.id}` ? "Saving…" : "Save Price"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </section>
           </div>

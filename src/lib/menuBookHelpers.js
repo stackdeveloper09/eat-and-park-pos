@@ -1,3 +1,5 @@
+import { STRUCTURED_CATEGORIES } from "./menuCategories";
+
 export const MENU_BOOK_PORTION_OPTIONS = [
   "None",
   "1 Plate",
@@ -14,8 +16,9 @@ export const MENU_BOOK_PORTION_OPTIONS = [
   "Custom",
 ];
 
-// Requested logical Menu Book order:
-// Chef's Special -> Starters -> Main Course -> Breads -> Rice/Biryani -> Desserts -> Beverages
+// Official Menu Book PDF category order takes priority; regex flow is fallback for custom names.
+const STRUCTURED_RANK = new Map(STRUCTURED_CATEGORIES.map((name, index) => [name.toLowerCase(), index]));
+
 const MENU_BOOK_CATEGORY_FLOW = [
   /chef|bestseller|best seller|specials?\b|signature|combo/,
   /starter|snack|appetizer|appetiser|soup|tandoor|kebab|momo|roll|chaat|fries|burger|sandwich|wrap/,
@@ -28,6 +31,9 @@ const MENU_BOOK_CATEGORY_FLOW = [
 
 export function rankMenuBookCategory(category) {
   const normalized = String(category || "").toLowerCase().trim();
+  if (STRUCTURED_RANK.has(normalized)) {
+    return STRUCTURED_RANK.get(normalized);
+  }
   const index = MENU_BOOK_CATEGORY_FLOW.findIndex((pattern, patternIndex) => {
     // Prevent "non-veg" or "veg" from shadowing explicit rice/biryani/bread/dessert/beverage categories.
     const candidate = patternIndex === 2
@@ -35,7 +41,9 @@ export function rankMenuBookCategory(category) {
       : normalized;
     return pattern.test(candidate);
   });
-  return index < 0 ? MENU_BOOK_CATEGORY_FLOW.length : index;
+  return index < 0
+    ? STRUCTURED_CATEGORIES.length + MENU_BOOK_CATEGORY_FLOW.length
+    : STRUCTURED_CATEGORIES.length + index;
 }
 
 export function smartArrangeMenuBookCategories(categories = []) {

@@ -6658,16 +6658,22 @@ function getMenuDietType(item) {
 function getMenuCategoryIcon(category) {
   const name = String(category || "").toLowerCase();
   if (name === "all") return "🍽️";
+  if (/chef'?s?\s*special/.test(name)) return "⭐";
   if (/momo/.test(name)) return "🥟";
+  if (/tandoor/.test(name)) return "🔥";
   if (/roll/.test(name)) return "🌯";
+  if (/soup/.test(name)) return "🥣";
   if (/pasta|noodle/.test(name)) return "🍜";
   if (/burger|sandwich/.test(name)) return "🍔";
   if (/pizza/.test(name)) return "🍕";
+  if (/chinese starter/.test(name)) return "🥢";
   if (/paneer/.test(name)) return "🧀";
   if (/chicken starter/.test(name)) return "🍗";
-  if (/chicken main/.test(name)) return "🍛";
+  if (/chicken main|indian main/.test(name)) return "🍛";
+  if (/sabji|dal/.test(name)) return "🥘";
+  if (/raita|salad/.test(name)) return "🥗";
   if (/drink|beverage|juice|shake|tea|coffee|dessert|sweet|ice.?cream/.test(name)) return "🥤";
-  if (/starter|snack|appet/.test(name)) return "🥟";
+  if (/starter|snack|appet/.test(name)) return "🍟";
   if (/rice|biryani/.test(name)) return "🍚";
   if (/bread|roti|naan/.test(name)) return "🫓";
   return "🍲";

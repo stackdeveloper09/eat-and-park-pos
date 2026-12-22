@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "./firebase";
-import { STRUCTURED_CATEGORIES, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
+import { STRUCTURED_CATEGORIES, getItemDietTag, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import "./TableQrExperience.css";
 
 const CATEGORY_FLOW = [
@@ -100,8 +100,8 @@ function MenuBookDishCard({ item, priceFor, showMenuImages = true }) {
   const [imageFailed, setImageFailed] = useState(false);
   const imageUrl = showMenuImages ? (item.imageUrl || item.image || photoForItem(item)) : "";
   useEffect(() => setImageFailed(false), [imageUrl]);
-  const veg = item.veg === true || item.isVeg === true;
-  const nonVeg = item.veg === false || item.isVeg === false;
+  const veg = getItemDietTag(item) === "veg";
+  const nonVeg = !veg;
   return (
     <article className={`table-qr-dish-card${item.available === false ? " is-unavailable" : ""}${showMenuImages ? "" : " is-text-only"}`}>
       {showMenuImages && (
