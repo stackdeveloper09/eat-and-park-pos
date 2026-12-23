@@ -53,6 +53,7 @@ import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
 import LoginControl from "./LoginControl";
 import TableQrExperience from "./TableQrExperience";
 import { STRUCTURED_CATEGORIES, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
+import { getMenuTableNumber } from "./lib/menuRoutes";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -8262,17 +8263,13 @@ function RestaurantApp() {
   const [loyaltyRules, setLoyaltyRules] = useState({ rate: 10, rewards: [{ id: "r1", cost: 300, item: "Free French Fry" }] });
   const [loyaltyUsers, setLoyaltyUsers] = useState([]);
   const [coinHistory, setCoinHistory] = useState([]);
-  const [table, setTable] = useState(() => { const params = new URLSearchParams(window.location.search); const t = Number(params.get("table")); return Number.isInteger(t) && t >= 1 && t <= 20 ? t : 1; });
-  const tableQrEntry = useMemo(() => {
-    const params = new URLSearchParams(window.location.search);
-    const scannedTable = Number(params.get("table"));
-    return params.has("table") && Number.isInteger(scannedTable) && scannedTable >= 1 && scannedTable <= 20;
-  }, []);
+  const [table, setTable] = useState(() => getMenuTableNumber(window.location.search) || 1);
+  const tableQrEntry = useMemo(() => getMenuTableNumber(window.location.search) !== null, []);
   const [customerScreen, setCustomerScreen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    const scannedTable = Number(params.get("table"));
+    const scannedTable = getMenuTableNumber(window.location.search);
     const requestedScreen = params.get("tableView");
-    if (!params.has("table") || !Number.isInteger(scannedTable) || scannedTable < 1 || scannedTable > 20) return "order";
+    if (scannedTable === null) return "order";
     return ["welcome", "menu", "order"].includes(requestedScreen) ? requestedScreen : "welcome";
   });
   const changeCustomerScreen = (screen) => {
@@ -8288,8 +8285,8 @@ function RestaurantApp() {
   useEffect(() => {
     const syncCustomerScreen = () => {
       const params = new URLSearchParams(window.location.search);
-      const scannedTable = Number(params.get("table"));
-      if (!params.has("table") || !Number.isInteger(scannedTable) || scannedTable < 1 || scannedTable > 20) {
+      const scannedTable = getMenuTableNumber(window.location.search);
+      if (scannedTable === null) {
         setCustomerScreen("order");
         return;
       }

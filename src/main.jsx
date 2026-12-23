@@ -11,6 +11,7 @@ const AttendanceApp = lazy(() => import('./AttendanceApp.jsx'))
 const DeliveryApp = lazy(() => import('./DeliveryApp.jsx'))
 const VendorPortal = lazy(() => import('./VendorPortal.jsx'))
 const QRGenerator = lazy(() => import('./QRGenerator.jsx'))
+const PublicMenuRoute = lazy(() => import('./PublicMenuRoute.jsx'))
 const PublicBillView = lazy(() => import('./components/PublicBillView.jsx'))
 
 function RouteLoadingFallback() {
@@ -23,6 +24,7 @@ function RouteLoadingFallback() {
 }
 
 const path = window.location.pathname.replace(/\/+$/, '') || '/';
+const isPublicMenuUrl = path === '/menu';
 const isAttendanceUrl = path === '/attendance' || path.startsWith('/attendance/');
 const isStaffUrl = path === '/staff' || path.startsWith('/staff/');
 const isDeliveryUrl = path === '/delivery' || path.startsWith('/delivery/');
@@ -32,13 +34,13 @@ const publicBillId = publicBillMatch ? decodeURIComponent(publicBillMatch[1]) : 
 const isVendorUrl = path === '/vendor' || path.startsWith('/vendor/')
   || new URLSearchParams(window.location.search).get("view") === "vendor";
 
-const routeName = publicBillId ? "bill" : isAttendanceUrl ? "attendance" : isStaffUrl ? "staff" : isDeliveryUrl ? "delivery" : isQrUrl ? "qr" : isVendorUrl ? "vendor" : "main";
+const routeName = publicBillId ? "bill" : isPublicMenuUrl ? "menu" : isAttendanceUrl ? "attendance" : isStaffUrl ? "staff" : isDeliveryUrl ? "delivery" : isQrUrl ? "qr" : isVendorUrl ? "vendor" : "main";
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ErrorBoundary key={routeName}>
       <Suspense fallback={<RouteLoadingFallback />}>
-        {publicBillId ? <PublicBillView billId={publicBillId} /> : isAttendanceUrl ? <AttendanceApp /> : isStaffUrl ? <StaffApp /> : isDeliveryUrl ? <DeliveryApp /> : isVendorUrl ? <VendorPortal /> : isQrUrl ? <QRGenerator /> : <App />}
+        {publicBillId ? <PublicBillView billId={publicBillId} /> : isPublicMenuUrl ? <PublicMenuRoute /> : isAttendanceUrl ? <AttendanceApp /> : isStaffUrl ? <StaffApp /> : isDeliveryUrl ? <DeliveryApp /> : isVendorUrl ? <VendorPortal /> : isQrUrl ? <QRGenerator /> : <App />}
       </Suspense>
     </ErrorBoundary>
   </StrictMode>,

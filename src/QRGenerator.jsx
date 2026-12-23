@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { QRCodeCanvas } from "qrcode.react";
+import { buildTableMenuUrl } from "./lib/menuRoutes";
 
 export default function QRGenerator() {
   const [tableCount, setTableCount] = useState(20);
@@ -84,7 +85,7 @@ export default function QRGenerator() {
       {/* Print Container */}
       <div className={`qr-container paper-${paper}`}>
         {tables.map((num) => {
-          const tableUrl = `${BASE_URL}/?table=${num}`;
+          const tableUrl = buildTableMenuUrl(BASE_URL, num);
           const hidden = printOnly !== null && printOnly !== num;
           return (
             <div key={num} className={`qr-card${hidden ? " skip-print" : ""}`}>
