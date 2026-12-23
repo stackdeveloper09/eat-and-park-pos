@@ -1,13 +1,75 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildMenuBookSections,
+  deduplicateMenuBookItems,
+  filterMenuBookItems,
+  getMenuBookDietTag,
   getMenuBookPhotoStatus,
+  MENU_BOOK_SECTION_NAMES,
   matchesMenuBookFilter,
   resolveBulkFavoriteTarget,
+  sortMenuBookItems,
   smartArrangeMenuBookCategories,
   standardizePortionLabel,
 } from "./menuBookHelpers";
 
 describe("menuBookHelpers", () => {
+  it("defines the exact digital menu section order", () => {
+    expect(MENU_BOOK_SECTION_NAMES).toEqual([
+      "Chef's Special",
+      "Starters & Chinese",
+      "Snacks & Rolls",
+      "Tandoori",
+      "Indian Bread",
+      "Raita & Salad",
+      "Main Course",
+      "Pasta & Noodles",
+      "Rice & Biryani",
+      "Beverages & Desserts",
+    ]);
+  });
+
+  it("cleans and deduplicates items, keeps the latest entry, and groups unknown categories", () => {
+    const sections = buildMenuBookSections([
+      { id: "old", name: "Paneer Tikka ()", category: "Paneer Specials", isVeg: true },
+      { id: "latest", name: " paneer   tikka ", category: "Paneer Specials", isVeg: true },
+      { id: "starter", name: "Veg Momos", category: "Momos", isVeg: true },
+      { id: "custom", name: "House Special", category: "Custom Sides", isVeg: true },
+      { id: "hidden", name: "Hidden Dish", category: "Tandoori", hideInMenuBook: true },
+    ]);
+
+    expect(sections.find(({ title }) => title === "Starters & Chinese").items.map(({ name }) => name)).toEqual(["Veg Momos"]);
+    expect(sections.find(({ title }) => title === "Main Course").items.map(({ id, name }) => ({ id, name }))).toEqual([
+      { id: "custom", name: "House Special" },
+      { id: "latest", name: "paneer tikka" },
+    ]);
+    expect(deduplicateMenuBookItems([
+      { name: "Paneer Tikka ()" },
+      { name: "paneer tikka" },
+    ])).toEqual([{ name: "paneer tikka" }]);
+  });
+
+  it("sorts vegetarian dishes first, filters by diet, and prioritizes non-veg name signals", () => {
+    const items = [
+      { name: "Fish Pasta", isVeg: true },
+      { name: "Paneer Pasta", isVeg: true },
+      { name: "Chicken Pasta", isVeg: true },
+      { name: "Aloo Pasta", isVeg: true },
+    ];
+
+    expect(sortMenuBookItems(items).map(({ name }) => name)).toEqual([
+      "Aloo Pasta",
+      "Paneer Pasta",
+      "Chicken Pasta",
+      "Fish Pasta",
+    ]);
+    expect(filterMenuBookItems(items, "veg").map(({ name }) => name)).toEqual(["Paneer Pasta", "Aloo Pasta"]);
+    expect(filterMenuBookItems(items, "non-veg").map(({ name }) => name)).toEqual(["Fish Pasta", "Chicken Pasta"]);
+    for (const name of ["Chicken Curry", "Mutton Curry", "Egg Curry", "Fish Curry", "Prawn Curry", "Non-Veg Curry", "Omelet"]) {
+      expect(getMenuBookDietTag({ name, isVeg: true })).toBe("non-veg");
+    }
+  });
+
   it("arranges categories into the official Menu Book PDF order and preserves fallback order", () => {
     const result = smartArrangeMenuBookCategories([
       "Beverages & Desserts",

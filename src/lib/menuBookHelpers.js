@@ -1,4 +1,93 @@
-import { STRUCTURED_CATEGORIES } from "./menuCategories";
+import { getItemDietTag, resolveStructuredCategory, STRUCTURED_CATEGORIES } from "./menuCategories";
+
+export const MENU_BOOK_SECTION_GROUPS = [
+  { title: "Chef's Special", categories: ["Chef's Special"] },
+  { title: "Starters & Chinese", categories: ["Momos", "Chicken Starters", "Soup", "Chinese Starter"] },
+  { title: "Snacks & Rolls", categories: ["Snacks", "Rolls", "Pizza", "Burgers & Sandwiches"] },
+  { title: "Tandoori", categories: ["Tandoori"] },
+  { title: "Indian Bread", categories: ["Indian Bread"] },
+  { title: "Raita & Salad", categories: ["Raita & Salad"] },
+  {
+    title: "Main Course",
+    categories: ["Sabji & Dal", "Indian Main Course", "Chicken Main Course", "Paneer Specials"],
+  },
+  { title: "Pasta & Noodles", categories: ["Pasta & Noodles"] },
+  { title: "Rice & Biryani", categories: ["Rice & Biryani"] },
+  { title: "Beverages & Desserts", categories: ["Beverages & Desserts"] },
+];
+
+export const MENU_BOOK_SECTION_NAMES = MENU_BOOK_SECTION_GROUPS.map(({ title }) => title);
+
+const MENU_BOOK_SECTION_BY_CATEGORY = new Map(
+  MENU_BOOK_SECTION_GROUPS.flatMap(({ title, categories }) =>
+    categories.map((category) => [category.toLowerCase(), title]),
+  ),
+);
+
+export function cleanMenuBookItemName(value) {
+  return String(value || "")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeMenuBookItemName(value) {
+  return cleanMenuBookItemName(value).toLowerCase();
+}
+
+export function deduplicateMenuBookItems(items = []) {
+  const latestByName = new Map();
+  for (const item of items) {
+    const name = cleanMenuBookItemName(item?.name);
+    const key = normalizeMenuBookItemName(name);
+    if (!key) continue;
+    latestByName.set(key, {
+      ...item,
+      name,
+      ...(item.menuBookDisplayName != null
+        ? { menuBookDisplayName: cleanMenuBookItemName(item.menuBookDisplayName) }
+        : {}),
+    });
+  }
+  return [...latestByName.values()];
+}
+
+export function getMenuBookDietTag(item) {
+  const text = `${item?.name || ""} ${item?.category || ""}`.toLowerCase();
+  if (/\b(non[\s-]?veg|chicken|mutton|lamb|fish|prawn|shrimp|seafood|meat|keema|egg|eggs|anda|omelets?|omelettes?|omlette|bhurji|beef|pork)\b/.test(text)) {
+    return "non-veg";
+  }
+  return getItemDietTag(item);
+}
+
+export function sortMenuBookItems(items = []) {
+  return [...items].sort((a, b) => {
+    const dietOrder = Number(getMenuBookDietTag(a) !== "veg") - Number(getMenuBookDietTag(b) !== "veg");
+    return dietOrder || cleanMenuBookItemName(a?.name).localeCompare(cleanMenuBookItemName(b?.name), undefined, { sensitivity: "base" });
+  });
+}
+
+export function filterMenuBookItems(items = [], filter = "all") {
+  if (filter === "veg") return items.filter((item) => getMenuBookDietTag(item) === "veg");
+  if (filter === "non-veg") return items.filter((item) => getMenuBookDietTag(item) === "non-veg");
+  return items;
+}
+
+export function buildMenuBookSections(menu = []) {
+  const groupedItems = new Map(MENU_BOOK_SECTION_NAMES.map((name) => [name, []]));
+  const visibleItems = deduplicateMenuBookItems(menu.filter((item) => item?.hideInMenuBook !== true));
+
+  for (const item of visibleItems) {
+    const category = resolveStructuredCategory(item);
+    const section = MENU_BOOK_SECTION_BY_CATEGORY.get(category.toLowerCase()) || "Main Course";
+    groupedItems.get(section).push(item);
+  }
+
+  return MENU_BOOK_SECTION_GROUPS.map(({ title }) => ({
+    title,
+    items: sortMenuBookItems(groupedItems.get(title)),
+  }));
+}
 
 export const MENU_BOOK_PORTION_OPTIONS = [
   "None",
