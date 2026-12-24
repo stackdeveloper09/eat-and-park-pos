@@ -1401,5 +1401,68 @@ service cloud.firestore {
           || (request.resource.data.role == 'vendor' && vendorOwns(request.resource.data.userId)));
       allow delete: if isAdmin();
     }
+
+    // Isolated Month-Wise Rent Management collections (no overlap with staff/billing/KOT)
+    match /rentProperties/{propertyId} {
+      function validRentProperty(data) {
+        return data.keys().hasAll([
+            'outletName', 'landlordName', 'monthlyRent', 'active'
+          ])
+          && data.keys().hasOnly([
+            'outletName', 'landlordName', 'phone', 'monthlyRent',
+            'extraCharges', 'dueDay', 'active', 'createdAt', 'updatedAt', 'updatedBy'
+          ])
+          && data.outletName is string && data.outletName.size() > 0 && data.outletName.size() <= 120
+          && data.landlordName is string && data.landlordName.size() > 0 && data.landlordName.size() <= 120
+          && (!('phone' in data) || (data.phone is string && data.phone.size() <= 15))
+          && data.monthlyRent is number && data.monthlyRent >= 0 && data.monthlyRent <= 100000000
+          && (!('extraCharges' in data) || (data.extraCharges is number && data.extraCharges >= 0 && data.extraCharges <= 100000000))
+          && (!('dueDay' in data) || (data.dueDay is number && data.dueDay >= 1 && data.dueDay <= 31))
+          && data.active is bool
+          && (!('createdAt' in data) || data.createdAt is int)
+          && (!('updatedAt' in data) || data.updatedAt is int)
+          && (!('updatedBy' in data) || data.updatedBy is string);
+      }
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && validRentProperty(request.resource.data);
+      allow delete: if isAdminOrOwner();
+    }
+
+    match /rentRecords/{recordId} {
+      function validRentRecord(id, data) {
+        return data.keys().hasAll([
+            'propertyId', 'outletName', 'month', 'rentAmount',
+            'paidAmount', 'balanceDue', 'status'
+          ])
+          && data.keys().hasOnly([
+            'propertyId', 'outletName', 'landlordName', 'phone', 'month',
+            'rentAmount', 'extraCharges', 'totalDue', 'paidAmount', 'balanceDue',
+            'status', 'paymentDate', 'paymentMode', 'note', 'dueDay',
+            'createdAt', 'updatedAt', 'updatedBy'
+          ])
+          && data.propertyId is string && data.propertyId.size() > 0
+          && data.month is string && data.month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && id == data.propertyId + '_' + data.month
+          && data.outletName is string && data.outletName.size() > 0 && data.outletName.size() <= 120
+          && (!('landlordName' in data) || (data.landlordName is string && data.landlordName.size() <= 120))
+          && (!('phone' in data) || (data.phone is string && data.phone.size() <= 15))
+          && data.rentAmount is number && data.rentAmount >= 0 && data.rentAmount <= 100000000
+          && (!('extraCharges' in data) || (data.extraCharges is number && data.extraCharges >= 0 && data.extraCharges <= 100000000))
+          && (!('totalDue' in data) || (data.totalDue is number && data.totalDue >= 0 && data.totalDue <= 100000000))
+          && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 100000000
+          && data.balanceDue is number && data.balanceDue >= 0 && data.balanceDue <= 100000000
+          && data.status in ['Pending', 'Partial', 'Paid']
+          && (!('paymentDate' in data) || (data.paymentDate is string && (data.paymentDate == '' || data.paymentDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))))
+          && (!('paymentMode' in data) || data.paymentMode in ['', 'Cash', 'UPI', 'Bank'])
+          && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+          && (!('dueDay' in data) || (data.dueDay is number && data.dueDay >= 1 && data.dueDay <= 31))
+          && (!('createdAt' in data) || data.createdAt is int)
+          && (!('updatedAt' in data) || data.updatedAt is int)
+          && (!('updatedBy' in data) || data.updatedBy is string);
+      }
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && validRentRecord(recordId, request.resource.data);
+      allow delete: if isAdminOrOwner();
+    }
   }
 }

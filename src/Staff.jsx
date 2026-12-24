@@ -49,6 +49,7 @@ import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServer
 import { ROLES } from "./lib/roles";
 import StaffBillingUpgrades from "./features/StaffBillingUpgrades";
 import SalarySlipTools from "./features/SalarySlipTools";
+import RentManagement from "./features/RentManagement";
 
 const ATTENDANCE_STATUSES = ["Present", "Half Day", "Late", "Absent", "Paid Leave"];
 const NOTIFICATION_RECIPIENT_ROLES = ["chef", "cashier", "waiter", "delivery", "staff"];
@@ -83,6 +84,7 @@ const TABS = [
   { id: "leaves", label: "Leave Requests" },
   { id: "notifications", label: "Notifications" },
   { id: "payroll", label: "Payroll & Attendance" },
+  { id: "rent", label: "Rent Management" },
 ];
 
 const currentMonthKey = () => indiaMonthKey();
@@ -3671,6 +3673,10 @@ export default function Staff({ C, isMobile }) {
             );
           })()}
         </section>
+      )}
+
+      {activeTab === "rent" && (
+        <RentManagement C={C} isMobile={isMobile} />
       )}
     </section>
   );
