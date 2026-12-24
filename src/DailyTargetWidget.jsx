@@ -1,9 +1,31 @@
 import React, { useMemo } from "react";
+import { collectedAmount } from "./lib/billing";
 import { calculateProfitLossData, useProfitLossData } from "./lib/profitLossData";
 
 const formatRupees = (value) => `₹${Math.round(Number(value) || 0).toLocaleString("en-IN")}`;
 
-function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
+const toMillis = (value) => {
+  if (typeof value === "number") return value;
+  if (typeof value?.toMillis === "function") return value.toMillis();
+  if (typeof value?.seconds === "number") return value.seconds * 1000;
+  return Number(value) || 0;
+};
+
+const isExcludedFromDailyTarget = (order) => (
+  !order
+  || order.status === "cancelled"
+  || order.status === "deleted"
+  || order.status === "voided"
+  || order.deleted === true
+  || order.isDeleted === true
+  || Boolean(order.deletedAt)
+  || order.status === "estimate"
+  || order.orderType === "estimate"
+  || order.isEstimate === true
+  || order.paymentStatus === "estimate"
+);
+
+function DailyTargetWidget({ C, isMobile, orders = [], todayRevenue, onOpen }) {
   const {
     settings, staff, staffLoading, settingsLoading, now, error,
     vendorRequirements, inventoryItems, stockValueSnapshots,
@@ -12,15 +34,25 @@ function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
     () => calculateProfitLossData(settings, staff, orders, now, vendorRequirements, inventoryItems, stockValueSnapshots),
     [settings, staff, orders, now, vendorRequirements, inventoryItems, stockValueSnapshots]
   );
-  const { dailyBreakEvenTarget, manualDailyTarget, sales } = calculations;
+  const { dailyBreakEvenTarget, manualDailyTarget } = calculations;
+  // Match Revenue today exactly: only collected/paid amounts (no unpaid/due balances, cancelled, deleted, or estimates).
+  const paidOrdersTodayTotal = useMemo(() => {
+    if (Number.isFinite(todayRevenue)) return Math.max(0, todayRevenue);
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
+    const startMs = startOfToday.getTime();
+    return orders
+      .filter((order) => toMillis(order?.createdAt) >= startMs && !isExcludedFromDailyTarget(order))
+      .reduce((sum, order) => sum + collectedAmount(order), 0);
+  }, [orders, todayRevenue, now]);
   const target = manualDailyTarget ?? dailyBreakEvenTarget;
   const targetLabel = manualDailyTarget === null ? "BREAK-EVEN" : "STAFF TARGET";
   const targetAvailable = target !== null;
-  const metTarget = targetAvailable && sales.today >= target;
+  const metTarget = targetAvailable && paidOrdersTodayTotal >= target;
   const progress = targetAvailable && target > 0
-    ? Math.min(100, (sales.today / target) * 100)
-    : targetAvailable && sales.today > 0 ? 100 : 0;
-  const gap = targetAvailable ? Math.round(Math.abs(sales.today - target)) : 0;
+    ? Math.min(100, (paidOrdersTodayTotal / target) * 100)
+    : targetAvailable && paidOrdersTodayTotal > 0 ? 100 : 0;
+  const gap = targetAvailable ? Math.round(Math.abs(paidOrdersTodayTotal - target)) : 0;
   const isDark = C.bg === "#0B0F17" || C.bg === "#0b0f17";
   const syncing = staffLoading || settingsLoading;
   const statusColor = error ? C.amber : metTarget ? C.green : C.red;
@@ -36,7 +68,7 @@ function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`Open Profit and Loss calculator. Today's sale ${formatRupees(sales.today)}; ${targetLabel.toLowerCase()} ${targetAvailable ? formatRupees(target) : "unavailable"}.`}
+      aria-label={`Open Profit and Loss calculator. Today's sale ${formatRupees(paidOrdersTodayTotal)}; ${targetLabel.toLowerCase()} ${targetAvailable ? formatRupees(target) : "unavailable"}.`}
       title={error || "Open the full Profit & Loss / Break-Even Calculator"}
       style={{
         display: "grid",
@@ -63,7 +95,7 @@ function DailyTargetWidget({ C, isMobile, orders = [], onOpen }) {
         <span style={{ color: isDark ? "#E5C158" : C.gold, fontSize: 10, fontWeight: 900, letterSpacing: ".07em" }}>{targetLabel}</span>
         <span style={{ width: 1, height: 16, background: C.line, flexShrink: 0 }} />
         <span style={{ fontSize: isMobile ? 11 : 12, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
-          {syncing ? "Syncing…" : `${formatRupees(sales.today)} / ${targetAvailable ? formatRupees(target) : "—"}`}
+          {syncing ? "Syncing…" : `${formatRupees(paidOrdersTodayTotal)} / ${targetAvailable ? formatRupees(target) : "—"}`}
         </span>
       </span>
 

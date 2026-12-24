@@ -3560,6 +3560,7 @@ function StaffAppInner() {
               C={C}
               isMobile={isMobile}
               orders={orders}
+              todayRevenue={todayRevenue}
               onOpen={() => { haptic(); setActiveTab("profit-loss"); }}
             />
           )}
