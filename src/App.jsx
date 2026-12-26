@@ -2623,15 +2623,17 @@ const parcelOpenNow = () => {
 const PARCEL_MSG = "🛍️ Parcel order roz subah 11 baje se raat 10 baje tak hi liya jata hai. Abhi Dine-in order kar sakte ho.";
 const CUSTOMER_AI_OFFLINE_MESSAGE = "Internet nahi hai — aap directly menu se order kar sakte hain.";
 
-function CustomerAIAssistant({ menu, combos, restaurant, open, onOpenChange, onAddToCart, bottom }) {
+function CustomerAIAssistant({ menu, combos, restaurant, cartSummary, open, onOpenChange, onAddToCart, onAddCombo, bottom }) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
+  const [listening, setListening] = useState(false);
   const [messages, setMessages] = useState([{
     role: "assistant",
     text: "Namaste! Eat & Park (Girja More, Arrah) ke menu, veg options, combos, prices ya timings ke baare mein poochhein.",
   }]);
   const messagesRef = useRef(null);
+  const recognitionRef = useRef(null);
 
   useEffect(() => {
     const handleOnline = () => setOnline(true);
@@ -2641,6 +2643,7 @@ function CustomerAIAssistant({ menu, combos, restaurant, open, onOpenChange, onA
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      try { recognitionRef.current?.stop(); } catch {}
     };
   }, []);
 
@@ -2648,18 +2651,73 @@ function CustomerAIAssistant({ menu, combos, restaurant, open, onOpenChange, onA
     if (open && messagesRef.current) messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
   }, [busy, messages, open]);
 
-  const addSuggestion = (messageIndex, suggestion) => {
-    const item = menu.find((entry) => entry.id === suggestion.id && entry.available !== false);
-    if (!item) {
+  const startVoiceInput = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
       setMessages((current) => [...current, {
         role: "assistant",
-        text: "Yeh item ab available nahi hai. Menu se latest options dekhein.",
+        text: "Is browser mein voice input supported nahi hai. Aap type karke order kar sakte hain.",
       }]);
       return;
     }
-    onAddToCart(item.id, suggestion.quantity);
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      return;
+    }
+    const recognition = new SpeechRecognition();
+    recognition.lang = "en-IN";
+    recognition.interimResults = false;
+    recognition.continuous = false;
+    recognition.onresult = (event) => {
+      const transcript = Array.from(event.results).map((result) => result[0].transcript).join(" ").trim();
+      if (transcript) setDraft((current) => `${current}${current ? " " : ""}${transcript}`);
+    };
+    recognition.onerror = () => {
+      setListening(false);
+      setMessages((current) => [...current, {
+        role: "assistant",
+        text: "Microphone access nahi mila. Permission check karke dobara try karein.",
+      }]);
+    };
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setListening(true);
+    try {
+      recognition.start();
+    } catch (error) {
+      setListening(false);
+      setMessages((current) => [...current, {
+        role: "assistant",
+        text: error.message || "Voice input start nahi ho paaya. Dobara try karein.",
+      }]);
+    }
+  };
+
+  const addAction = (messageIndex, action) => {
+    const key = `${action.type}:${action.id}`;
+    if (action.type === "add_combo") {
+      const combo = combos.find((entry) => entry.id === action.id && entry.active !== false);
+      if (!combo) {
+        setMessages((current) => [...current, {
+          role: "assistant",
+          text: "Yeh combo ab available nahi hai. Menu se latest options dekhein.",
+        }]);
+        return;
+      }
+      onAddCombo(combo.id);
+    } else {
+      const item = menu.find((entry) => entry.id === action.id && entry.available !== false);
+      if (!item) {
+        setMessages((current) => [...current, {
+          role: "assistant",
+          text: "Yeh item ab available nahi hai. Menu se latest options dekhein.",
+        }]);
+        return;
+      }
+      onAddToCart(item.id, action.quantity);
+    }
     setMessages((current) => current.map((message, index) => index === messageIndex
-      ? { ...message, addedIds: [...new Set([...(message.addedIds || []), item.id])] }
+      ? { ...message, addedIds: [...new Set([...(message.addedIds || []), key])] }
       : message));
   };
 
@@ -2691,24 +2749,45 @@ function CustomerAIAssistant({ menu, combos, restaurant, open, onOpenChange, onA
         body: JSON.stringify({
           message: text,
           history,
-          menu,
+          menu: menu.filter((item) => item.available !== false).map((item) => ({
+            id: item.id,
+            name: item.name,
+            category: item.category,
+            price: item.price,
+            veg: item.veg,
+            portion: item.portion,
+            desc: item.desc,
+            available: true,
+          })),
           combos,
+          cartSummary,
           restaurant,
         }),
       });
       const response = await result.json().catch(() => ({}));
       if (!result.ok) throw new Error(response.error || "Assistant abhi jawab nahi de paaya. Dobara try karein.");
-      const suggestions = (Array.isArray(response.suggestions) ? response.suggestions : [])
-        .filter((suggestion) => menu.some((item) => item.id === suggestion.id && item.available !== false))
+      const actions = (Array.isArray(response.actions)
+        ? response.actions
+        : (Array.isArray(response.suggestions) ? response.suggestions : []).map((suggestion) => ({ ...suggestion, type: "add_item" })))
+        .filter((action) => {
+          if (action.type === "add_combo") return combos.some((combo) => combo.id === action.id && combo.active !== false);
+          if (action.type !== "add_item") return false;
+          const item = menu.find((entry) => entry.id === action.id && entry.available !== false);
+          return item && (!action.variant || item.portion?.toLowerCase() === action.variant.toLowerCase());
+        })
         .slice(0, 4)
-        .map((suggestion) => ({
-          id: suggestion.id,
-          quantity: Number.isInteger(suggestion.quantity) ? Math.min(4, Math.max(1, suggestion.quantity)) : 1,
-        }));
+        .map((action) => action.type === "add_combo"
+          ? { type: "add_combo", id: action.id }
+          : {
+            type: "add_item",
+            id: action.id,
+            quantity: Number.isInteger(action.quantity) ? Math.min(4, Math.max(1, action.quantity)) : 1,
+            ...(action.variant ? { variant: action.variant } : {}),
+          });
       setMessages((current) => [...current, {
         role: "assistant",
         text: String(response.reply || "Mujhe is sawal ka jawab nahi mila."),
-        suggestions,
+        actions,
       }]);
     } catch (error) {
       setMessages((current) => [...current, {
@@ -2759,18 +2838,34 @@ function CustomerAIAssistant({ menu, combos, restaurant, open, onOpenChange, onA
             {messages.map((message, index) => (
               <div key={`${message.role}-${index}`} style={{ alignSelf: message.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", padding: "10px 12px", borderRadius: 14, background: message.role === "user" ? "#A94D0D" : "#1B1B1B", border: message.role === "user" ? "1px solid #D76D1E" : "1px solid #3B3022", color: "#F8F3EB", fontSize: 12, lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                 {message.text}
-                {message.suggestions?.map((suggestion) => {
-                  const item = menu.find((entry) => entry.id === suggestion.id);
+                {message.actions?.map((action) => {
+                  const key = `${action.type}:${action.id}`;
+                  const added = message.addedIds?.includes(key);
+                  if (action.type === "add_combo") {
+                    const combo = combos.find((entry) => entry.id === action.id);
+                    if (!combo) return null;
+                    return (
+                      <div key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 9, padding: 9, borderRadius: 11, background: "#111111", border: "1px solid #554832" }}>
+                        <div style={{ minWidth: 0 }}>
+                          <strong style={{ display: "block", color: "#F4D59A", fontSize: 11 }}>{combo.name}</strong>
+                          <span style={{ color: "#C9BDAA", fontSize: 10 }}>{(combo.items || []).map((item) => `${item.quantity || 1}× ${item.name}`).join(" · ")} · {inr(combo.finalPrice)}</span>
+                        </div>
+                        <button type="button" disabled={added} onClick={() => addAction(index, action)} style={{ flexShrink: 0, minHeight: 36, padding: "6px 10px", border: 0, borderRadius: 9, background: added ? "#3E382C" : "#F97316", color: "#111111", fontSize: 10, fontWeight: 800, cursor: added ? "default" : "pointer" }}>
+                          {added ? "Added" : "Add Combo"}
+                        </button>
+                      </div>
+                    );
+                  }
+                  const item = menu.find((entry) => entry.id === action.id);
                   if (!item) return null;
-                  const added = message.addedIds?.includes(item.id);
                   return (
-                    <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 9, padding: 9, borderRadius: 11, background: "#111111", border: "1px solid #554832" }}>
+                    <div key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 9, padding: 9, borderRadius: 11, background: "#111111", border: "1px solid #554832" }}>
                       <div style={{ minWidth: 0 }}>
                         <strong style={{ display: "block", color: "#F4D59A", fontSize: 11 }}>{item.name}</strong>
-                        <span style={{ color: "#C9BDAA", fontSize: 10 }}>{item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : item.category} · {inr(item.price)}</span>
+                        <span style={{ color: "#C9BDAA", fontSize: 10 }}>{action.variant || item.portion || (item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : item.category)} · {inr(item.price)}</span>
                       </div>
-                      <button type="button" disabled={added} onClick={() => addSuggestion(index, suggestion)} style={{ flexShrink: 0, minHeight: 36, padding: "6px 10px", border: 0, borderRadius: 9, background: added ? "#3E382C" : "#F97316", color: "#111111", fontSize: 10, fontWeight: 800, cursor: added ? "default" : "pointer" }}>
-                        {added ? "Added" : `Add to Cart · ${suggestion.quantity}`}
+                      <button type="button" disabled={added} onClick={() => addAction(index, action)} style={{ flexShrink: 0, minHeight: 36, padding: "6px 10px", border: 0, borderRadius: 9, background: added ? "#3E382C" : "#F97316", color: "#111111", fontSize: 10, fontWeight: 800, cursor: added ? "default" : "pointer" }}>
+                        {added ? "Added" : `Add to Cart · ${action.quantity}`}
                       </button>
                     </div>
                   );
@@ -2786,6 +2881,7 @@ function CustomerAIAssistant({ menu, combos, restaurant, open, onOpenChange, onA
           </div>
           <form onSubmit={sendMessage} style={{ display: "flex", gap: 7, padding: "0 12px 12px" }}>
             <input aria-label="Ask the customer assistant" maxLength={500} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Menu, price ya timing poochhein…" disabled={busy} style={{ flex: 1, minWidth: 0, minHeight: 44, padding: "0 11px", borderRadius: 10, font: "inherit", fontSize: 12, boxSizing: "border-box" }} />
+            <button type="button" aria-label={listening ? "Stop voice input" : "Start voice input"} aria-pressed={listening} onClick={startVoiceInput} style={{ width: 44, minWidth: 44, minHeight: 44, border: "1px solid #554832", borderRadius: 10, background: listening ? "#5A2A16" : "#1B1B1B", color: "#F4D59A", fontSize: 18, cursor: "pointer" }}>{listening ? "■" : "🎙️"}</button>
             <button type="submit" disabled={busy || !draft.trim()} style={{ minWidth: 54, minHeight: 44, border: 0, borderRadius: 10, background: "#F97316", color: "#111111", fontWeight: 900, cursor: busy || !draft.trim() ? "not-allowed" : "pointer", opacity: busy || !draft.trim() ? 0.6 : 1 }}>Send</button>
           </form>
         </section>
@@ -4511,6 +4607,19 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       <CustomerAIAssistant
         menu={baseVisibleMenu.filter((item) => item.available !== false)}
         combos={comboOffers?.filter((combo) => combo.active) || []}
+        cartSummary={{
+          items: cartItems.map(([id, entry]) => {
+            const item = menu.find((candidate) => candidate.id === id);
+            return item ? {
+              id,
+              name: item.name,
+              quantity: getCartQty(entry),
+              variant: item.portion || "",
+              lineTotal: customerCartLineTotal(entry, item),
+            } : null;
+          }).filter(Boolean),
+          subtotal,
+        }}
         restaurant={{
           name: RESTAURANT.name,
           location: "Girja More, Arrah",
@@ -4528,6 +4637,10 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           clearTimeout(aiTimerRef.current);
           setAiSuggestion(null);
           showToast(`${quantity} × ${item.name} added to cart`, "success");
+        }}
+        onAddCombo={(id) => {
+          const combo = comboOffers?.find((entry) => entry.id === id && entry.active);
+          if (combo) addComboToCart(combo);
         }}
       />
 

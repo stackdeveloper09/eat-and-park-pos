@@ -67,9 +67,10 @@ describe("customer assistant Vercel API", () => {
               parts: [{
                 text: JSON.stringify({
                   reply: "Try our veg samosa.",
-                  suggestions: [
-                    { id: "samosa", quantity: 9 },
-                    { id: "unavailable-item", quantity: 1 },
+                  actions: [
+                    { type: "add_item", id: "chicken-full", quantity: 9, variant: "Half" },
+                    { type: "add_combo", id: "tea-combo" },
+                    { type: "add_item", id: "unavailable-item", quantity: 1 },
                   ],
                 }),
               }],
@@ -86,12 +87,31 @@ describe("customer assistant Vercel API", () => {
       headers: { authorization: `Bearer ${token}` },
       body: {
         message: "Show me a veg snack",
+        history: [
+          { role: "user", text: "Earlier question" },
+          { role: "assistant", text: "Earlier answer" },
+        ],
         menu: [
-          { id: "samosa", name: "Veg Samosa", category: "Snacks", price: 30, veg: true, available: true },
+          { id: "samosa", name: "Veg Samosa", category: "Snacks", price: 30, veg: true, available: true, portion: "" },
+          { id: "chicken-half", name: "Chicken Curry", category: "Curry", price: 150, available: true, portion: "Half" },
+          { id: "chicken-full", name: "Chicken Curry", category: "Curry", price: 280, available: true, portion: "Full" },
           { id: "unavailable-item", name: "Unavailable", category: "Snacks", price: 40, available: false },
           { id: "bad-price", name: "Bad Price", price: "unknown" },
         ],
-        combos: [{ name: "Tea Combo", finalPrice: 55, active: true }],
+        combos: [{
+          id: "tea-combo",
+          name: "Tea Combo",
+          finalPrice: 55,
+          active: true,
+          items: [{ id: "samosa", name: "Veg Samosa", quantity: 1 }],
+        }],
+        cartSummary: {
+          items: [
+            { id: "samosa", name: "Veg Samosa", quantity: 2, variant: "", lineTotal: 60 },
+            { id: "unavailable-item", name: "Unavailable", quantity: 1, variant: "", lineTotal: 40 },
+          ],
+          subtotal: 100,
+        },
         restaurant: { name: "Eat & Park", location: "Girja More, Arrah", hours: "11 AM–10 PM" },
       },
     }, response);
@@ -99,11 +119,28 @@ describe("customer assistant Vercel API", () => {
     expect(response.statusCode).toBe(200);
     expect(response.body).toEqual({
       reply: "Try our veg samosa.",
-      suggestions: [{ id: "samosa", quantity: 4 }],
+      actions: [
+        { type: "add_item", id: "chicken-half", quantity: 4, variant: "Half" },
+        { type: "add_combo", id: "tea-combo" },
+      ],
+      suggestions: [{ id: "chicken-half", quantity: 4, variant: "Half" }],
     });
-    expect(sentContext.menu).toHaveLength(1);
+    expect(sentContext.menu).toHaveLength(3);
     expect(sentContext.menu[0]).toMatchObject({ id: "samosa", name: "Veg Samosa", price: 30, veg: true });
     expect(sentContext.restaurant.location).toBe("Girja More, Arrah");
+    expect(sentContext.cartSummary).toEqual({
+      items: [
+        { id: "samosa", name: "Veg Samosa", quantity: 2, variant: "", lineTotal: 60 },
+        { id: "unavailable-item", name: "Unavailable", quantity: 1, variant: "", lineTotal: 40 },
+      ],
+      subtotal: 100,
+    });
+    expect(sentContext.combos).toEqual([{
+      id: "tea-combo",
+      name: "Tea Combo",
+      price: 55,
+      items: [{ id: "samosa", name: "Veg Samosa", quantity: 1 }],
+    }]);
     expect(JSON.stringify(response.body)).not.toContain("test-customer-gemini-key");
   });
 
