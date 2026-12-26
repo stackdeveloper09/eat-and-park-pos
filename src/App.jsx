@@ -54,6 +54,7 @@ import LoginControl from "./LoginControl";
 import TableQrExperience from "./TableQrExperience";
 import { STRUCTURED_CATEGORIES, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import { getMenuTableNumber } from "./lib/menuRoutes";
+import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "./lib/stampRewards";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -3170,6 +3171,7 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
 
   const cartTotal = Math.max(0, subtotal - discountAmount) + deliveryFee;
   const [myLoyalty, setMyLoyalty] = useState(null);
+  const [stampRewardThreshold, setStampRewardThreshold] = useState(DEFAULT_STAMP_REWARD_THRESHOLD);
   useEffect(() => {
     const _p = HX.cleanPhone(custPhone);
     if (!HX.isValidPhone(_p)) { setMyLoyalty(null); return; }
@@ -3177,15 +3179,22 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
     Promise.all([
       getDoc(doc(db, "loyaltyUsers", _p)),
       getDoc(doc(db, "customers", _p)),
-    ]).then(([loyaltySnap, customerSnap]) => {
+      getDoc(doc(db, "settings", "customerLoyalty")).catch(() => null),
+    ]).then(([loyaltySnap, customerSnap, rewardSettingsSnap]) => {
       if (off) return;
       const loyalty = loyaltySnap.exists() ? loyaltySnap.data() : {};
       const customer = customerSnap.exists() ? customerSnap.data() : {};
       setMyLoyalty(loyaltySnap.exists() || customerSnap.exists() ? { ...loyalty, ...customer, phone: _p } : null);
+      setStampRewardThreshold(normalizeStampRewardThreshold(
+        rewardSettingsSnap?.exists() ? rewardSettingsSnap.data().stampRewardThreshold : DEFAULT_STAMP_REWARD_THRESHOLD,
+      ));
     }).catch(() => {});
     return () => { off = true; };
   }, [custPhone]);
   const activePhone = HX.cleanPhone(custPhone);
+  const stampCount = Number(myLoyalty?.stamps) || 0;
+  const stampRewardAvailable = !myLoyalty?.rewardRedeemed
+    && (myLoyalty?.rewardUnlocked || stampCount >= stampRewardThreshold);
   const activeUser = isLoggedIn ? (loyaltyUsers.find(u => HX.cleanPhone(u.phone || u.id) === activePhone) || myLoyalty) : null;
 
 // 👇 VIP wala code yahan aayega 👇
@@ -4808,6 +4817,28 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 16, borderBottom: `1px solid ${COLORS.line}`, paddingBottom: 20 }}>
                   <input type="text" placeholder="Your Name *" value={custName} onChange={(e) => setCustName(e.target.value)} style={cartFieldStyle} />
                   <input type="tel" placeholder={guestMode ? "Phone (optional)" : "Phone *"} value={custPhone} onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} style={cartFieldStyle} />
+                  {custPhone.length >= 10 && (
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: "10px 12px", border: "1px solid #F97316", borderRadius: 12, background: "#FFF7ED" }}>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "#7C2D12" }}>
+                        ✨ Stamp reward · {stampCount}/{stampRewardThreshold}
+                        {stampRewardAvailable ? " · Reward ready" : ""}
+                      </div>
+                      <button
+                        type="button"
+                        aria-pressed={notes.includes("Redeem Stamp Reward")}
+                        disabled={!stampRewardAvailable}
+                        onClick={() => {
+                          const note = "Redeem Stamp Reward";
+                          setNotes((previous) => previous.includes(note)
+                            ? previous.split(note).filter(Boolean).join(", ").replace(/^(,\s*)+|(\s*,)+$/g, "")
+                            : previous ? `${previous}, ${note}` : note);
+                        }}
+                        style={{ minHeight: 36, padding: "7px 10px", border: 0, borderRadius: 9, background: stampRewardAvailable ? "#F97316" : "#D6D3D1", color: "#fff", fontWeight: 800, fontSize: 12, cursor: stampRewardAvailable ? "pointer" : "not-allowed" }}
+                      >
+                        {notes.includes("Redeem Stamp Reward") ? "✓ Reward note added" : "Redeem Stamp Reward"}
+                      </button>
+                    </div>
+                  )}
                   {fulfillmentMode === "delivery" && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                       {/* Auto GPS Box */}

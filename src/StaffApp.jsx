@@ -58,6 +58,7 @@ import {
   isCustomerDueOrder,
   normalizeCustomerPhone,
 } from "./lib/customerFeatures";
+import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "./lib/stampRewards";
 import { calcBillTotals, printBill as printReceipt } from "./billPrint";
 import {
   applyPartyDueInTransaction,
@@ -70,7 +71,7 @@ import {
 } from "./lib/partyLedger";
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "firebase/auth";
 import {
-  collection, doc, setDoc, onSnapshot, getDoc, updateDoc, addDoc,
+  collection, doc, setDoc, onSnapshot, getDoc, updateDoc, addDoc, increment,
   query, where, runTransaction, deleteDoc, getDocs, orderBy, limit, startAfter, writeBatch
 } from "firebase/firestore";
 let activeBillGstin = "";
@@ -3673,7 +3674,30 @@ function StaffAppInner() {
         {activeTab === "parties" && canManagePartyDue && <PartiesView C={C} isMobile={isMobile} waiterName={waiterName} roleKey={roleKey} dueOrders={dueOrders} />}
         {activeTab === "attendance" && <AttendanceView C={C} isMobile={isMobile} isOwner={isOwner} />}
         {activeTab === "import" && <ImportView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} onDone={() => {}} />}
-        {activeTab === "customers" && <CustomersView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} orders={orders} dueOrders={dueOrders} loyaltyUsers={loyaltyUsers} />}
+        {activeTab === "customers" && <CustomersView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} orders={orders} dueOrders={dueOrders} loyaltyUsers={loyaltyUsers} onRepeatOrder={(order) => {
+          const items = Array.isArray(order?.items) ? order.items : [];
+          if (!items.length) { toast("Is order me koi items nahi hain", "warning"); return; }
+          const nextCart = {};
+          items.forEach((item) => {
+            const qty = Number(item?.qty) || 0;
+            const itemId = item?.itemId || item?.id;
+            if (!itemId || qty <= 0) return;
+            const key = makeBillingLineKey(
+              itemId,
+              item.portion || "",
+              Array.isArray(item.selectedAddons) ? item.selectedAddons : [],
+              formatItemKitchenNotes(item),
+            );
+            nextCart[key] = (Number(nextCart[key]) || 0) + qty;
+          });
+          if (Object.keys(nextCart).length === 0) { toast("Repeat karne ke liye valid items nahi mile", "warning"); return; }
+          setBillOrder(null);
+          setAddMoreMode(false);
+          setEstimatePending(false);
+          setCart(nextCart);
+          setSelectedTable(order.orderType === "parcel" ? "parcel" : order.table || "parcel");
+          toast("Latest customer order cart me add ho gaya", "success");
+        }} />}
         {activeTab === "dashboard" && (
           <>
             <BillGstSettings C={C} isMobile={isMobile} gstNumber={billGstin} onSave={saveBillGstin} onDelete={removeBillGstin} />
@@ -14597,7 +14621,7 @@ function CustomerDueActions({ C, isMobile, phone, name, dueOrders = [] }) {
   );
 }
 
-function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrders = [], loyaltyUsers = [] }) {
+function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrders = [], loyaltyUsers = [], onRepeatOrder }) {
   const toast = useToast();
   const haptic = useHaptic();
   const G = goldOf(C);
@@ -14607,6 +14631,8 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [flt, setFlt] = useState("all");
+  const [stampThreshold, setStampThreshold] = useState(DEFAULT_STAMP_REWARD_THRESHOLD);
+  const [stampThresholdInput, setStampThresholdInput] = useState(String(DEFAULT_STAMP_REWARD_THRESHOLD));
   const [offer, setOffer] = useState(() => safeStorageGet("staff_bday_offer", "Flat 20% OFF + free dessert"));
   const [tpl, setTpl] = useState(() => safeStorageGet("staff_bday_tpl", defaultBdayTpl()));
 
@@ -14636,8 +14662,18 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const snap = await getDocs(collection(db, "customers"));
+      const [snap, rewardSettingsSnap] = await Promise.all([
+        getDocs(collection(db, "customers")),
+        getDoc(doc(db, "settings", "customerLoyalty")).catch(() => null),
+      ]);
       setList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const threshold = normalizeStampRewardThreshold(
+        rewardSettingsSnap?.exists()
+          ? rewardSettingsSnap.data().stampRewardThreshold
+          : DEFAULT_STAMP_REWARD_THRESHOLD,
+      );
+      setStampThreshold(threshold);
+      setStampThresholdInput(String(threshold));
     } catch (e) { toast("Customers load nahi hue: " + e.message, "error"); }
     finally { setLoading(false); }
   }, []);
@@ -14647,9 +14683,12 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
     const phone = String(c.phone || c.id || "").replace(/\D/g, "").slice(-10);
     const paid = paidByPhone[phone] || { orders: 0, spent: 0 };
     const coins = coinsByPhone[phone] || 0;
+    const lastOrder = (orders || [])
+      .filter((order) => String(order.customer?.phone || "").replace(/\D/g, "").slice(-10) === phone)
+      .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))[0] || null;
     const dueOrdersForCustomer = duesByPhone.get(phone) || [];
     const dueBalance = dueOrdersForCustomer.reduce((sum, order) => sum + outstandingDue(order), 0);
-    return { ...c, phone, days: daysToBirthday(c.dob), paidOrders: paid.orders, paidSpent: paid.spent, coins, dueOrdersForCustomer, dueBalance };
+    return { ...c, phone, lastOrder, days: daysToBirthday(c.dob), paidOrders: paid.orders, paidSpent: paid.spent, coins, dueOrdersForCustomer, dueBalance };
   }).concat([...duesByPhone.entries()]
     .filter(([phone]) => !list.some(customer => String(customer.phone || customer.id || "").replace(/\D/g, "").slice(-10) === phone))
     .map(([phone, dueOrdersForCustomer]) => ({
@@ -14662,7 +14701,53 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
       coins: coinsByPhone[phone] || 0,
       dueOrdersForCustomer,
       dueBalance: dueOrdersForCustomer.reduce((sum, order) => sum + outstandingDue(order), 0),
-    }))), [list, paidByPhone, coinsByPhone, duesByPhone]);
+    }))), [list, paidByPhone, coinsByPhone, duesByPhone, orders]);
+
+    const saveStampThreshold = async () => {
+      const threshold = normalizeStampRewardThreshold(stampThresholdInput);
+      if (threshold !== Number(stampThresholdInput)) {
+        toast("Stamp reward limit 1 se 100 ke beech whole number hona chahiye", "warning");
+        setStampThresholdInput(String(stampThreshold));
+        return;
+      }
+      try {
+        await setDoc(doc(db, "settings", "customerLoyalty"), {
+          stampRewardThreshold: threshold,
+          updatedAt: Date.now(),
+        }, { merge: true });
+        setStampThreshold(threshold);
+        toast(`Stamp reward ${threshold} stamps par set hua`, "success");
+      } catch (error) {
+        toast("Stamp reward setting save nahi hui: " + error.message, "error");
+      }
+    };
+
+    const toggleStampReward = async (customer) => {
+      const redeemed = !!customer.rewardRedeemed;
+      const stamps = Number(customer.stamps) || 0;
+      if (!redeemed && !(customer.rewardUnlocked || stamps >= stampThreshold)) {
+        toast("Reward redeem karne ke liye stamps poore nahi hain", "warning");
+        return;
+      }
+      const nextStamps = Math.max(0, stamps + (redeemed ? stampThreshold : -stampThreshold));
+      const customerDocId = String(customer.id).startsWith("due-") ? customer.phone : customer.id;
+      const nextRedeemed = !redeemed;
+      try {
+        await setDoc(doc(db, "customers", customerDocId), {
+          phone: customer.phone,
+          stamps: increment(redeemed ? stampThreshold : -stampThreshold),
+          rewardUnlocked: redeemed,
+          rewardRedeemed: nextRedeemed,
+          rewardRedeemedAt: nextRedeemed ? Date.now() : null,
+        }, { merge: true });
+        setList((previous) => previous.map((item) => item.id === customer.id
+          ? { ...item, stamps: nextStamps, rewardUnlocked: redeemed, rewardRedeemed: nextRedeemed }
+          : item));
+        toast(nextRedeemed ? "Stamp reward redeem ho gaya" : "Reward redemption undo ho gayi", "success");
+      } catch (error) {
+        toast("Reward status save nahi hua: " + error.message, "error");
+      }
+    };
 
   const mNow = new Date().getMonth() + 1;
   const counts = useMemo(() => ({
@@ -14784,6 +14869,19 @@ const csv = [header, ...dataRows(shown)].map((r) => r.map((x) => '"' + String(cs
       <div style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0, fontSize: isMobile ? 18 : 22, fontWeight: 800, color: C.ink }}>🎂 Customers &amp; Birthday</h2>
         <div style={{ fontSize: 12, color: C.gray, fontWeight: 700, marginTop: 2 }}>{rows.length} customers · {counts.today} ka aaj birthday</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <span style={{ color: GT, fontSize: 12, fontWeight: 800 }}>Stamp reward threshold</span>
+          <input
+            aria-label="Stamp reward threshold"
+            type="number"
+            min="1"
+            max="100"
+            value={stampThresholdInput}
+            onChange={(event) => setStampThresholdInput(event.target.value)}
+            style={{ ...field, width: 76, padding: "7px 9px", background: "#111", borderColor: G, color: "#fff" }}
+          />
+          <button type="button" onClick={saveStampThreshold} style={{ padding: "8px 12px", border: "1px solid " + G, borderRadius: 8, background: "#1C1613", color: GT, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Save</button>
+        </div>
       </div>
 
       {counts.today > 0 && (
@@ -14845,11 +14943,18 @@ const csv = [header, ...dataRows(shown)].map((r) => r.map((x) => '"' + String(cs
               </div>
               <div style={{ fontSize: 11, color: C.gray, marginTop: 6, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                 <span>Orders {Number(c.paidOrders) || 0} · {inr(c.paidSpent || 0)}</span>
+                <span style={{ background: "#111", color: GT, border: "1px solid " + G, padding: "3px 8px", borderRadius: 10, fontSize: 11, fontWeight: 800 }}>Visits {Number(c.visitCount) || 0} · Stamps {Number(c.stamps) || 0}/{stampThreshold}</span>
+                {c.rewardUnlocked && !c.rewardRedeemed && <span style={{ color: GT, fontWeight: 900 }}>🎁 Reward ready</span>}
                 <span style={{ background: "rgba(245,158,11,0.15)", color: "#F59E0B", padding: "2px 8px", borderRadius: 10, fontSize: 10, fontWeight: 800 }}>🪙 {Number(c.coins) || 0} coins</span>
                 {c.lastLogin && <span>· login {new Date(Number(c.lastLogin)).toLocaleDateString("en-IN")}</span>}
                 {c.createdAt && <span>· pehli baar {new Date(Number(c.createdAt)).toLocaleDateString("en-IN")}</span>}
                 {Number(c.loginCount) > 0 && <span>· {c.loginCount} baar login</span>}
                 {wished && <span style={{ color: C.green, fontWeight: 800 }}>· ✅ Wish bheji</span>}
+              </div>
+              <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                <button type="button" onClick={() => toggleStampReward(c)} disabled={!c.rewardRedeemed && !(c.rewardUnlocked || Number(c.stamps) >= stampThreshold)} style={{ flex: 1, padding: 8, border: "1px solid " + (c.rewardRedeemed ? C.green : G), borderRadius: 8, background: c.rewardRedeemed ? "rgba(34,197,94,.12)" : "#1C1613", color: c.rewardRedeemed ? C.green : GT, fontWeight: 800, fontSize: 11, cursor: (!c.rewardRedeemed && !(c.rewardUnlocked || Number(c.stamps) >= stampThreshold)) ? "not-allowed" : "pointer", opacity: (!c.rewardRedeemed && !(c.rewardUnlocked || Number(c.stamps) >= stampThreshold)) ? 0.55 : 1, fontFamily: "inherit" }}>{c.rewardRedeemed ? "↩ Undo reward" : "🎁 Redeem reward"}</button>
+                <button type="button" onClick={() => window.open(`https://wa.me/91${c.phone}?text=${encodeURIComponent("Hi! I'd like to place my order again with Eat & Park.")}`, "_blank", "noopener,noreferrer")} disabled={c.phone.length !== 10} style={{ flex: 1, padding: 8, border: 0, borderRadius: 8, background: "#25D366", color: "#fff", fontWeight: 800, fontSize: 11, cursor: c.phone.length === 10 ? "pointer" : "not-allowed", opacity: c.phone.length === 10 ? 1 : 0.55, fontFamily: "inherit" }}>WhatsApp</button>
+                <button type="button" onClick={() => c.lastOrder ? onRepeatOrder?.(c.lastOrder) : toast("Is customer ka recent order lookup nahi hua", "warning")} disabled={!c.lastOrder} style={{ flex: 1, padding: 8, border: "1px solid " + C.line, borderRadius: 8, background: "transparent", color: c.lastOrder ? C.ink : C.gray, fontWeight: 800, fontSize: 11, cursor: c.lastOrder ? "pointer" : "not-allowed", opacity: c.lastOrder ? 1 : 0.55, fontFamily: "inherit" }}>↻ Reorder lookup</button>
               </div>
               <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
                 <button onClick={() => sendWish(c)} disabled={!c.dob || c.phone.length !== 10} style={{ flex: 1, padding: 9, border: "none", borderRadius: 8, background: c.dob ? "#25D366" : C.line, color: c.dob ? "#fff" : C.gray, fontWeight: 800, fontSize: 12, cursor: c.dob ? "pointer" : "not-allowed", fontFamily: "inherit" }}>🎂 WhatsApp Wish</button>

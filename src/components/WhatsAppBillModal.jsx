@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { doc, setDoc } from "firebase/firestore";
+import { doc, getDoc, increment, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
+import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "../lib/stampRewards";
 import {
   buildWhatsAppBillUrl,
   cleanIndianWhatsAppNumber,
@@ -118,18 +119,36 @@ export default function WhatsAppBillModal({ C = {}, isMobile = false, order, onC
 
     const rawName = String(order?.customer?.name || order?.dueName || "").trim();
     const cleanName = rawName && !/^walk[-\s]*in$/i.test(rawName) ? rawName : "";
+    const customerRef = doc(db, "customers", check.digits);
     try {
+      const [customerSnap, rewardSettingsSnap] = await Promise.all([
+        getDoc(customerRef).catch(() => null),
+        getDoc(doc(db, "settings", "customerLoyalty")).catch(() => null),
+      ]);
+      const currentStamps = customerSnap?.exists() ? Number(customerSnap.data().stamps) || 0 : 0;
+      const threshold = normalizeStampRewardThreshold(
+        rewardSettingsSnap?.exists()
+          ? rewardSettingsSnap.data().stampRewardThreshold
+          : DEFAULT_STAMP_REWARD_THRESHOLD,
+      );
+      const nextStamps = currentStamps + 1;
       void setDoc(
-        doc(db, "customers", check.digits),
+        customerRef,
         {
           phone: check.digits,
           ...(cleanName ? { name: cleanName } : {}),
+          lastOrderAmount: finalTotal,
+          lastOrderAt: Date.now(),
+          visitCount: increment(1),
+          stamps: increment(1),
+          rewardUnlocked: nextStamps >= threshold,
+          ...(nextStamps >= threshold ? { rewardRedeemed: false } : {}),
           updatedAt: Date.now(),
         },
         { merge: true },
-      ).catch(() => {});
-    } catch {
-      // Never block WhatsApp sharing or billing if customer save fails.
+      ).catch((err) => console.warn("Could not queue customer loyalty update:", err));
+    } catch (err) {
+      console.warn("Could not prepare customer loyalty update:", err);
     }
 
     const origin = typeof window !== "undefined" ? window.location.origin : "";
