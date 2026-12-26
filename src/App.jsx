@@ -2621,6 +2621,206 @@ const parcelOpenNow = () => {
   return h >= PARCEL_OPEN && h < PARCEL_CLOSE;
 };
 const PARCEL_MSG = "🛍️ Parcel order roz subah 11 baje se raat 10 baje tak hi liya jata hai. Abhi Dine-in order kar sakte ho.";
+const CUSTOMER_AI_OFFLINE_MESSAGE = "Internet nahi hai — aap directly menu se order kar sakte hain.";
+
+function CustomerAIAssistant({ menu, combos, restaurant, open, onOpenChange, onAddToCart, bottom }) {
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
+  const [messages, setMessages] = useState([{
+    role: "assistant",
+    text: "Namaste! Eat & Park (Girja More, Arrah) ke menu, veg options, combos, prices ya timings ke baare mein poochhein.",
+  }]);
+  const messagesRef = useRef(null);
+
+  useEffect(() => {
+    const handleOnline = () => setOnline(true);
+    const handleOffline = () => setOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (open && messagesRef.current) messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+  }, [busy, messages, open]);
+
+  const addSuggestion = (messageIndex, suggestion) => {
+    const item = menu.find((entry) => entry.id === suggestion.id && entry.available !== false);
+    if (!item) {
+      setMessages((current) => [...current, {
+        role: "assistant",
+        text: "Yeh item ab available nahi hai. Menu se latest options dekhein.",
+      }]);
+      return;
+    }
+    onAddToCart(item.id, suggestion.quantity);
+    setMessages((current) => current.map((message, index) => index === messageIndex
+      ? { ...message, addedIds: [...new Set([...(message.addedIds || []), item.id])] }
+      : message));
+  };
+
+  const sendMessage = async (event) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || busy) return;
+    const history = messages.slice(-6).map(({ role, text: messageText }) => ({ role, text: messageText }));
+    setMessages((current) => [...current, { role: "user", text }]);
+    setDraft("");
+    if (!navigator.onLine) {
+      setOnline(false);
+      setMessages((current) => [...current, { role: "assistant", text: CUSTOMER_AI_OFFLINE_MESSAGE }]);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const user = auth.currentUser;
+      if (!user) throw new Error("Customer session is unavailable. Please reconnect and try again.");
+      const idToken = await user.getIdToken();
+      const result = await fetch("/api/customer-assistant", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        signal: AbortSignal.timeout(30_000),
+        body: JSON.stringify({
+          message: text,
+          history,
+          menu,
+          combos,
+          restaurant,
+        }),
+      });
+      const response = await result.json().catch(() => ({}));
+      if (!result.ok) throw new Error(response.error || "Assistant abhi jawab nahi de paaya. Dobara try karein.");
+      const suggestions = (Array.isArray(response.suggestions) ? response.suggestions : [])
+        .filter((suggestion) => menu.some((item) => item.id === suggestion.id && item.available !== false))
+        .slice(0, 4)
+        .map((suggestion) => ({
+          id: suggestion.id,
+          quantity: Number.isInteger(suggestion.quantity) ? Math.min(4, Math.max(1, suggestion.quantity)) : 1,
+        }));
+      setMessages((current) => [...current, {
+        role: "assistant",
+        text: String(response.reply || "Mujhe is sawal ka jawab nahi mila."),
+        suggestions,
+      }]);
+    } catch (error) {
+      setMessages((current) => [...current, {
+        role: "assistant",
+        text: error.message || "Assistant abhi jawab nahi de paaya. Dobara try karein.",
+      }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const quickQuestions = ["Veg options", "Combos", "Timings"];
+  const shellStyle = {
+    position: "fixed",
+    right: "max(12px, calc((100vw - 430px) / 2 + 12px))",
+    bottom: "max(86px, calc(76px + env(safe-area-inset-bottom)))",
+    zIndex: 65,
+    width: "min(380px, calc(100vw - 24px))",
+    height: "min(540px, calc(100dvh - 180px))",
+    display: "flex",
+    flexDirection: "column",
+    overflow: "hidden",
+    border: "1px solid rgba(212,165,116,.55)",
+    borderRadius: 20,
+    background: "#111111",
+    color: "#F8F3EB",
+    boxShadow: "0 22px 70px rgba(0,0,0,.5)",
+    fontFamily: "Poppins, system-ui, sans-serif",
+  };
+
+  return (
+    <>
+      {open && (
+        <section id="ep-customer-ai-drawer" className="ep-customer-ai" role="dialog" aria-modal="false" aria-label="Eat & Park Customer AI Assistant" style={shellStyle}>
+          <style>{`
+            .ep-customer-ui .ep-customer-ai input { min-height: 44px !important; height: 44px !important; background: #1B1B1B !important; color: #F8F3EB !important; border: 1px solid #554832 !important; }
+            .ep-customer-ui .ep-customer-ai input::placeholder { color: #B7AA96 !important; }
+          `}</style>
+          <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "14px 16px", borderBottom: "1px solid #3B3022", background: "linear-gradient(135deg,#191714,#111111)" }}>
+            <div>
+              <strong style={{ display: "block", color: "#E6BD73", fontSize: 14 }}>Eat &amp; Park AI</strong>
+              <span style={{ color: "#B7AA96", fontSize: 10 }}>Girja More · Menu &amp; ordering help</span>
+            </div>
+            <button type="button" aria-label="Close customer assistant" onClick={() => onOpenChange(false)} style={{ width: 36, height: 36, minHeight: 36, border: "1px solid #554832", borderRadius: "50%", background: "#1B1B1B", color: "#F8F3EB", fontSize: 20, cursor: "pointer" }}>×</button>
+          </header>
+          {!online && <div role="status" style={{ padding: "9px 13px", background: "#2A2118", color: "#F7D49A", fontSize: 11, lineHeight: 1.4 }}>{CUSTOMER_AI_OFFLINE_MESSAGE}</div>}
+          <div ref={messagesRef} aria-live="polite" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10, padding: 12 }}>
+            {messages.map((message, index) => (
+              <div key={`${message.role}-${index}`} style={{ alignSelf: message.role === "user" ? "flex-end" : "flex-start", maxWidth: "92%", padding: "10px 12px", borderRadius: 14, background: message.role === "user" ? "#A94D0D" : "#1B1B1B", border: message.role === "user" ? "1px solid #D76D1E" : "1px solid #3B3022", color: "#F8F3EB", fontSize: 12, lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                {message.text}
+                {message.suggestions?.map((suggestion) => {
+                  const item = menu.find((entry) => entry.id === suggestion.id);
+                  if (!item) return null;
+                  const added = message.addedIds?.includes(item.id);
+                  return (
+                    <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 9, padding: 9, borderRadius: 11, background: "#111111", border: "1px solid #554832" }}>
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", color: "#F4D59A", fontSize: 11 }}>{item.name}</strong>
+                        <span style={{ color: "#C9BDAA", fontSize: 10 }}>{item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : item.category} · {inr(item.price)}</span>
+                      </div>
+                      <button type="button" disabled={added} onClick={() => addSuggestion(index, suggestion)} style={{ flexShrink: 0, minHeight: 36, padding: "6px 10px", border: 0, borderRadius: 9, background: added ? "#3E382C" : "#F97316", color: "#111111", fontSize: 10, fontWeight: 800, cursor: added ? "default" : "pointer" }}>
+                        {added ? "Added" : `Add to Cart · ${suggestion.quantity}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+            {busy && <div style={{ padding: "4px 8px", color: "#D4A574", fontSize: 11 }}>Menu dekh raha hoon…</div>}
+          </div>
+          <div style={{ display: "flex", gap: 6, overflowX: "auto", padding: "0 12px 9px" }}>
+            {quickQuestions.map((question) => (
+              <button key={question} type="button" onClick={() => setDraft(question)} style={{ flexShrink: 0, minHeight: 30, padding: "5px 9px", border: "1px solid #554832", borderRadius: 18, background: "#1B1B1B", color: "#E6BD73", fontSize: 10, cursor: "pointer" }}>{question}</button>
+            ))}
+          </div>
+          <form onSubmit={sendMessage} style={{ display: "flex", gap: 7, padding: "0 12px 12px" }}>
+            <input aria-label="Ask the customer assistant" maxLength={500} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Menu, price ya timing poochhein…" disabled={busy} style={{ flex: 1, minWidth: 0, minHeight: 44, padding: "0 11px", borderRadius: 10, font: "inherit", fontSize: 12, boxSizing: "border-box" }} />
+            <button type="submit" disabled={busy || !draft.trim()} style={{ minWidth: 54, minHeight: 44, border: 0, borderRadius: 10, background: "#F97316", color: "#111111", fontWeight: 900, cursor: busy || !draft.trim() ? "not-allowed" : "pointer", opacity: busy || !draft.trim() ? 0.6 : 1 }}>Send</button>
+          </form>
+        </section>
+      )}
+      {!open && (
+        <button
+          type="button"
+          aria-label="Open Eat & Park Customer AI Assistant"
+          aria-expanded={open}
+          aria-controls="ep-customer-ai-drawer"
+          onClick={() => onOpenChange(true)}
+          style={{
+            position: "fixed",
+            right: "max(12px, calc((100vw - 430px) / 2 + 12px))",
+            bottom,
+            zIndex: 65,
+            width: 56,
+            height: 56,
+            minHeight: 56,
+            border: "1px solid #E6BD73",
+            borderRadius: "50%",
+            background: "linear-gradient(145deg,#F97316,#C45110)",
+            color: "#111111",
+            fontSize: 22,
+            fontWeight: 900,
+            cursor: "pointer",
+            boxShadow: "0 10px 28px rgba(0,0,0,.38)",
+          }}
+        >
+          ✦
+        </button>
+      )}
+    </>
+  );
+}
 
 const openUpiApp = (amount, ref) => {
   const am = Math.max(0, Math.round((Number(amount) || 0) * 100) / 100);
@@ -2649,6 +2849,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const aiTimerRef = useRef(null);
   const [cart, setCart] = useState({});
   const [showAiModal, setShowAiModal] = useState(false);
+  const [customerAssistantOpen, setCustomerAssistantOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
   const [customerTab, setCustomerTab] = useState("home");
@@ -2668,6 +2869,9 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
       return;
     }
     setCustomerTab((current) => current === "more" ? "home" : current);
+  }, [showSidebar, cartOpen, activeModal]);
+  useEffect(() => {
+    if (showSidebar || cartOpen || activeModal) setCustomerAssistantOpen(false);
   }, [showSidebar, cartOpen, activeModal]);
   const [myOrderIds, setMyOrderIds] = useState([]);
   const [orderType, setOrderType] = useState("dine_in");
@@ -4304,7 +4508,30 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       </div>
 
-      {aiSuggestion && !cartOpen && !activeModal && (
+      <CustomerAIAssistant
+        menu={baseVisibleMenu.filter((item) => item.available !== false)}
+        combos={comboOffers?.filter((combo) => combo.active) || []}
+        restaurant={{
+          name: RESTAURANT.name,
+          location: "Girja More, Arrah",
+          hours: "Parcel/takeaway: daily 11:00 AM–10:00 PM India time. Dine-in hours are not specified.",
+        }}
+        open={customerAssistantOpen}
+        onOpenChange={setCustomerAssistantOpen}
+        bottom={cartCount > 0
+          ? "max(150px, calc(138px + env(safe-area-inset-bottom)))"
+          : "max(90px, calc(78px + env(safe-area-inset-bottom)))"}
+        onAddToCart={(id, quantity) => {
+          const item = baseVisibleMenu.find((entry) => entry.id === id && entry.available !== false);
+          if (!item) return;
+          handleSetQty(id, getCartQty(cartRef.current[id]) + quantity);
+          clearTimeout(aiTimerRef.current);
+          setAiSuggestion(null);
+          showToast(`${quantity} × ${item.name} added to cart`, "success");
+        }}
+      />
+
+      {aiSuggestion && !cartOpen && !activeModal && !customerAssistantOpen && (
         <div className="smooth-slide-up" style={{ position: 'fixed', bottom: cartCount > 0 ? 100 : 20, left: 16, right: 16, background: "#fff", color: "#1F1F1F", border: "1px solid #EEEEEE", padding: 14, borderRadius: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 4, boxShadow: "0 8px 24px rgba(31,31,31,0.12)" }}>
           <div>
             <div style={{ fontSize: 12, fontWeight: 600, color: "#C2410C" }}>🤖 AI Suggests:</div>
@@ -4317,7 +4544,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       )}
 
-      {cartCount > 0 && !cartOpen && !activeModal && (
+      {cartCount > 0 && !cartOpen && !activeModal && !customerAssistantOpen && (
         <button onClick={() => setCartOpen(true)} className="ep-bottom-cart" style={{ bottom: "max(88px, calc(76px + env(safe-area-inset-bottom)))" }} aria-label={`Open cart with ${cartCount} items and total ${inr(finalTotal)}`}>
           <span>🛒 {cartCount} item{cartCount > 1 ? "s" : ""}</span><span>{inr(finalTotal)} ➔</span>
         </button>

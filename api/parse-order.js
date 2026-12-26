@@ -18,7 +18,7 @@ async function getGoogleCerts(force = false) {
   return certs;
 }
 
-async function verifyFirebaseIdToken(idToken, projectId) {
+export async function verifyFirebaseIdToken(idToken, projectId) {
   if (typeof idToken !== "string" || idToken.split(".").length !== 3) throw new Error("bad_token");
   const [h, p, s] = idToken.split(".");
 
