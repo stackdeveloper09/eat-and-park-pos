@@ -114,6 +114,13 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
     setMessages((current) => [...current, { role: "user", text }]);
     setDraft("");
     setPendingAction(null);
+    if (!navigator.onLine) {
+      setMessages((current) => [...current, {
+        role: "assistant",
+        text: "Offline Mode — management assistant internet ke bina available nahi hai.",
+      }]);
+      return;
+    }
     setBusy(true);
     try {
       const user = auth.currentUser;

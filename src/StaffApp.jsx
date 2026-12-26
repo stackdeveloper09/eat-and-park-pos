@@ -2203,6 +2203,7 @@ function useOnline() {
   }, []);
   return online;
 }
+const isBrowserOffline = () => typeof navigator !== "undefined" && !navigator.onLine;
 
 // ===========================================================================
 // TOAST SYSTEM
@@ -2328,20 +2329,18 @@ function ModalShell({ C, open, onClose, isMobile, title, icon, children, maxWidt
   );
 }
 
-function ConnectionBadge({ C }) {
+function ConnectionBadge() {
   const online = useOnline();
   if (online) return null;
   return (
     <div style={{
-      position: "fixed", bottom: 16, left: "50%", transform: "translateX(-50%)",
-      background: "#DC2626", color: "#fff", padding: "10px 18px",
-      borderRadius: 24, fontWeight: 800, fontSize: 12,
-      boxShadow: "0 12px 32px rgba(220,38,38,0.45)",
-      zIndex: 9999, display: "flex", alignItems: "center", gap: 10,
-      animation: "slideInTop 0.25s ease-out",
+      position: "fixed", top: 0, left: 0, right: 0,
+      background: "#F97316", color: "#fff", padding: "10px 16px",
+      fontWeight: 800, fontSize: 12, textAlign: "center",
+      boxShadow: "0 8px 24px rgba(0,0,0,0.24)",
+      zIndex: 9999,
     }}>
-      <span style={{ width: 8, height: 8, background: "#fff", borderRadius: "50%", animation: "pulse 1.2s infinite" }} />
-      Offline — changes will sync
+      Offline Mode — Orders local save ho rahe hain, net aane par sync honge
     </div>
   );
 }
@@ -3574,6 +3573,7 @@ function StaffAppInner() {
             }}
             onGuestChange={async (order, guests) => {
               if (!order?.id || !Number.isInteger(guests) || guests < 1) return;
+              if (isBrowserOffline()) { toast("Guest count changes need an internet connection.", "warning"); return; }
               await updateDoc(doc(db, "orders", order.id), { guests });
               setOrders(previous => previous.map(item => item.id === order.id ? { ...item, guests } : item));
             }}
@@ -3783,7 +3783,7 @@ function StaffAppInner() {
       {tableMove && <TableMoveModal C={C} isMobile={isMobile} order={tableMove} allOrders={orders}
         tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
         onClose={() => setTableMove(null)} />}
-      <ConnectionBadge C={C} />
+      <ConnectionBadge />
       {user && ["admin", "owner"].includes(roleKey) && (
         <ManagementAgent
           C={C}
@@ -3804,6 +3804,7 @@ function StaffAppInner() {
           tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
           onGuestChange={async (order, guests) => {
             if (!order?.id || !Number.isInteger(guests) || guests < 1) return;
+            if (isBrowserOffline()) { toast("Guest count changes need an internet connection.", "warning"); return; }
             await updateDoc(doc(db, "orders", order.id), { guests });
             setOrders(previous => previous.map(item => item.id === order.id ? { ...item, guests } : item));
           }}
@@ -5049,6 +5050,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
   const advanceOrder = async (order) => {
     const next = nextKitchenStatus(order);
     if (!next) return;
+    if (isBrowserOffline()) { toast("Order status changes need an internet connection.", "warning"); return; }
     haptic(12);
     setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: next } : o));
     try {
@@ -5066,6 +5068,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
 
   const updateDeliveryDetails = async (order, patch) => {
     if (order.status === "cancelled") return;
+    if (isBrowserOffline()) { toast("Parcel updates need an internet connection.", "warning"); return; }
     const updatedAt = Date.now();
     try {
       await updateDoc(doc(db, "orders", order.id), { ...patch, deliveryUpdatedAt: updatedAt, deliveryUpdatedBy: auth.currentUser?.uid || "" });
@@ -5080,6 +5083,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
 
   const voidOrder = async (o) => {
     if (!isOwner) { toast("Sirf owner delete kar sakta hai", "warning"); return; }
+    if (isBrowserOffline()) { toast("Order deletion needs an internet connection.", "warning"); return; }
     const label = o.orderType === "parcel" ? "Parcel" : "Table " + o.table;
     if (!window.confirm(label + " - " + inr(o.finalTotal || 0) + (o.paid ? " (PAID)" : "") + "\nDelete karein? Revenue se hat jayega.")) return;
     const reason = window.prompt("Cancel karne ka reason? (zaroori)", "");
@@ -5120,6 +5124,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
 
   const restoreOrder = async (o) => {
     if (!isOwner) { toast("Sirf owner restore kar sakta hai", "warning"); return; }
+    if (isBrowserOffline()) { toast("Order restore needs an internet connection.", "warning"); return; }
     if (!window.confirm("Is cancelled order ko restore karein?")) return;
     try {
       const restoredAt = Date.now();
@@ -5176,6 +5181,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
 
   const undoPaid = async (o) => {
     if (!isOwner) { toast("Sirf owner undo kar sakta hai", "warning"); return; }
+    if (isBrowserOffline()) { toast("Payment changes need an internet connection.", "warning"); return; }
     if (!window.confirm("Is order ka payment undo karein? (paid -> pending)")) return;
     try {
       await updateDoc(doc(db, "orders", o.id), {
@@ -5200,6 +5206,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
         return;
       }
     }
+    if (isBrowserOffline()) { toast("Payment changes need an internet connection.", "warning"); return; }
     if (payLockRef.current) return;
     payLockRef.current = true;
     haptic(30);
@@ -5227,6 +5234,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
       toast("Payment mode valid nahi hai", "warning");
       return;
     }
+    if (isBrowserOffline()) { toast("Order edits need an internet connection.", "warning"); return; }
     const patch = {
       "customer.name": String(draft.name || "").trim(),
       "customer.phone": String(draft.phone || "").trim(),
@@ -5246,6 +5254,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
       toast("Admin edits are available only for served or paid orders", "warning");
       return;
     }
+    if (isBrowserOffline()) { toast("Admin order edits need an internet connection.", "warning"); return; }
     const submittedItems = (draft.items || []).map(item => ({ ...item, qty: Number(item.qty) }));
     if (submittedItems.some(item => !Number.isFinite(item.qty) || item.qty < 0 || !Number.isFinite(Number(item.price)) || Number(item.price) < 0)) {
       toast("Item quantity and price must be valid non-negative amounts", "warning");
@@ -5500,6 +5509,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
   const savePaidOrderPayment = async () => {
     const order = paymentEditFor;
     if (!isOwner || !order || paymentEditSaving) return;
+    if (isBrowserOffline()) { toast("Payment edits need an internet connection.", "warning"); return; }
     const total = Math.max(0, Number(order.finalTotal) || 0);
     const mode = paymentEditDraft.mode;
     const tenders = mode === "split" ? {
@@ -6002,6 +6012,7 @@ function KOTView({ C, isMobile, orders, setOrders, readOnly = false }) {
       toast("Parcel order delivery boy handle karega", "warning");
       return;
     }
+    if (isBrowserOffline()) { toast("Order status changes need an internet connection.", "warning"); return; }
     const idx = STATUS_FLOW.indexOf(order.status);
     if (idx < 0 || idx >= STATUS_FLOW.length - 1) return;
     const next = STATUS_FLOW[idx + 1];
@@ -6429,6 +6440,7 @@ function FeedbackModal({ C, isMobile, order, onClose }) {
   const [saving, setSaving] = useState(false);
   const submit = async () => {
     if (!rating) { toast("Pehle rating do", "warning"); return; }
+    if (isBrowserOffline()) { toast("Feedback submission needs an internet connection.", "warning"); return; }
     setSaving(true);
     try {
       await addDoc(collection(db, "feedback"), { orderId: order.id, table: order.table, rating, comment, waiter: order.waiter || "Staff", createdAt: Date.now() });
@@ -6462,6 +6474,7 @@ function TableMergeModal({ C, isMobile, primaryOrder, allOrders, onClose }) {
   const otherOrders = allOrders.filter(o => o.id !== primaryOrder.id && isOpenDineIn(o));
   const merge = async () => {
     if (!selectedId || busy) return;
+    if (isBrowserOffline()) { toast("Merging tables needs an internet connection.", "warning"); return; }
     setBusy(true);
     try {
       const other = allOrders.find(o => o.id === selectedId);
@@ -6516,6 +6529,7 @@ function TableMoveModal({ C, isMobile, order, allOrders, tableOptions, onClose }
   const free = tableOptions.filter(table => !occupied.has(Number(table.id)));
   const move = async () => {
     if (!to || busy) return;
+    if (isBrowserOffline()) { toast("Moving a table order needs an internet connection.", "warning"); return; }
     setBusy(true);
     try {
       if (allOrders.some((o) => o.id !== order.id && isOpenDineIn(o) && Number(o.table) === Number(to))) throw new Error("Table " + to + " ab khali nahi hai");
@@ -7133,6 +7147,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     if (!existingOrder || placing) return;
     if (existingOrder.paid) { printBill(existingOrder); return; }
     if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
+    if (isBrowserOffline()) { toast("Saving bill changes needs an internet connection.", "warning"); return; }
     setPlacing(true);
     try {
       const applied = await applyCartChanges();
@@ -7143,6 +7158,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   };
   const cancelOrder = async () => {
     if (!existingOrder || placing) return;
+    if (isBrowserOffline()) { toast("Cancelling an order needs an internet connection.", "warning"); return; }
     setPlacing(true);
     try {
       const createdAt = Date.now();
@@ -7949,6 +7965,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       const busy = orders.some(o => isOpenDineIn(o) && Number(o.table) === Number(activeTable));
       if (busy) { toast("Table " + activeTable + " par order chalu hai - 'Add to Running' use karo", "warning"); return; }
     }
+    if (isBrowserOffline() && (existingOrder || (mode === "due" && canManagePartyDue))) {
+      toast("Editing, settling, or adding to an existing order needs an internet connection.", "warning");
+      return;
+    }
     lockRef.current = true;
     if (existingOrder && addMoreMode) {
       setPlacing(true);
@@ -8100,35 +8120,42 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       };
       const newPartyReversalEntryId = newPartyDue ? newPartyLedgerEntryId(db) : "";
       const newPartyDueEntryId = newPartyDue ? newPartyLedgerEntryId(db) : "";
-      await runTransaction(db, async (tx) => {
-        const ref = doc(db, "orders", orderId);
-        const snap = await tx.get(ref);
-        if (!snap.exists()) {
-          if (newPartyDue) {
-            partyDueResult = await applyPartyDueInTransaction(tx, {
-              db,
-              liveOrder: {},
-              orderId,
-              partyId,
-              dueAmount: newPartyDue.dueAmount,
-              billNo: orderId.slice(1, 9).toUpperCase(),
-              createdBy: auth.currentUser?.uid || "",
-              createdAt: order.createdAt,
-              reversalEntryId: newPartyReversalEntryId,
-              dueEntryId: newPartyDueEntryId,
-              payments: newPartyTotals.advance > 0
-                ? [{ amount: newPartyTotals.advance, mode: paidNowMode }]
-                : [],
-            });
-            order.partyDueLedgerId = partyDueResult.partyDueLedgerId;
-            order.partyPreviousDue = partyDueResult.previousDue;
-            order.partyTotalDue = partyDueResult.totalDue;
+      if (isBrowserOffline()) {
+        void setDoc(doc(db, "orders", orderId), order).catch(error => {
+          console.error("Offline order sync failed:", error);
+          toast(`Order sync failed: ${error.message || "permission or network error"}`, "error");
+        });
+      } else {
+        await runTransaction(db, async (tx) => {
+          const ref = doc(db, "orders", orderId);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) {
+            if (newPartyDue) {
+              partyDueResult = await applyPartyDueInTransaction(tx, {
+                db,
+                liveOrder: {},
+                orderId,
+                partyId,
+                dueAmount: newPartyDue.dueAmount,
+                billNo: orderId.slice(1, 9).toUpperCase(),
+                createdBy: auth.currentUser?.uid || "",
+                createdAt: order.createdAt,
+                reversalEntryId: newPartyReversalEntryId,
+                dueEntryId: newPartyDueEntryId,
+                payments: newPartyTotals.advance > 0
+                  ? [{ amount: newPartyTotals.advance, mode: paidNowMode }]
+                  : [],
+              });
+              order.partyDueLedgerId = partyDueResult.partyDueLedgerId;
+              order.partyPreviousDue = partyDueResult.previousDue;
+              order.partyTotalDue = partyDueResult.totalDue;
+            }
+            tx.set(ref, order);
+          } else {
+            throw new Error("Ye order pehle se hai, dobara create nahi hoga.");
           }
-          tx.set(ref, order);
-        } else {
-          throw new Error("Ye order pehle se hai, dobara create nahi hoga.");
-        }
-      });
+        });
+      }
       if (setOrders) setOrders(prev => prev.some(x => x.id === order.id) ? prev : [...prev, order]);
       printKOT(order);
       if (!newPartyDue && billTotals.balance === 0) {
@@ -8179,6 +8206,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
     if (existingOrder && existingOrder.paid) { toast("Order paid ho chuka hai - edit nahi ho sakta", "warning"); return; }
     if (!existingOrder || addMoreMode || placing) return;
     if (advanceInvalid) { toast("Advance total se zyada hai ya valid number nahi hai", "warning"); return; }
+    if (isBrowserOffline()) { toast("Saving bill changes needs an internet connection.", "warning"); return; }
     if (payMode === "due" && canManagePartyDue) {
       await handlePaidPrint();
       return;
@@ -8214,6 +8242,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       toast(`Cash received ${inr(baseBalanceDue)} se kam nahi ho sakta`, "warning");
       return;
     }
+    if (isBrowserOffline()) { toast("Settling or editing an existing bill needs an internet connection.", "warning"); return; }
     if (lockRef.current) return;
     lockRef.current = true;
     setPlacing(true);
@@ -8561,6 +8590,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
 
   const addRunningItems = async (orderId) => {
     if (cartItems.length === 0 || placing) return;
+    if (isBrowserOffline()) { toast("Adding items to a running order needs an internet connection.", "warning"); return; }
     setPlacing(true);
     try {
       const baseOrder = orders.find(o => o.id === orderId);
@@ -9565,6 +9595,7 @@ function DueLedger({ C, isMobile, orders }) {
     && o.status !== "cancelled" && !o.paid && !o.partyId);
   const total = dues.reduce((s, o) => s + outstandingDue(o), 0);
   const editDue = async (o) => {
+    if (isBrowserOffline()) { toast("Editing due details needs an internet connection.", "warning"); return; }
     const n = window.prompt("Customer ka naam?", o.dueName && o.dueName !== "Unknown" ? o.dueName : "");
     if (n === null) return;
     if (!n.trim()) { toast("Naam zaroori hai", "warning"); return; }
@@ -9577,6 +9608,7 @@ function DueLedger({ C, isMobile, orders }) {
     } catch (e) { toast(e.message, "error"); }
   };
   const settle = async (o, mode) => {
+    if (isBrowserOffline()) { toast("Settling due needs an internet connection.", "warning"); return; }
     try {
       const paidAt = Date.now();
       await runTransaction(db, async tx => {
@@ -10907,6 +10939,7 @@ function HistoryView({ C, isMobile, isOwner, onRepeatOrder }) {
 
   const doDelete = async () => {
     if (!delFor || busy) return;
+    if (isBrowserOffline()) { toast("Deleting an order needs an internet connection.", "warning"); return; }
     if (delFor.partyId && delFor.status !== "cancelled" && Number(delFor.dueAmount ?? delFor.amountDue) > 0) {
       toast("Party due wala order pehle Orders tab se cancel/void karo taaki party ledger sahi rahe", "warning");
       return;

@@ -2,7 +2,11 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, setPersistence, browserLocalPersistence, onAuthStateChanged } from "firebase/auth";
 import { getFunctions } from "firebase/functions";
-import { initializeFirestore, memoryLocalCache } from "firebase/firestore";
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -22,9 +26,10 @@ export const persistenceReady = setPersistence(auth, browserLocalPersistence).ca
   console.error("Auth persistence error:", error);
 });
 
-// Use isolated per-tab memory cache so multi-tab anonymous/customer sessions on "/" never desync Staff/Admin Auth tokens in IndexedDB.
 export const db = initializeFirestore(app, {
-  localCache: memoryLocalCache(),
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager(),
+  }),
 });
 
 // authReady promise — App.js isko await karta hai

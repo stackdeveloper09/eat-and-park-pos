@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { db } from "./firebase";
-import { collection, onSnapshot, addDoc, doc } from "firebase/firestore";
+import { collection, onSnapshot, doc, setDoc } from "firebase/firestore";
 import { getItemDietTag, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 
 const C = {
@@ -16,6 +16,7 @@ export default function CustomerMenu() {
   const [customerName, setCustomerName] = useState("");
   const [activeCat, setActiveCat] = useState("All");
   const [ordered, setOrdered] = useState(false);
+  const [orderedOffline, setOrderedOffline] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [loading, setLoading] = useState(true);
   const placingRef = useRef(false);
@@ -65,7 +66,7 @@ export default function CustomerMenu() {
         itemId: i.id, name: i.name, price: Number(i.price), qty: i.qty,
       }));
 
-      await addDoc(collection(db, "orders"), {
+      const saveOrder = setDoc(doc(collection(db, "orders")), {
         customerName,
         table: 0,
         orderType: "parcel",
@@ -73,6 +74,15 @@ export default function CustomerMenu() {
         subtotal: total, finalTotal: total, createdAt: Date.now(),
         createdBy: "customer_qr", paymentStatus: "pending"
       });
+      if (navigator.onLine) {
+        await saveOrder;
+      } else {
+        setOrderedOffline(true);
+        void saveOrder.catch((error) => {
+          console.error("Offline customer order sync failed:", error);
+          alert("Order local me save hua, lekin sync nahi ho paya. Staff se confirm karein.");
+        });
+      }
       setOrdered(true);
     } catch (e) {
       const message = e?.code === "permission-denied"
@@ -95,15 +105,15 @@ export default function CustomerMenu() {
       <div style={{ width: 72, height: 72, margin: "0 auto 14px", borderRadius: "50%", background: C.green, display: "grid", placeItems: "center" }}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="40" height="40" fill="none"><path d="m5 12.5 4.5 4.5L19 7" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </div>
-      <h1 style={{ margin: 0, color: C.green, fontSize: 18, fontWeight: 600 }}>Order Placed!</h1>
+      <h1 style={{ margin: 0, color: C.green, fontSize: 18, fontWeight: 600 }}>{orderedOffline ? "Order Saved Offline" : "Order Placed!"}</h1>
       <div style={{ marginTop: 10, color: C.ink, fontSize: 32, fontWeight: 700 }}>₹{total}</div>
-      <p style={{ margin: "8px 0 20px", color: C.gray, fontSize: 12 }}>Your takeaway order is on its way to the counter.</p>
+      <p style={{ margin: "8px 0 20px", color: C.gray, fontSize: 12 }}>{orderedOffline ? "Order device par save hai aur internet aane par sync hoga." : "Your takeaway order is on its way to the counter."}</p>
       <div style={{ background: "#FFF3EA", borderRadius: 16, padding: 18, marginBottom: 20, textAlign: "left" }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: C.gray }}>Type</span><strong style={{ color: C.ink }}>Takeaway</strong></div>
         {customerName.trim() && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: C.gray }}>Customer</span><strong style={{ color: C.ink }}>{customerName}</strong></div>}
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: C.gray }}>Total</span><strong style={{ color: C.ink }}>₹{total}</strong></div>
       </div>
-      <button type="button" onClick={() => { setOrdered(false); setCheckoutOpen(false); }} style={{ width: "100%", height: 56, minHeight: 56, border: 0, borderRadius: 14, background: C.gold, color: "#fff", fontSize: 16, fontWeight: 600, cursor: "pointer" }}>Back to Menu</button>
+      <button type="button" onClick={() => { setOrdered(false); setOrderedOffline(false); setCheckoutOpen(false); }} style={{ width: "100%", height: 56, minHeight: 56, border: 0, borderRadius: 14, background: C.gold, color: "#fff", fontSize: 16, fontWeight: 600, cursor: "pointer" }}>Back to Menu</button>
     </div>
   );
 
