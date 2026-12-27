@@ -74,9 +74,16 @@ const formatLedgerDelta = (entry) => {
   }
   return `${delta < 0 ? "−" : "+"}${money(Math.abs(delta))}`;
 };
+const toMillisSafe = (value) => {
+  if (typeof value?.toMillis === "function") return value.toMillis();
+  if (typeof value?.seconds === "number") return value.seconds * 1000;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
 const stampDate = (value) => {
   if (typeof value === "string" && value) return value;
-  return value ? new Date(Number(value)).toISOString().slice(0, 10) : todayKey();
+  const ms = toMillisSafe(value);
+  return ms ? new Date(ms).toISOString().slice(0, 10) : todayKey();
 };
 const offsetDateKey = (value, offset) => {
   const [year, month, day] = value.split("-").map(Number);
@@ -115,8 +122,17 @@ const snapshotRows = (snapshot) => Array.from(new Map(snapshot.docs.map((entry) 
 ])).values());
 
 function Status({ value }) {
-  const display = formatPaymentDisplayStatus(value || "Pending");
-  const status = String(display || "Pending").toLowerCase();
+  const raw = String(value || "Pending").trim();
+  const display = raw.toLowerCase() === "pending_approval"
+    ? "Waiting for Admin Approval"
+    : raw.toLowerCase() === "approved"
+      ? "Approved"
+      : raw.toLowerCase() === "rejected"
+        ? "Rejected"
+        : formatPaymentDisplayStatus(raw);
+  const status = raw.toLowerCase() === "pending_approval"
+    ? "pending"
+    : String(display || "Pending").toLowerCase();
   return <span className="vendor-status" data-status={status}>{display}</span>;
 }
 
@@ -221,6 +237,7 @@ export default function VendorManagement({
   const [todayDate, setTodayDate] = useState(todayKey);
   const [expandedRequirementId, setExpandedRequirementId] = useState("");
   const [cancellingRequirementId, setCancellingRequirementId] = useState("");
+  const [decidingDirectReqId, setDecidingDirectReqId] = useState("");
   const [requirementFormOpen, setRequirementFormOpen] = useState(false);
   const [stockPasteOpen, setStockPasteOpen] = useState(false);
   const [stockPasteText, setStockPasteText] = useState("");
@@ -725,9 +742,17 @@ export default function VendorManagement({
       const date = stampDate(entry.date || entry.createdAt);
       return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
     })
-    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    .sort((a, b) => toMillisSafe(b.createdAt) - toMillisSafe(a.createdAt));
+  const pendingVendorApprovalCount = requirements.filter((entry) =>
+    entry.initiatedBy === "vendor" && String(entry.status || "").toLowerCase() === "pending_approval").length;
   const requirementStatusKey = (entry) => String(getVendorRequirementStatus(entry) || "Requested").trim().toLowerCase();
   const requirementStatusSections = [
+    {
+      key: "pending_vendor_approvals",
+      title: "Pending Vendor Approvals",
+      alwaysShow: statusFilter === "pending_approval" || pendingVendorApprovalCount > 0,
+      entries: allRequirements.filter((entry) => requirementStatusKey(entry) === "pending_approval"),
+    },
     {
       key: "requested",
       title: "Requested",
@@ -762,7 +787,7 @@ export default function VendorManagement({
       key: "other",
       title: "Other statuses",
       entries: allRequirements.filter((entry) => ![
-        "requested", "pending", "pending vendor approval", "received", "rejected", "approved", "partial",
+        "requested", "pending", "pending vendor approval", "pending_approval", "received", "rejected", "approved", "partial",
       ].includes(requirementStatusKey(entry)) && !requirementStatusKey(entry).includes("cancel")),
     },
   ];
@@ -1519,6 +1544,113 @@ export default function VendorManagement({
       showNotice(`Could not save received stock: ${error.message}`, "error");
     } finally {
       setReceiptSaving(false);
+    }
+  };
+
+  const approveDirectVendorRequest = async (entry) => {
+    if (!canManageVendorAccess || !entry?.id || decidingDirectReqId) return;
+    const rawItems = Array.isArray(entry.items) ? entry.items : [];
+    const receivedItems = rawItems.map((item) => {
+      const quantity = Number(item.quantity);
+      const unitPrice = item.unitPrice == null || String(item.unitPrice).trim() === "" ? null : Number(item.unitPrice);
+      const unit = String(item.unit || "").trim();
+      const rateUnit = String(item.rateUnit || unit).trim();
+      const total = unitPrice != null && Number.isFinite(unitPrice)
+        ? Math.round((calculateRateTotal(quantity, unit, unitPrice, rateUnit) ?? (quantity * unitPrice)) * 100) / 100
+        : Math.max(0, Number(item.total) || 0);
+      return {
+        name: String(item.name || "").trim(),
+        quantity,
+        unit,
+        rateUnit,
+        unitPrice,
+        total,
+      };
+    }).filter((item) => item.name && Number.isFinite(item.quantity) && item.quantity > 0 && item.unit);
+    if (!receivedItems.length) {
+      showNotice("This direct stock request has no valid item quantities to approve.", "error");
+      return;
+    }
+    const receivedAmount = Number.isFinite(Number(entry.amount)) && Number(entry.amount) >= 0
+      ? Number(entry.amount)
+      : receivedItems.reduce((sum, item) => sum + item.total, 0);
+    const now = Date.now();
+    const actor = auth.currentUser?.uid || "";
+    setDecidingDirectReqId(entry.id);
+    try {
+      const result = await saveVendorReceiptAndSyncInventory({
+        db,
+        requirementId: entry.id,
+        receivedItems,
+        receivedAmount,
+        receivedNote: String(entry.note || "").trim(),
+        receivedAt: now,
+        receivedBy: actor,
+        receivedDate: todayKey(),
+        status: "approved",
+        extraUpdate: {
+          approvedAt: now,
+          approvedBy: actor,
+        },
+      });
+      if (result === "already-synced") {
+        showNotice("This request was already approved and synced to inventory.");
+        return;
+      }
+      showNotice(`Vendor direct stock request approved, synced to inventory, and added to vendor ledger (${money(receivedAmount)}).`);
+      try {
+        void sendPushNotification({
+          targetRole: "vendor",
+          targetId: entry.vendorId,
+          title: "Direct Stock Request Approved",
+          body: `Your direct stock request (${receivedItems.length} item${receivedItems.length === 1 ? "" : "s"}) was approved and added to inventory.`,
+          url: "/vendor",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger vendor direct stock approval push:", pushError);
+      }
+    } catch (error) {
+      showNotice(`Could not approve direct stock request: ${error.message}`, "error");
+    } finally {
+      setDecidingDirectReqId("");
+    }
+  };
+
+  const rejectDirectVendorRequest = async (entry) => {
+    if (!canManageVendorAccess || !entry?.id || decidingDirectReqId) return;
+    const reason = window.prompt("Optional rejection reason:", "");
+    if (reason === null) return;
+    const trimmedReason = String(reason || "").trim();
+    if (trimmedReason.length > 500) {
+      showNotice("Rejection reason must be 500 characters or fewer.", "error");
+      return;
+    }
+    setDecidingDirectReqId(entry.id);
+    try {
+      await updateDoc(doc(db, "vendorRequirements", entry.id), {
+        status: "rejected",
+        rejectedAt: Date.now(),
+        rejectedBy: auth.currentUser?.uid || "",
+        rejectionReason: trimmedReason,
+      });
+      showNotice("Direct stock request rejected. Stock and ledger were not changed.");
+      try {
+        void sendPushNotification({
+          targetRole: "vendor",
+          targetId: entry.vendorId,
+          title: "Direct Stock Request Rejected",
+          body: trimmedReason
+            ? `Your direct stock request was rejected: ${trimmedReason}`
+            : "Your direct stock request was rejected by Admin.",
+          url: "/vendor",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger vendor direct stock rejection push:", pushError);
+      }
+    } catch (error) {
+      showNotice(`Could not reject direct stock request: ${error.message}`, "error");
+    } finally {
+      setDecidingDirectReqId("");
     }
   };
 
@@ -2892,7 +3024,7 @@ export default function VendorManagement({
         <h2 style={{ fontSize: 16, marginBottom: 12 }}>{sectionTab === "requirements" ? "Stock requirements" : "Incoming payment requests"}</h2>
         <div className="vendor-grid" style={{ marginBottom: 12 }}>
           <select className={field} value={vendorId} onChange={(event) => setVendorId(event.target.value)}><option value="">All vendors</option>{vendorRows.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendorOptionLabel(vendor)}</option>)}</select>
-          <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="Requested">Requested</option><option value="Pending Vendor Approval">Pending Vendor Approval (legacy)</option><option value="Pending">Pending (legacy)</option><option value="Approved">Approved · expected</option><option value="Received">Received</option><option value="Partial">Partial</option><option value="Paid">Paid</option><option value="Disputed">Disputed</option><option value="Rejected">Rejected</option><option value="Cancelled">Cancelled</option><option value="Canceled">Canceled</option></select>
+          <select className={field} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="pending_approval">Pending Vendor Approvals ({pendingVendorApprovalCount})</option><option value="Requested">Requested</option><option value="Pending Vendor Approval">Pending Vendor Approval (legacy)</option><option value="Pending">Pending (legacy)</option><option value="Approved">Approved · expected</option><option value="Received">Received</option><option value="Partial">Partial</option><option value="Paid">Paid</option><option value="Disputed">Disputed</option><option value="Rejected">Rejected</option><option value="Cancelled">Cancelled</option><option value="Canceled">Canceled</option></select>
           <label className="vendor-labeled-field">From date
             <input className={field} type="date" aria-label="Filter from date" placeholder="From date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
           </label>
@@ -2901,6 +3033,30 @@ export default function VendorManagement({
           </label>
         </div>
         {sectionTab === "requirements" && <>
+        <div aria-label="Quick filter direct vendor requests" style={{ display: "flex", gap: 7, flexWrap: "wrap", padding: "0 0 10px" }}>
+          <button
+            type="button"
+            className={button}
+            aria-pressed={statusFilter === "all"}
+            style={{ borderColor: statusFilter === "all" ? "#F97316" : undefined, color: statusFilter === "all" ? "#fff" : undefined, background: statusFilter === "all" ? "#F97316" : undefined }}
+            onClick={() => setStatusFilter("all")}
+          >
+            All Stock Requests
+          </button>
+          <button
+            type="button"
+            className={button}
+            aria-pressed={statusFilter === "pending_approval"}
+            style={{
+              borderColor: statusFilter === "pending_approval" ? "#F59E0B" : pendingVendorApprovalCount > 0 ? "rgba(245, 158, 11, 0.55)" : undefined,
+              color: statusFilter === "pending_approval" ? "#111827" : pendingVendorApprovalCount > 0 ? "#fde68a" : undefined,
+              background: statusFilter === "pending_approval" ? "#F59E0B" : undefined,
+            }}
+            onClick={() => setStatusFilter("pending_approval")}
+          >
+            Pending Vendor Approvals ({pendingVendorApprovalCount})
+          </button>
+        </div>
         <div aria-label="Filter requirements by category" style={{ display: "flex", gap: 7, overflowX: "auto", padding: "0 0 10px" }}>
           {["all", ...categories].map((category) => <button key={category} type="button" className={button} aria-pressed={requirementCategoryFilter === category}
             style={{ minWidth: "max-content", borderColor: requirementCategoryFilter === category ? "#F97316" : undefined, color: requirementCategoryFilter === category ? "#fff" : undefined, background: requirementCategoryFilter === category ? "#F97316" : undefined }}
@@ -2917,7 +3073,9 @@ export default function VendorManagement({
               : group.entries.map((entry) => {
           const expanded = expandedRequirementId === entry.id;
           const displayStatus = getVendorRequirementStatus(entry);
-          const amount = ["Requested", "Pending Vendor Approval"].includes(entry.status) && Number(entry.amount) === 0
+          const amount = entry.status === "pending_approval"
+            ? (Number(entry.amount) > 0 ? money(entry.amount) : "Rate optional")
+            : ["Requested", "Pending Vendor Approval"].includes(entry.status) && Number(entry.amount) === 0
             && (entry.items || []).every((item) => item.unitPrice == null)
             ? "Vendor to quote"
             : displayStatus === "Approved" && entry.receiptRequired === true
@@ -2930,7 +3088,12 @@ export default function VendorManagement({
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "center", gap: 8 }}>
                 <button type="button" className="vendor-requirement-summary" aria-expanded={expanded}
                   onClick={() => setExpandedRequirementId(expanded ? "" : entry.id)}>
-                  <strong>{selectedVendor(entry.vendorId)}</strong>
+                  <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", minWidth: 0 }}>
+                    <span>{selectedVendor(entry.vendorId)}</span>
+                    {entry.initiatedBy === "vendor" && (
+                      <span className="vendor-status" style={{ background: "rgba(56, 189, 248, 0.16)", borderColor: "rgba(56, 189, 248, 0.45)", color: "#bae6fd", fontSize: 10 }}>Vendor Sent</span>
+                    )}
+                  </strong>
                   <span>{entry.date || stampDate(entry.createdAt)}</span>
                   <span>{(entry.items || []).length} items</span>
                   <strong>{amount}</strong>
@@ -2938,6 +3101,28 @@ export default function VendorManagement({
                   <span className="vendor-requirement-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
                 </button>
                 <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  {canManageVendorAccess && entry.initiatedBy === "vendor" && entry.status === "pending_approval" && (
+                    <>
+                      <button
+                        type="button"
+                        className={`${button} primary`}
+                        disabled={decidingDirectReqId === entry.id}
+                        style={{ background: "#16a34a", borderColor: "#16a34a", color: "#fff", padding: "5px 10px", fontSize: 11, minHeight: 28 }}
+                        onClick={() => void approveDirectVendorRequest(entry)}
+                      >
+                        {decidingDirectReqId === entry.id ? "Approving…" : "Approve"}
+                      </button>
+                      <button
+                        type="button"
+                        className={`${button} danger`}
+                        disabled={decidingDirectReqId === entry.id}
+                        style={{ padding: "5px 10px", fontSize: 11, minHeight: 28 }}
+                        onClick={() => void rejectDirectVendorRequest(entry)}
+                      >
+                        Reject
+                      </button>
+                    </>
+                  )}
                   <button type="button" className={button} aria-label={`WhatsApp ${selectedVendor(entry.vendorId)}`}
                     onClick={() => openStockWhatsApp(entry.vendorId, entry.date || stampDate(entry.createdAt), entry.items || [])}
                     style={{ background: "#16a34a", borderColor: "#16a34a", color: "#fff", padding: "4px 8px", fontSize: 10, lineHeight: 1.2, minHeight: 26 }}>
@@ -2976,8 +3161,12 @@ export default function VendorManagement({
               </div>
               {expanded && <div className="vendor-requirement-details">
                 <span className="vendor-status">{requirementCategory(entry)}</span>
-                <div>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Vendor to quote" : `${money(item.unitPrice)} / ${item.rateUnit || item.unit}`}`).join(" · ")}</div>
+                {entry.initiatedBy === "vendor" && (
+                  <span className="vendor-status" style={{ background: "rgba(56, 189, 248, 0.16)", borderColor: "rgba(56, 189, 248, 0.45)", color: "#bae6fd" }}>Vendor Sent</span>
+                )}
+                <div>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Rate optional" : `${money(item.unitPrice)} / ${item.rateUnit || item.unit}`}`).join(" · ")}</div>
                 {entry.note && <div>{entry.note}</div>}
+                {entry.rejectionReason && <div style={{ color: "#fca5a5" }}>Rejection reason: {entry.rejectionReason}</div>}
                 {entry.photo?.dataUrl && <img className="vendor-message-photo" src={entry.photo.dataUrl} alt="Stock requirement bill or slip" />}
                 {entry.vendorRemark && <div className="vendor-requirement-remark">Vendor: {entry.vendorRemark}</div>}
                 {entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}

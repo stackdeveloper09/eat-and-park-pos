@@ -24,6 +24,7 @@ export async function saveVendorReceiptAndSyncInventory({
   receivedBy,
   receivedDate,
   status,
+  extraUpdate = {},
 }) {
   const inventorySnapshot = await getDocs(collection(db, "inventory"));
   const inventoryDocuments = inventorySnapshot.docs.filter(inventoryDocument);
@@ -206,6 +207,7 @@ export async function saveVendorReceiptAndSyncInventory({
       by: receivedBy || "Staff",
     }, { merge: true });
     transaction.update(requirementRef, {
+      ...extraUpdate,
       status,
       receivedItems,
       receivedAmount: Number(receivedAmount),

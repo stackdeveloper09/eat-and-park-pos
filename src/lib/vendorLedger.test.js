@@ -4,6 +4,7 @@ import {
   calculateVendorDue,
   calculateVendorExpectedDue,
   calculateVendorLedgerSummary,
+  calculateVendorReceivedStockTotal,
   openingBalanceForLedgerSlice,
 } from "./vendorLedger";
 
@@ -175,5 +176,44 @@ describe("vendor ledger", () => {
     expect(openingBalanceForLedgerSlice(full, 500)).toBe(500);
     expect(openingBalanceForLedgerSlice(full.slice(1), 500)).toBe(600);
     expect(openingBalanceForLedgerSlice([], 500)).toBe(500);
+  });
+
+  test("vendor-initiated direct stock requests affect ledger only when approved", () => {
+    const serverTs = { seconds: 1766700000, toMillis: () => 1766700000 * 1000 };
+    const requirements = [
+      {
+        id: "direct-pending",
+        status: "pending_approval",
+        initiatedBy: "vendor",
+        receiptRequired: false,
+        amount: 600,
+        createdAt: serverTs,
+      },
+      {
+        id: "direct-rejected",
+        status: "rejected",
+        initiatedBy: "vendor",
+        receiptRequired: false,
+        amount: 400,
+        createdAt: serverTs,
+      },
+      {
+        id: "direct-approved",
+        status: "approved",
+        initiatedBy: "vendor",
+        receiptRequired: false,
+        amount: 950,
+        receivedAmount: 950,
+        date: "2026-12-27",
+        createdAt: serverTs,
+      },
+    ];
+    expect(calculateVendorExpectedDue(requirements)).toBe(0);
+    expect(calculateVendorReceivedStockTotal(requirements)).toBe(950);
+    expect(calculateVendorDue({ requirements })).toBe(950);
+    const ledger = buildVendorLedger({ requirements });
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0].id).toBe("direct-approved");
+    expect(ledger[0].balance).toBe(950);
   });
 });

@@ -52,9 +52,16 @@ function isConfirmedPayment(payment, requestsById) {
   return !status || ["approved", "confirmed", "paid"].includes(status);
 }
 
+function toMillisSafe(value) {
+  if (typeof value?.toMillis === "function") return value.toMillis();
+  if (typeof value?.seconds === "number") return value.seconds * 1000;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 function dateOf(entry) {
   if (typeof entry?.date === "string" && entry.date) return entry.date;
-  const timestamp = Number(entry?.createdAt) || 0;
+  const timestamp = toMillisSafe(entry?.createdAt);
   return timestamp ? new Date(timestamp).toISOString().slice(0, 10) : "";
 }
 
@@ -163,7 +170,7 @@ export function buildVendorLedger({
         amount: receivedAmountOf(entry),
         items: entry.receivedItems || entry.items || [],
         date: entry.receivedDate || dateOf(entry),
-        createdAt: Number(entry.receivedAt || entry.createdAt) || 0,
+        createdAt: toMillisSafe(entry.receivedAt || entry.createdAt),
         kind: "purchase",
         description: (entry.items || []).map((item) => item.name).filter(Boolean).join(", ")
           || entry.description || "Approved stock requirement",

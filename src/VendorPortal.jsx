@@ -7,7 +7,7 @@ import {
   signInWithPhoneNumber,
   signOut,
 } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where, writeBatch } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import { getNotificationPermission, listenForegroundMessages, registerForPushNotifications } from "./utils/fcm";
 import { sendPushNotification } from "./utils/sendPush";
@@ -57,7 +57,7 @@ const VENDOR_COPY = {
     currentDue: "Current Due", approvedStock: "Expected due", receivedStock: "Received stock", totalPaid: "Total Paid",
     approvedOrder: "approved stock order", approvedOrders: "approved stock orders",
     openingDue: "Opening due", legacyCredit: "legacy credit", payments: "payments",
-    all: "All", pending: "Requested", approved: "Approved", received: "Received", partial: "Partial", rejected: "Rejected",
+    all: "All", pending: "Requested", pendingApproval: "Waiting Approval", approved: "Approved", received: "Received", partial: "Partial", rejected: "Rejected",
     confirmed: "Paid", disputed: "Disputed", awaitingConfirmation: "Approved · awaiting your confirmation",
     confirmReceived: "Paisa mil gaya", confirmNotReceived: "Paisa nahi mila",
     paymentDetails: "Payment details",
@@ -127,7 +127,7 @@ const VENDOR_COPY = {
     currentDue: "अभी बाकी", approvedStock: "अनुमानित बाकी", receivedStock: "मिला हुआ सामान", totalPaid: "कुल भुगतान",
     approvedOrder: "स्वीकृत स्टॉक ऑर्डर", approvedOrders: "स्वीकृत स्टॉक ऑर्डर",
     openingDue: "पहले से बाकी", legacyCredit: "पुराना उधार", payments: "भुगतान",
-    all: "सभी", pending: "अनुरोधित", approved: "स्वीकृत", received: "मिला", partial: "आंशिक मिला", rejected: "अस्वीकृत",
+    all: "सभी", pending: "अनुरोधित", pendingApproval: "मंजूरी बाकी", approved: "स्वीकृत", received: "मिला", partial: "आंशिक मिला", rejected: "अस्वीकृत",
     confirmed: "भुगतान हुआ", disputed: "भुगतान नहीं मिला", awaitingConfirmation: "स्वीकृत · आपकी पुष्टि बाकी",
     confirmReceived: "पैसा मिल गया", confirmNotReceived: "पैसा नहीं मिला",
     paymentDetails: "भुगतान विवरण",
@@ -331,6 +331,7 @@ function StatusBadge({ value, language = "en" }) {
   const label = language === "hi"
     ? ({
       "pending vendor approval": "विक्रेता की मंजूरी बाकी",
+      pending_approval: "एडमिन की मंजूरी बाकी",
       pending: "अनुरोधित",
       requested: "अनुरोधित",
       approved: "स्वीकृत",
@@ -341,7 +342,11 @@ function StatusBadge({ value, language = "en" }) {
       rejected: "अस्वीकृत",
       paid: "भुगतान हुआ",
     }[status] || value)
-    : value;
+    : ({
+      pending_approval: "Waiting for Admin Approval",
+      approved: "Approved",
+      rejected: "Rejected",
+    }[status] || value);
   return <span className="vendor-status" data-status={status}>{label || "Pending"}</span>;
 }
 
@@ -373,9 +378,16 @@ function errorText(error) {
   return messages[error?.code] || error?.message || "Something went wrong. Please try again.";
 }
 
+function toMillisSafe(value) {
+  if (typeof value?.toMillis === "function") return value.toMillis();
+  if (typeof value?.seconds === "number") return value.seconds * 1000;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 function sortNewestFirst(left, right) {
   return String(right.date || "").localeCompare(String(left.date || ""))
-    || Number(right.createdAt || 0) - Number(left.createdAt || 0);
+    || toMillisSafe(right.createdAt) - toMillisSafe(left.createdAt);
 }
 
 export default function VendorPortal() {
@@ -433,6 +445,13 @@ export default function VendorPortal() {
   const [requirementQuotes, setRequirementQuotes] = useState({});
   const [requirementPhotos, setRequirementPhotos] = useState({});
   const [freeRequirements, setFreeRequirements] = useState({});
+  const [directStockOpen, setDirectStockOpen] = useState(false);
+  const [directStockSaving, setDirectStockSaving] = useState(false);
+  const [directStockNotice, setDirectStockNotice] = useState("");
+  const [directStockNote, setDirectStockNote] = useState("");
+  const [directStockItems, setDirectStockItems] = useState([
+    { name: "", quantity: "", unit: "kg", unitPrice: "" },
+  ]);
   const [adminWhatsAppNumber, setAdminWhatsAppNumber] = useState("");
   const [paymentRequestShareUrl, setPaymentRequestShareUrl] = useState("");
   const [paymentRequestNotice, setPaymentRequestNotice] = useState("");
@@ -1030,6 +1049,85 @@ export default function VendorPortal() {
     }
   };
 
+  const submitDirectStockRequest = async (event) => {
+    event.preventDefault();
+    if (!vendor || directStockSaving) return;
+    setLedgerError("");
+    setDirectStockNotice("");
+    const normalizedItems = [];
+    for (const row of directStockItems) {
+      const name = String(row.name || "").trim();
+      const quantity = Number(row.quantity);
+      const unit = String(row.unit || "").trim();
+      const rawRate = String(row.unitPrice ?? "").trim();
+      const hasRate = rawRate !== "";
+      const unitPrice = hasRate ? Number(rawRate) : null;
+      if (!name) continue;
+      if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000 || !unit) {
+        setLedgerError(`Enter a valid quantity and unit for "${name}".`);
+        return;
+      }
+      if (hasRate && (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 10000000)) {
+        setLedgerError(`Enter a valid optional rate for "${name}".`);
+        return;
+      }
+      const total = unitPrice == null ? 0 : Math.round(quantity * unitPrice * 100) / 100;
+      normalizedItems.push({
+        name,
+        quantity,
+        unit,
+        rateUnit: unit,
+        unitPrice,
+        total,
+      });
+    }
+    if (!normalizedItems.length) {
+      setLedgerError("Add at least one item before sending a direct stock request.");
+      return;
+    }
+    if (normalizedItems.length > 50) {
+      setLedgerError("You can send at most 50 items per request.");
+      return;
+    }
+    const amount = Math.round(normalizedItems.reduce((sum, stock) => sum + (stock.total || 0), 0) * 100) / 100;
+    const note = String(directStockNote || "").trim().slice(0, 500);
+    setDirectStockSaving(true);
+    try {
+      await addDoc(collection(db, "vendorRequirements"), {
+        vendorId: vendor.id,
+        category: vendorCategory(vendor),
+        items: normalizedItems,
+        amount,
+        note,
+        status: "pending_approval",
+        initiatedBy: "vendor",
+        date: dateKey(),
+        createdAt: serverTimestamp(),
+        createdBy: auth.currentUser?.uid || "",
+        receiptRequired: false,
+      });
+      setDirectStockItems([{ name: "", quantity: "", unit: "kg", unitPrice: "" }]);
+      setDirectStockNote("");
+      setDirectStockOpen(false);
+      setDirectStockNotice("Direct stock request sent — waiting for admin approval.");
+      try {
+        void sendPushNotification({
+          targetRole: "admin",
+          targetId: "all",
+          title: "New Direct Stock Request (Vendor Sent)",
+          body: `${formatVendorName(vendor.name)} sent ${normalizedItems.length} item${normalizedItems.length === 1 ? "" : "s"} for approval.`,
+          url: "/staff",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger admin direct stock request push:", pushError);
+      }
+    } catch (submitError) {
+      setLedgerError("Could not send direct stock request: " + errorText(submitError));
+    } finally {
+      setDirectStockSaving(false);
+    }
+  };
+
   const submitPaymentRequest = async (event) => {
     event.preventDefault();
     const amount = Number(paymentRequestForm.amount);
@@ -1147,10 +1245,10 @@ export default function VendorPortal() {
     openingDue: vendor?.openingDue, expenses: purchases, requirements, payments, paymentRequests,
   });
   const pendingStockCount = requirements.filter((item) =>
-    ["Requested", "Pending Vendor Approval"].includes(item.status)).length;
+    ["requested", "pending vendor approval", "pending_approval"].includes(String(item.status || "").toLowerCase())).length;
   const pendingPaymentCount = paymentRequests.filter((item) => ["Pending", "Requested"].includes(item.status)).length;
   const activeStockCount = requirements.filter((item) =>
-    !["Received", "Rejected"].includes(getVendorRequirementStatus(item) || item.status)).length;
+    !["received", "rejected"].includes(String(getVendorRequirementStatus(item) || item.status || "").toLowerCase())).length;
   const currentMonthKey = todayKey.slice(0, 7);
   const paidThisMonth = ledger.reduce((sum, item) =>
     sum + (item.kind === "payment" && item.delta < 0 && item.date.startsWith(currentMonthKey)
@@ -1291,7 +1389,7 @@ export default function VendorPortal() {
   const portalFilters = (
     <div className="vendor-portal-filters">
       <div className="vendor-portal-status-filters" aria-label={t("filterStatus")}>
-        {[["all", t("all")], ["pending", t("pending")], ["approved", t("approved")], ["received", t("received")], ["partial", t("partial")], ["confirmed", t("confirmed")], ["disputed", t("disputed")], ["rejected", t("rejected")]].map(([value, label]) => (
+        {[["all", t("all")], ["pending", t("pending")], ["pending_approval", t("pendingApproval")], ["approved", t("approved")], ["received", t("received")], ["partial", t("partial")], ["confirmed", t("confirmed")], ["disputed", t("disputed")], ["rejected", t("rejected")]].map(([value, label]) => (
           <button key={value} type="button" className="vendor-portal-status-filter" aria-pressed={statusFilter === value}
             onClick={() => setStatusFilter(value)}>{label}</button>
         ))}
@@ -1472,7 +1570,128 @@ export default function VendorPortal() {
               {["stock", "ledger"].includes(activeSection) && portalFilters}
 
               {activeSection === "stock" && <section id="vendor-stock-requests" className="vendor-portal-section" aria-label={t("stockRequests")}>
-                <h2 className="vendor-portal-section-title">{t("stockRequests")}</h2>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+                  <h2 className="vendor-portal-section-title" style={{ margin: 0 }}>{t("stockRequests")}</h2>
+                  <button
+                    type="button"
+                    className="attendance-primary-button"
+                    onClick={() => {
+                      setDirectStockOpen((open) => !open);
+                      setDirectStockNotice("");
+                      setLedgerError("");
+                    }}
+                  >
+                    <span>{directStockOpen ? "Close Form" : "Send Direct Stock Request"}</span>
+                  </button>
+                </div>
+                {directStockNotice && (
+                  <div role="status" className="vendor-portal-muted" style={{ padding: "10px 12px", borderRadius: 10, background: "rgba(245, 158, 11, 0.14)", border: "1px solid rgba(245, 158, 11, 0.4)", color: "#fde68a", marginBottom: 12 }}>
+                    {directStockNotice}
+                  </div>
+                )}
+                {directStockOpen && (
+                  <form className="vendor-portal-form" onSubmit={submitDirectStockRequest} style={{ padding: 14, borderRadius: 12, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.03)", marginBottom: 14 }}>
+                    <strong style={{ display: "block", marginBottom: 8 }}>Send Direct Stock Request</strong>
+                    <p className="vendor-portal-muted" style={{ margin: "0 0 10px", fontSize: 12 }}>
+                      Stock & ledger will update only after Admin approves this request.
+                    </p>
+                    <div style={{ display: "grid", gap: 8 }}>
+                      {directStockItems.map((row, index) => (
+                        <div key={`direct-stock-row-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.8fr) minmax(72px, 0.8fr) minmax(72px, 0.8fr) minmax(90px, 0.9fr) auto", gap: 6, alignItems: "center" }}>
+                          <input
+                            className="vendor-portal-field"
+                            aria-label={`Item name ${index + 1}`}
+                            placeholder="Item name *"
+                            value={row.name}
+                            maxLength={100}
+                            onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, name: event.target.value } : item))}
+                          />
+                          <input
+                            className="vendor-portal-field"
+                            aria-label={`Quantity ${index + 1}`}
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            placeholder="Qty *"
+                            value={row.quantity}
+                            onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, quantity: event.target.value } : item))}
+                          />
+                          <input
+                            className="vendor-portal-field"
+                            aria-label={`Unit ${index + 1}`}
+                            list="vendor-direct-stock-units"
+                            placeholder="Unit *"
+                            value={row.unit}
+                            maxLength={20}
+                            onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, unit: event.target.value } : item))}
+                          />
+                          <input
+                            className="vendor-portal-field"
+                            aria-label={`Optional rate ${index + 1}`}
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            placeholder="Rate ₹ (opt)"
+                            value={row.unitPrice}
+                            onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, unitPrice: event.target.value } : item))}
+                          />
+                          {directStockItems.length > 1 ? (
+                            <button
+                              type="button"
+                              className="vendor-portal-reject-button"
+                              aria-label={`Remove item ${index + 1}`}
+                              style={{ padding: "8px 10px" }}
+                              onClick={() => setDirectStockItems((rows) => rows.filter((_, i) => i !== index))}
+                            >
+                              ✕
+                            </button>
+                          ) : <span />}
+                        </div>
+                      ))}
+                    </div>
+                    <datalist id="vendor-direct-stock-units">
+                      <option value="kg" />
+                      <option value="g" />
+                      <option value="L" />
+                      <option value="ml" />
+                      <option value="pcs" />
+                      <option value="pkt" />
+                      <option value="box" />
+                      <option value="dozen" />
+                    </datalist>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="vendor-portal-status-filter"
+                        onClick={() => setDirectStockItems((rows) => rows.length >= 50 ? rows : [...rows, { name: "", quantity: "", unit: "kg", unitPrice: "" }])}
+                      >
+                        + Add Item
+                      </button>
+                      <span className="vendor-portal-muted" style={{ fontSize: 12 }}>
+                        {directStockItems.some((row) => String(row.unitPrice ?? "").trim() !== "" && Number(row.quantity) > 0)
+                          ? `Estimated Total: ${currency(directStockItems.reduce((sum, row) => sum + ((Number(row.quantity) || 0) * (Number(row.unitPrice) || 0)), 0))}`
+                          : "Rate optional"}
+                      </span>
+                    </div>
+                    <input
+                      className="vendor-portal-field"
+                      aria-label="Direct stock request note"
+                      style={{ marginTop: 8 }}
+                      maxLength={500}
+                      placeholder="Short note (e.g., Direct delivery without prior request)"
+                      value={directStockNote}
+                      onChange={(event) => setDirectStockNote(event.target.value)}
+                    />
+                    <div className="vendor-portal-quote-actions" style={{ marginTop: 10 }}>
+                      <button type="submit" className="attendance-primary-button" disabled={directStockSaving}>
+                        <span>{directStockSaving ? t("sending") : "Submit for Admin Approval"}</span>
+                      </button>
+                      <button type="button" className="vendor-portal-reject-button" disabled={directStockSaving} onClick={() => setDirectStockOpen(false)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
                 {ledgerError && <div role="alert" className="vendor-portal-alert">{localize(ledgerError)}</div>}
                 <div className="vendor-portal-list">
                   {filteredRequirements.map((item) => (
@@ -1485,20 +1704,35 @@ export default function VendorPortal() {
                       </div>
                       <div className="vendor-portal-stock-meta">
                         <span className="vendor-status">{categoryLabel(requirementCategory(item))}</span>
+                        {item.initiatedBy === "vendor" && (
+                          <span className="vendor-status" style={{ background: "rgba(56, 189, 248, 0.16)", borderColor: "rgba(56, 189, 248, 0.45)", color: "#bae6fd" }}>Vendor Sent</span>
+                        )}
                         {item.rateByVendor && <span className="vendor-status">{t("rateByVendor")}</span>}
                         <span>{item.date || t("dateUnavailable")}</span>
                       </div>
                       {item.note && <p className="vendor-portal-muted">{item.note}</p>}
+                      {item.status === "pending_approval" && (
+                        <div className="vendor-portal-muted" style={{ fontSize: 12, color: "#fde68a", marginTop: 4 }}>
+                          Waiting for Admin Approval — inventory & ledger will update once approved.
+                        </div>
+                      )}
+                      {String(item.status || "").toLowerCase() === "rejected" && item.rejectionReason && (
+                        <div className="vendor-portal-muted" style={{ fontSize: 12, color: "#fca5a5", marginTop: 4 }}>
+                          Reject reason: {item.rejectionReason}
+                        </div>
+                      )}
                       {(item.photo?.dataUrl || requirementPhotos[item.id]) && <img className="vendor-portal-bill-photo"
                         src={(requirementPhotos[item.id] || item.photo).dataUrl} alt={t("billPhoto")} />}
                       <div className="vendor-portal-stock-amount">
-                        {["Requested", "Pending Vendor Approval"].includes(item.status) && Number(item.amount) === 0
+                        {item.status === "pending_approval"
+                          ? (Number(item.amount) > 0 ? currency(item.amount) : "Rate optional")
+                          : ["Requested", "Pending Vendor Approval"].includes(item.status) && Number(item.amount) === 0
                           && (item.items || []).every((stock) => stock.unitPrice == null)
                           ? t("vendorToQuote")
                           : item.receiptRequired === true && ["Approved", "Partial"].includes(item.status)
                             ? `${t("approvedStock")}: ${currency(calculateVendorExpectedDue([item]))}`
                             : ["Received", "Partial"].includes(item.status)
-                              || (item.status === "Approved" && item.receiptRequired !== true)
+                              || (String(item.status || "").toLowerCase() === "approved" && item.receiptRequired !== true)
                               ? `${t("receivedStock")}: ${currency(calculateVendorReceivedStockTotal([item]))}`
                               : currency(item.amount)}
                       </div>
