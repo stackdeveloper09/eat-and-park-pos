@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, query, runTransaction, setDoc,
+  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, query, runTransaction, serverTimestamp, setDoc,
   updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "./firebase";
@@ -743,8 +743,9 @@ export default function VendorManagement({
       return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
     })
     .sort((a, b) => toMillisSafe(b.createdAt) - toMillisSafe(a.createdAt));
-  const pendingVendorApprovalCount = requirements.filter((entry) =>
-    entry.initiatedBy === "vendor" && String(entry.status || "").toLowerCase() === "pending_approval").length;
+  const isPendingApprovalEntry = (entry) =>
+    String(entry?.status || "").trim().toLowerCase() === "pending_approval";
+  const pendingVendorApprovalCount = requirements.filter(isPendingApprovalEntry).length;
   const requirementStatusKey = (entry) => String(getVendorRequirementStatus(entry) || "Requested").trim().toLowerCase();
   const requirementStatusSections = [
     {
@@ -1589,7 +1590,7 @@ export default function VendorManagement({
         receivedDate: todayKey(),
         status: "approved",
         extraUpdate: {
-          approvedAt: now,
+          approvedAt: serverTimestamp(),
           approvedBy: actor,
         },
       });
@@ -3073,7 +3074,8 @@ export default function VendorManagement({
               : group.entries.map((entry) => {
           const expanded = expandedRequirementId === entry.id;
           const displayStatus = getVendorRequirementStatus(entry);
-          const amount = entry.status === "pending_approval"
+          const isPendingApproval = isPendingApprovalEntry(entry);
+          const amount = isPendingApproval
             ? (Number(entry.amount) > 0 ? money(entry.amount) : "Rate optional")
             : ["Requested", "Pending Vendor Approval"].includes(entry.status) && Number(entry.amount) === 0
             && (entry.items || []).every((item) => item.unitPrice == null)
@@ -3090,7 +3092,7 @@ export default function VendorManagement({
                   onClick={() => setExpandedRequirementId(expanded ? "" : entry.id)}>
                   <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", minWidth: 0 }}>
                     <span>{selectedVendor(entry.vendorId)}</span>
-                    {entry.initiatedBy === "vendor" && (
+                    {(entry.initiatedBy === "vendor" || isPendingApproval) && (
                       <span className="vendor-status" style={{ background: "rgba(56, 189, 248, 0.16)", borderColor: "rgba(56, 189, 248, 0.45)", color: "#bae6fd", fontSize: 10 }}>Vendor Sent</span>
                     )}
                   </strong>
@@ -3101,7 +3103,7 @@ export default function VendorManagement({
                   <span className="vendor-requirement-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
                 </button>
                 <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                  {canManageVendorAccess && entry.initiatedBy === "vendor" && entry.status === "pending_approval" && (
+                  {canManageVendorAccess && isPendingApproval && (
                     <>
                       <button
                         type="button"
@@ -3161,7 +3163,7 @@ export default function VendorManagement({
               </div>
               {expanded && <div className="vendor-requirement-details">
                 <span className="vendor-status">{requirementCategory(entry)}</span>
-                {entry.initiatedBy === "vendor" && (
+                {(entry.initiatedBy === "vendor" || isPendingApproval) && (
                   <span className="vendor-status" style={{ background: "rgba(56, 189, 248, 0.16)", borderColor: "rgba(56, 189, 248, 0.45)", color: "#bae6fd" }}>Vendor Sent</span>
                 )}
                 <div>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Rate optional" : `${money(item.unitPrice)} / ${item.rateUnit || item.unit}`}`).join(" · ")}</div>

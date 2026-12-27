@@ -593,6 +593,45 @@ describe("other collections", () => {
       receivedDate: "2026-11-30",
     }));
   });
+  test("vendors can create pending_approval direct stock requests matching frontend payload only", async () => {
+    const phoneVendorDb = asVendor("vendor-user-direct", "9876543210");
+    const sessionVendorDb = asVendorSession("vendor-session-direct", "vendor1");
+    const validPayload = (uid) => ({
+      vendorId: "vendor1",
+      category: "Grocery & Dry Goods",
+      items: [{ name: "Onion", quantity: 5, unit: "kg", rateUnit: "kg", unitPrice: null, total: 0 }],
+      amount: 0,
+      note: "Direct delivery without prior request",
+      status: "pending_approval",
+      initiatedBy: "vendor",
+      date: todayIndiaKey(),
+      createdAt: serverTimestamp(),
+      createdBy: uid,
+      receiptRequired: false,
+    });
+    const createdRef = await assertSucceeds(addDoc(collection(phoneVendorDb, "vendorRequirements"), validPayload("vendor-user-direct")));
+    await assertSucceeds(addDoc(collection(sessionVendorDb, "vendorRequirements"), validPayload("vendor-session-direct")));
+    await assertFails(addDoc(collection(phoneVendorDb, "vendorRequirements"), {
+      ...validPayload("vendor-user-direct"),
+      status: "approved",
+    }));
+    await assertFails(addDoc(collection(phoneVendorDb, "vendorRequirements"), {
+      ...validPayload("vendor-user-direct"),
+      initiatedBy: "admin",
+    }));
+    await assertFails(addDoc(collection(phoneVendorDb, "vendorRequirements"), {
+      ...validPayload("vendor-user-direct"),
+      vendorId: "vendor2",
+    }));
+    await assertFails(updateDoc(doc(phoneVendorDb, "vendorRequirements", createdRef.id), {
+      status: "approved",
+    }));
+    await assertSucceeds(updateDoc(doc(as("a1"), "vendorRequirements", createdRef.id), {
+      status: "approved",
+      approvedAt: Date.now(),
+      approvedBy: "a1",
+    }));
+  });
   test("vendor payment expenses can only stay linked to matching payment edits and deletes", async () => {
     const staffDb = as("w1");
     const paymentId = "expense-sync-test";
