@@ -52,6 +52,7 @@ import * as HX from "./hardening";
 import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
 import LoginControl from "./LoginControl";
 import TableQrExperience from "./TableQrExperience";
+import SyncStatusBadge from "./components/SyncStatusBadge";
 import { STRUCTURED_CATEGORIES, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import { getMenuTableNumber } from "./lib/menuRoutes";
 import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "./lib/stampRewards";
@@ -6397,7 +6398,10 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
       <KitchenNotificationColumn orders={active} selectedOrderId={selectedOrderId} onSelect={setSelectedOrderId} />
 
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ fontFamily: "'Outfit', sans-serif", fontSize: 22, fontWeight: 800 }}>🍳 Kitchen Board</div>
+        <div style={{ fontFamily: "'Outfit', sans-serif", fontSize: 22, fontWeight: 800, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span>🍳 Kitchen Board</span>
+          <SyncStatusBadge tone="light" />
+        </div>
         <div style={{ display: 'flex', gap: 10 }}>
           <button onClick={() => setShowHelpModal(true)} style={{ background: COLORS.paper2, border: `1.5px solid ${COLORS.line}`, borderRadius: 12, padding: "10px 16px", cursor: "pointer", fontWeight: 700 }}>⌨️ Shortcuts</button>
           <button onClick={openTableMove} style={{ background: "#1C1613", color: "#FDBA74", border: "1px solid #F97316", borderRadius: 12, padding: "10px 14px", cursor: "pointer", fontWeight: 800 }}>⇄ Shift / Merge</button>
@@ -9315,7 +9319,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
     <ErrorBoundary>
       <div className="" style={{ minHeight: "100vh", background: "var(--bg-color, #FAFAF8)", color: COLORS.ink, fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
         <style>{FONTS}</style>
-        {!online && !tableQrLandingActive && (<div style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 9999, background: COLORS.error, color: "#fff", textAlign: "center", padding: "6px 8px", fontWeight: 800, fontSize: 13 }}>📵 Internet nahi hai — order / KOT abhi nahi jayega</div>)}
+        {!online && !tableQrLandingActive && (<div style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 9999, background: "#D97706", color: "#fff", textAlign: "center", padding: "6px 8px", fontWeight: 800, fontSize: 13 }}>Offline Mode • Saving Locally (auto-syncs when online)</div>)}
         <div className="app-content">
   
   

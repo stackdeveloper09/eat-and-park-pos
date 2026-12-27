@@ -4,6 +4,7 @@ import { getAuth, setPersistence, browserLocalPersistence, onAuthStateChanged } 
 import { getFunctions } from "firebase/functions";
 import {
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
 } from "firebase/firestore";
@@ -26,11 +27,22 @@ export const persistenceReady = setPersistence(auth, browserLocalPersistence).ca
   console.error("Auth persistence error:", error);
 });
 
-export const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({
-    tabManager: persistentMultipleTabManager(),
-  }),
-});
+// Enable multi-tab IndexedDB offline persistence with safe fallback to memory cache
+// for restricted environments (e.g., private browsing where IndexedDB is unavailable).
+let firestore;
+try {
+  firestore = initializeFirestore(app, {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager(),
+    }),
+  });
+} catch (error) {
+  console.warn("Firestore IndexedDB persistence unavailable; using memory cache:", error);
+  firestore = initializeFirestore(app, {
+    localCache: memoryLocalCache(),
+  });
+}
+export const db = firestore;
 
 // authReady promise — App.js isko await karta hai
 export const authReady = new Promise((resolve) => {

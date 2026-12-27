@@ -9,6 +9,7 @@ import ProfitLossView from "./ProfitLossView";
 import DailyTargetWidget from "./DailyTargetWidget";
 import ManagementAgent from "./ManagementAgent";
 import WhatsAppBillModal from "./components/WhatsAppBillModal";
+import SyncStatusBadge from "./components/SyncStatusBadge";
 import StaffPasswordChange from "./StaffPasswordChange";
 import VendorManagement from "./VendorManagement";
 import MenuManager from "./features/MenuManager";
@@ -3480,6 +3481,7 @@ function StaffAppInner() {
           </div>
         </div>
         <div className="ep-topbar__actions" style={{ display: "flex", gap: isMobile ? 4 : 8, alignItems: "center", flexShrink: 0 }}>
+          <SyncStatusBadge compact={isMobile} />
           {user?.uid && pushState !== "unsupported" && (
             <button
               type="button"
@@ -8735,6 +8737,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
           <strong>{existingOrder ? `Order #${existingOrder.id.slice(1, 9).toUpperCase()}` : "New Order"}</strong>
           <span>{new Date(toMillis(existingOrder?.createdAt) || Date.now()).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
         </div>
+        <SyncStatusBadge compact={typeof window !== "undefined" && window.innerWidth <= 768} />
         <div className="ep-pos-topbar__total">{cartItems.length > 0 ? inr(addMoreMode ? grossSub : totalAmount) : "—"}</div>
       </div>
 
