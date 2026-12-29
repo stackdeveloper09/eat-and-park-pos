@@ -3966,7 +3966,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
   }
   if (bookType === "table") {
     try {
-      const conflict = await getDocs(query(collection(db, "bookings"), where("date", "==", bookData.date), where("time", "==", bookData.time), where("table", "==", Number(bookData.table))));
+      const conflict = await getDocs(query(collection(db, "bookings"), where("date", "==", bookData.date), where("time", "==", bookData.time), where("table", "==", Number(bookData.table)), limit(1)));
       if (conflict.docs.some((d) => d.data().status !== "cancelled")) {
         showToast("⚠️ Ye table is date/time par already booked hai", 'error');
         return;
