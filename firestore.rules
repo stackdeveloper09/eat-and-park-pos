@@ -902,7 +902,8 @@ service cloud.firestore {
         && id.matches('^o[a-z0-9]{6,40}$')
         && request.resource.data.createdBy == request.auth.uid
         && isStaff() && (isAdmin() || staffCreateOk()))
-        || (id.matches('^[A-Za-z0-9]{20}$')
+        || (signedIn()
+          && id.matches('^[A-Za-z0-9]{20}$')
           && request.resource.data.createdBy == 'customer_qr'
           && validCustomerOrder());
 
@@ -968,8 +969,20 @@ service cloud.firestore {
     match /customers/{phone} {
       allow read: if isStaff()
         || (signedIn() && request.auth.token.phone_number == '+91' + phone);
-      allow create, update: if isStaff()
-        || (signedIn() && request.auth.token.phone_number == '+91' + phone);
+      allow create: if isStaff()
+        || (signedIn()
+          && request.auth.token.phone_number == '+91' + phone
+          && request.resource.data.get('phone', phone) == phone
+          && request.resource.data.keys().hasOnly([
+            'phone', 'name', 'email', 'address', 'dob', 'birthday', 'createdAt', 'updatedAt'
+          ]));
+      allow update: if isStaff()
+        || (signedIn()
+          && request.auth.token.phone_number == '+91' + phone
+          && request.resource.data.get('phone', phone) == phone
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'phone', 'name', 'email', 'address', 'dob', 'birthday', 'updatedAt'
+          ]));
     }
 
     match /loyaltyUsers/{phone} {

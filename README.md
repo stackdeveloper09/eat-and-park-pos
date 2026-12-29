@@ -28,3 +28,15 @@ The agent calls the Vercel serverless route `/api/management-assistant`. Keep `G
 Never commit the service-account JSON or place either secret in client-side environment variables.
 
 New source-code features cannot be edited by the deployed Management Agent; those still require an authorized developer/Copilot change.
+
+## Production rollback and Firestore backup
+
+- **Vercel rollback:** Open the project’s **Deployments** page, select the last known-good production deployment, and choose **Promote to Production** (or **Rollback** if shown). Verify the production URL and key flows after the deployment switches.
+- **Manual Firestore export:** With `gcloud` authenticated and the correct project selected, export to a Cloud Storage bucket:
+
+  ```sh
+  gcloud config set project YOUR_FIREBASE_PROJECT_ID
+  gcloud firestore export gs://YOUR_BACKUP_BUCKET/firestore/YYYY-MM-DD
+  ```
+
+  Ensure the bucket exists and the exporting identity has Firestore export and bucket-write permissions. Keep the export private and verify it appears in the bucket.

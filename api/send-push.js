@@ -102,8 +102,24 @@ export default async function handler(req, res) {
     const staffRole = String(staffData?.role || "").trim().toLowerCase();
     const isActiveStaff = Boolean(staffData) && staffData.active !== false
       && ["admin", "owner", "manager", "chef", "cashier", "waiter", "delivery", "staff"].includes(staffRole);
-    const isVendorCaller = decodedToken.vendorRole === "vendor"
-      || (typeof decodedToken.phone_number === "string" && decodedToken.phone_number.length > 0);
+    let isVendorCaller = false;
+    if (!isActiveStaff) {
+      if (decodedToken.vendorRole === "vendor" && typeof decodedToken.vendorId === "string") {
+        const vendorSnap = await db.collection("vendors").doc(decodedToken.vendorId).get();
+        const vendor = vendorSnap.exists ? vendorSnap.data() : null;
+        isVendorCaller = Boolean(vendor) && vendor.active !== false && vendor.loginEnabled === true;
+      }
+      if (!isVendorCaller && typeof decodedToken.phone_number === "string") {
+        const phoneMatch = /^\+91([6-9][0-9]{9})$/.exec(decodedToken.phone_number);
+        if (phoneMatch) {
+          const vendors = await db.collection("vendors").where("phone", "==", phoneMatch[1]).limit(5).get();
+          isVendorCaller = vendors.docs.some((vendorSnap) => {
+            const vendor = vendorSnap.data();
+            return vendor.active !== false && vendor.loginEnabled === true;
+          });
+        }
+      }
+    }
 
     if (targetRole === "vendor" && !isActiveStaff) {
       return res.status(403).json({ success: false, error: "Forbidden" });
