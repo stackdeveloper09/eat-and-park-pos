@@ -3657,6 +3657,16 @@ const handleWaiterPinSubmit = async () => {
     const box = document.getElementById("otp-recaptcha");
     if (box) box.innerHTML = "";
   }, []);
+  const createOtpRecaptcha = useCallback(() => {
+    resetOtpRecaptcha();
+    const box = document.getElementById("otp-recaptcha");
+    if (!box) throw new Error("reCAPTCHA container missing — page reload karke dubara try karo");
+    const target = document.createElement("div");
+    box.appendChild(target);
+    const verifier = new RecaptchaVerifier(auth, target, { size: "invisible" });
+    otpRecRef.current = verifier;
+    return verifier;
+  }, [resetOtpRecaptcha]);
   const handleResetAuthSession = async () => {
     setOtpError("");
     setOtpNeedsLogout(false);
@@ -3692,8 +3702,9 @@ const handleWaiterPinSubmit = async () => {
     if (DEMO_OTP) { handleSendOtpDemo(); return; }
     setOtpSending(true);
     try {
-      const u = auth.currentUser || await ensureUser();
-      if (u.phoneNumber) {
+      try { await setPersistence(auth, browserLocalPersistence); } catch (e) {}
+      const u = auth.currentUser;
+      if (u && u.phoneNumber) {
         if (u.phoneNumber === "+91" + p) {
           setIsLoggedIn(true);
           showToast("✅ Phone pehle se verified hai", 'success');
@@ -3705,39 +3716,43 @@ const handleWaiterPinSubmit = async () => {
         showToast("❌ " + msg, "error");
         return;
       }
-      if (!u.isAnonymous) {
+      if (u && !u.isAnonymous) {
         const msg = "Is browser par Staff/Admin account login hai. Neeche button se session reset karke customer login karo.";
         setOtpError(msg);
         setOtpNeedsLogout(true);
         showToast("ℹ️ " + msg, 'info');
         return;
       }
-      // Fresh RecaptchaVerifier every attempt prevents "already rendered" / expired token errors
-      resetOtpRecaptcha();
-      otpRecRef.current = new RecaptchaVerifier(auth, "otp-recaptcha", { size: "invisible" });
-      try {
-        otpConfRef.current = await linkWithPhoneNumber(u, "+91" + p, otpRecRef.current);
-      } catch (linkErr) {
-        if (["auth/provider-already-linked", "auth/invalid-user-token", "auth/user-token-expired"].includes(linkErr?.code)) {
-          resetOtpRecaptcha();
-          otpRecRef.current = new RecaptchaVerifier(auth, "otp-recaptcha", { size: "invisible" });
-          otpConfRef.current = await signInWithPhoneNumber(auth, "+91" + p, otpRecRef.current);
-        } else {
-          throw linkErr;
+      // Match VendorPortal/Admin OTP flow using signInWithPhoneNumber (reliable for both new & returning users).
+      // Only try linkWithPhoneNumber first when preserving existing anonymous orders in this session.
+      const verifier = createOtpRecaptcha();
+      const shouldLinkAnon = Boolean(u && u.isAnonymous && myOrderIds.length > 0);
+      if (shouldLinkAnon) {
+        try {
+          otpConfRef.current = await linkWithPhoneNumber(u, "+91" + p, verifier);
+        } catch (linkErr) {
+          if (["auth/provider-already-linked", "auth/invalid-user-token", "auth/user-token-expired", "auth/credential-already-in-use", "auth/account-exists-with-different-credential"].includes(linkErr?.code)) {
+            const fallbackVerifier = createOtpRecaptcha();
+            otpConfRef.current = await signInWithPhoneNumber(auth, "+91" + p, fallbackVerifier);
+          } else {
+            throw linkErr;
+          }
         }
+      } else {
+        otpConfRef.current = await signInWithPhoneNumber(auth, "+91" + p, verifier);
       }
       setCustPhone(p); setOtpCode(""); setOtpStep("verify"); setResendIn(30);
       setOtpError("");
       showToast("📩 OTP SMS bheja gaya", 'success');
     } catch (e) {
-      console.error("OTP send:", e?.code, e?.message);
+      console.error("OTP send failed:", e);
       resetOtpRecaptcha();
       const m = {
         "auth/operation-not-allowed": "Phone SMS blocked hai: Firebase Console → Authentication → SMS region policy mein India (+91) allow karo",
         "auth/invalid-phone-number": "Phone number galat hai — valid Indian 10-digit number daalo",
         "auth/too-many-requests": "Bahut tries ho gaye — thodi der baad dubara try karo",
         "auth/quota-exceeded": "SMS limit khatam (Firebase quota/billing check karo)",
-        "auth/captcha-check-failed": "Captcha fail — Firebase Authorized domains mein yeh domain add karo",
+        "auth/captcha-check-failed": "Captcha fail — Firebase Authorized domains mein eatndpark.vercel.app add karo",
         "auth/invalid-app-credential": "App/reCAPTCHA credential invalid — domain Firebase Authorized domains mein add karo ya page reload karo",
         "auth/missing-app-credential": "reCAPTCHA verify nahi hua — ad-blocker band karke dubara try karo",
         "auth/app-not-authorized": "Domain Firebase Auth mein authorized nahi hai",
@@ -3747,7 +3762,7 @@ const handleWaiterPinSubmit = async () => {
       };
       const code = e?.code ? ` (${e.code})` : "";
       const friendly = m[e?.code] || (e?.message || "OTP send fail hua");
-      setOtpError(m[e?.code] ? `${friendly}${code}` : `${friendly}${code}`);
+      setOtpError(`${friendly}${code}`);
       showToast("❌ " + friendly, 'error');
     } finally {
       setOtpSending(false);
