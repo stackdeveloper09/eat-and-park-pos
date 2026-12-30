@@ -1,10 +1,18 @@
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import {
+  calcCustomerOrderBill,
+  CUSTOMER_GST_PCT,
   formatOrderShortId,
   getOrderMode,
   getTrackingSteps,
   WAITER_QUICK_ACTIONS,
 } from "./orderTracking";
+
+const fmtMoney = (n) => {
+  const val = Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  return Number.isInteger(val) ? `₹${val}` : `₹${val.toFixed(2)}`;
+};
 
 const SmartOrderTracker = memo(function SmartOrderTracker({
   orders,
@@ -14,6 +22,11 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
   onCancelOrder,
   onAddMoreItems,
   onTableService,
+  upiId = "",
+  restaurantName = "Eat & Park",
+  onPayUpi,
+  onCopyUpi,
+  focusOrderId = null,
   ratingOrderId,
   orderRating,
   setOrderRating,
@@ -23,6 +36,15 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
   fieldStyle,
 }) {
   const [sendingAction, setSendingAction] = useState("");
+  const [upiOpenId, setUpiOpenId] = useState(null);
+  const [copiedId, setCopiedId] = useState("");
+  const [itemsOpenMap, setItemsOpenMap] = useState(() => (focusOrderId ? { [focusOrderId]: true } : {}));
+
+  useEffect(() => {
+    if (focusOrderId) {
+      setItemsOpenMap((prev) => ({ ...prev, [focusOrderId]: true }));
+    }
+  }, [focusOrderId]);
 
   const handleQuickAction = async (tableNo, action) => {
     if (!onTableService || sendingAction) return;
@@ -34,15 +56,29 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
     }
   };
 
+  const handleCopyUpiId = async (orderId) => {
+    if (!upiId) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(upiId);
+      }
+      setCopiedId(orderId);
+      if (onCopyUpi) onCopyUpi(upiId);
+      setTimeout(() => setCopiedId(""), 1800);
+    } catch {
+      if (onCopyUpi) onCopyUpi(upiId);
+    }
+  };
+
   return (
     <>
       <div className="mb-4 flex items-center justify-between border-b border-gray-100 pb-3">
         <div>
           <div className="text-lg font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
-            Live Order Tracking
+            Live Order &amp; Running Bill
           </div>
           <div className="mt-0.5 text-[11.5px] text-[#6B7280]">
-            Real-time kitchen updates
+            Order items, 5% GST bill &amp; UPI payment
           </div>
         </div>
         <button
@@ -59,7 +95,7 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
         <div className="px-5 py-12 text-center text-[#6B7280]">
           <div className="mb-2.5 text-[44px]">😴</div>
           <div className="mb-1.5 text-base font-bold text-[#1C1C1C]">Koi active order nahi hai</div>
-          <div className="text-[13px]">Aapke purane orders "Orders" mein dikhenge.</div>
+          <div className="text-[13px]">Aapke purane orders &ldquo;Orders&rdquo; mein dikhenge.</div>
         </div>
       ) : (
         orders.map((o) => {
@@ -76,6 +112,20 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
           const canAddMore = !o.paid && ["new", "preparing", "ready"].includes(o.status) && onAddMoreItems;
           const showServiceBar = mode === "dine_in" && Number(o.table) >= 1 && Number(o.table) <= 20 && onTableService;
 
+          const bill = calcCustomerOrderBill(o, CUSTOMER_GST_PCT);
+          const displayTotal = bill.finalTotal > 0 ? bill.finalTotal : (getOrderTotal ? getOrderTotal(o) : 0);
+          const orderItems = Array.isArray(o.items) ? o.items : [];
+          const kotList = Array.isArray(o.kots) ? o.kots : [];
+          const maxKot = kotList.reduce((m, k) => Math.max(m, Number(k?.kotNumber) || 1), 1);
+          const hasRunningKots = kotList.some((k) => k?.isRunning);
+          const isItemsOpen = itemsOpenMap[o.id] ?? (focusOrderId === o.id || hasRunningKots || orders.length === 1);
+          const canPayUpi = !o.paid && o.status !== "cancelled" && Boolean(upiId) && displayTotal > 0;
+          const isUpiOpen = upiOpenId === o.id;
+          const upiNote = `Order ${String(o.id || "").replace(/^O/i, "").slice(0, 6).toUpperCase()}`;
+          const upiUrl = canPayUpi
+            ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(restaurantName)}&am=${displayTotal}&cu=INR&tn=${encodeURIComponent(upiNote)}`
+            : "";
+
           return (
             <div
               key={o.id}
@@ -83,8 +133,15 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
             >
               <div className="mb-3.5 flex items-start justify-between gap-2.5">
                 <div>
-                  <div className="text-lg font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
-                    Order {formatOrderShortId(o.id, o.orderNumber)}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-lg font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
+                      Order {formatOrderShortId(o.id, o.orderNumber)}
+                    </span>
+                    {hasRunningKots && (
+                      <span className="rounded-full bg-[#FFF1F2] px-2 py-0.5 text-[10.5px] font-bold text-[#E23744]">
+                        Running · {kotList.length} KOTs
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 text-[12.5px] font-semibold text-[#4B5563]">
                     {modeLabel}
@@ -92,10 +149,16 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                   <div className="mt-0.5 text-[11.5px] text-[#6B7280]">
                     {new Date(o.createdAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
                     {o.estimatedTime ? ` · Est. ~${o.estimatedTime} min` : ""}
+                    {o.paid ? " · PAID" : " · Bill Pending"}
                   </div>
                 </div>
-                <div className="shrink-0 rounded-xl bg-[#EEF4FF] px-3 py-1.5 text-[13px] font-bold text-[#E23744]">
-                  {formatPrice(getOrderTotal(o))}
+                <div className="shrink-0 rounded-xl bg-[#EEF4FF] px-3 py-1.5 text-right">
+                  <div className="text-[14px] font-extrabold leading-none text-[#E23744]">
+                    {formatPrice(displayTotal)}
+                  </div>
+                  <div className="mt-0.5 text-[9.5px] font-semibold text-[#2563EB]">
+                    incl. {bill.gstRate || CUSTOMER_GST_PCT}% GST
+                  </div>
                 </div>
               </div>
 
@@ -124,7 +187,7 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                   const isCurrent = idx === activeIndex;
                   const dotColor = isDone ? "#1C9D49" : isCurrent ? "#E23744" : "#D1D5DB";
                   return (
-                    <div key={step.id} className="relative flex gap-3.5" style={{ paddingBottom: idx === steps.length - 1 ? 4 : 22 }}>
+                    <div key={step.id} className="relative flex gap-3.5" style={{ paddingBottom: idx === steps.length - 1 ? 4 : 20 }}>
                       {idx !== steps.length - 1 && (
                         <div className="absolute bottom-0 left-[14px] top-[30px] z-0 w-0.5" style={{ background: isDone ? "#1C9D49" : "#E5E7EB" }} />
                       )}
@@ -151,6 +214,151 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                   );
                 })}
               </div>
+
+              {/* Order Items & 5% GST Running Bill Card */}
+              <div className="mb-3 overflow-hidden rounded-2xl border border-[#ECEEF2] bg-[#F8F9FB]">
+                <button
+                  type="button"
+                  onClick={() => setItemsOpenMap((prev) => ({ ...prev, [o.id]: !isItemsOpen }))}
+                  className="ep-z-compact flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3.5 py-2.5 text-left"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-bold text-[#1C1C1C]">
+                      🧾 Your Order Items ({orderItems.reduce((s, it) => s + (Number(it.qty) || 0), 0)})
+                    </div>
+                    <div className="text-[11px] font-medium text-[#6B7280]">
+                      {isItemsOpen ? "Hide bill breakdown" : "Tap to view items & 5% GST bill"}
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-xs font-bold text-[#E23744]">
+                    {isItemsOpen ? "Hide ▲" : "View ▼"}
+                  </span>
+                </button>
+
+                {isItemsOpen && (
+                  <div className="border-t border-[#E5E7EB] bg-white px-3.5 py-3">
+                    {orderItems.length === 0 ? (
+                      <div className="py-2 text-xs text-[#6B7280]">No items found.</div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {orderItems.map((it, idx) => {
+                          const isNewlyAdded = maxKot > 1 && Number(it.kotNumber) === maxKot;
+                          return (
+                            <div key={`${it.itemId || it.name}-${idx}`} className="flex items-start justify-between gap-2 text-[12.5px]">
+                              <div className="min-w-0 flex-1">
+                                <span className="font-bold text-[#1C1C1C]">{it.qty}× </span>
+                                <span className="font-medium text-[#1F2937]">{it.name}</span>
+                                {it.portion ? <span className="ml-1 text-[11px] text-[#6B7280]">({it.portion})</span> : null}
+                                {isNewlyAdded && (
+                                  <span className="ml-1.5 inline-block rounded bg-[#E6F6EC] px-1.5 py-0.5 text-[9.5px] font-bold text-[#1C9D49]">
+                                    KOT #{it.kotNumber}
+                                  </span>
+                                )}
+                              </div>
+                              <strong className="shrink-0 text-[#1C1C1C]">
+                                {formatPrice((Number(it.price) || 0) * (Number(it.qty) || 0))}
+                              </strong>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="mt-3 border-t border-dashed border-gray-200 pt-2.5 text-[12px]">
+                      <div className="flex justify-between py-0.5 text-[#4B5563]">
+                        <span>Item Subtotal</span>
+                        <strong className="text-[#1C1C1C]">{fmtMoney(bill.subtotal)}</strong>
+                      </div>
+                      {bill.discountTotal > 0 && (
+                        <div className="flex justify-between py-0.5 text-[#1C9D49]">
+                          <span>Discount</span>
+                          <strong>-{fmtMoney(bill.discountTotal)}</strong>
+                        </div>
+                      )}
+                      {bill.gstRate > 0 && (
+                        <>
+                          <div className="flex justify-between py-0.5 text-[#4B5563]">
+                            <span>CGST ({bill.gstRate / 2}%)</span>
+                            <strong className="text-[#1C1C1C]">+{fmtMoney(bill.cgst)}</strong>
+                          </div>
+                          <div className="flex justify-between py-0.5 text-[#4B5563]">
+                            <span>SGST ({bill.gstRate / 2}%)</span>
+                            <strong className="text-[#1C1C1C]">+{fmtMoney(bill.sgst)}</strong>
+                          </div>
+                          <div className="flex justify-between py-0.5 font-semibold text-[#1D4ED8]">
+                            <span>Total GST ({bill.gstRate}%)</span>
+                            <strong>+{fmtMoney(bill.gstAmount)}</strong>
+                          </div>
+                        </>
+                      )}
+                      {bill.deliveryFee > 0 && (
+                        <div className="flex justify-between py-0.5 text-[#4B5563]">
+                          <span>Delivery</span>
+                          <strong className="text-[#1C1C1C]">+{fmtMoney(bill.deliveryFee)}</strong>
+                        </div>
+                      )}
+                      <div className="mt-1.5 flex items-center justify-between border-t border-gray-200 pt-2 text-[14px] font-extrabold">
+                        <span className="text-[#1C1C1C]">Grand Total</span>
+                        <span className="text-[#E23744]">{formatPrice(displayTotal)}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Pay Bill via UPI Panel */}
+              {canPayUpi && (
+                <div className="mb-3 rounded-2xl border border-[#C7E7D1] bg-[#F0FDF4] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-bold text-[#14532D]">
+                        💳 Pay Bill via UPI
+                      </div>
+                      <div className="text-[11px] text-[#166534]">
+                        Total incl. {bill.gstRate || CUSTOMER_GST_PCT}% GST · {formatPrice(displayTotal)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setUpiOpenId((cur) => (cur === o.id ? null : o.id))}
+                      className="ep-z-compact ep-cust-press h-9 shrink-0 cursor-pointer rounded-xl border-0 bg-[#1C9D49] px-3.5 text-xs font-extrabold text-white shadow-xs"
+                    >
+                      {isUpiOpen ? "Hide QR" : `Pay ${formatPrice(displayTotal)}`}
+                    </button>
+                  </div>
+
+                  {isUpiOpen && (
+                    <div className="mt-3 rounded-xl border border-[#BBF7D0] bg-white p-3 text-center">
+                      <div className="mx-auto inline-block rounded-xl border border-gray-100 bg-white p-2 shadow-xs">
+                        <QRCodeSVG value={upiUrl} size={148} />
+                      </div>
+                      <div className="mt-2 text-[13px] font-extrabold text-[#1C1C1C]">
+                        Amount: <span className="text-[#1C9D49]">{formatPrice(displayTotal)}</span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-center gap-2 text-[11.5px] text-[#4B5563]">
+                        <span className="truncate font-semibold">{upiId}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyUpiId(o.id)}
+                          className="ep-z-compact cursor-pointer rounded-lg border border-gray-200 bg-[#F4F5F7] px-2 py-0.5 text-[10.5px] font-bold text-[#1C1C1C]"
+                        >
+                          {copiedId === o.id ? "Copied ✓" : "Copy"}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => (onPayUpi ? onPayUpi(displayTotal, o.id) : (window.location.href = upiUrl))}
+                        className="ep-cust-press mt-2.5 h-11 w-full cursor-pointer rounded-xl border-0 bg-[#1C9D49] text-[13px] font-extrabold text-white shadow-sm"
+                      >
+                        📱 Open GPay / PhonePe / Paytm
+                      </button>
+                      <div className="mt-1.5 text-[10.5px] font-medium text-[#6B7280]">
+                        Payment karne ke baad staff ko confirmation dikhayein.
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {showServiceBar && (
                 <div className="mt-2 border-t border-dashed border-gray-200 pt-3">

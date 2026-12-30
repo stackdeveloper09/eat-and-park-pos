@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
+  CUSTOMER_GST_PCT,
+  calcCustomerBillBreakdown,
+  calcCustomerOrderBill,
   formatOrderShortId,
   getActiveCouponCandidates,
   getOrderMode,
@@ -92,5 +95,60 @@ describe("customer orderTracking helpers", () => {
     expect(optimizeImageUrl("https://example.com/photo.jpg"))
       .toBe("https://example.com/photo.jpg");
     expect(optimizeImageUrl("")).toBe("");
+  });
+
+  test("calcCustomerBillBreakdown adds 5% GST (2.5% CGST + 2.5% SGST) after discounts", () => {
+    expect(CUSTOMER_GST_PCT).toBe(5);
+    expect(calcCustomerBillBreakdown({ subtotal: 200 })).toEqual({
+      subtotal: 200,
+      discountTotal: 0,
+      taxable: 200,
+      gstRate: 5,
+      cgst: 5,
+      sgst: 5,
+      gstAmount: 10,
+      deliveryFee: 0,
+      roundOff: 0,
+      finalTotal: 210,
+    });
+
+    expect(calcCustomerBillBreakdown({ subtotal: 150, couponDiscount: 15 })).toEqual({
+      subtotal: 150,
+      discountTotal: 15,
+      taxable: 135,
+      gstRate: 5,
+      cgst: 3.38,
+      sgst: 3.38,
+      gstAmount: 6.76,
+      deliveryFee: 0,
+      roundOff: 0.24,
+      finalTotal: 142,
+    });
+  });
+
+  test("calcCustomerOrderBill computes running bill total with 5% GST", () => {
+    const runningOrder = {
+      items: [
+        { name: "Paneer Tikka", price: 200, qty: 1, kotNumber: 1 },
+        { name: "Butter Naan", price: 50, qty: 2, kotNumber: 2 },
+      ],
+      kots: [
+        { kotNumber: 1, isRunning: false },
+        { kotNumber: 2, isRunning: true },
+      ],
+      discount: 0,
+      loyaltyDiscount: 0,
+      vipDiscount: 0,
+      deliveryFee: 0,
+      finalTotal: 200,
+    };
+
+    const bill = calcCustomerOrderBill(runningOrder);
+    expect(bill.subtotal).toBe(300);
+    expect(bill.gstRate).toBe(5);
+    expect(bill.cgst).toBe(7.5);
+    expect(bill.sgst).toBe(7.5);
+    expect(bill.gstAmount).toBe(15);
+    expect(bill.finalTotal).toBe(315);
   });
 });

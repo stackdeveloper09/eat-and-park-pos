@@ -65,7 +65,14 @@ import WalletCreditsView from "./customer/WalletCreditsView";
 import UpsellPairSheet from "./customer/UpsellPairSheet";
 import CustomerSidebarDrawer from "./customer/CustomerSidebarDrawer";
 import { DEFAULT_CUSTOMER_APP_CONFIG, normalizeCustomerAppConfig } from "./lib/customerAppConfig";
-import { formatOrderShortId, getActiveCouponCandidates, optimizeImageUrl } from "./customer/orderTracking";
+import {
+  CUSTOMER_GST_PCT,
+  calcCustomerBillBreakdown,
+  calcCustomerOrderBill,
+  formatOrderShortId,
+  getActiveCouponCandidates,
+  optimizeImageUrl,
+} from "./customer/orderTracking";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -387,9 +394,13 @@ function getOrderTotal(o) {
   if (Number.isFinite(o?.finalTotal) && (!hasRunning || o?.billEditedAt)) return o.finalTotal;
   // Otherwise compute from items. NOTE: items array already includes running KOT items,
   // and runningPatch() updates finalTotal only when billEditedAt is set — so no double count.
-  const sub = (o?.items || []).reduce((s, it) => s + it.price * it.qty, 0);
-  const coupon = Math.round((sub * (o?.discount || 0)) / 100);
-  return Math.max(0, sub - coupon - (o?.loyaltyDiscount || 0)) + (o?.deliveryFee || 0);
+  const sub = (o?.items || []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.qty) || 0), 0);
+  const coupon = Math.round((sub * (Number(o?.discount) || 0)) / 100);
+  const taxable = Math.max(0, sub - coupon - (Number(o?.loyaltyDiscount) || 0) - (Number(o?.vipDiscount) || 0));
+  const gstRate = Number(o?.gstRate) || 0;
+  const cgst = gstRate > 0 ? Math.round(((taxable * (gstRate / 2)) / 100) * 100) / 100 : 0;
+  const sgst = gstRate > 0 ? Math.round(((taxable * (gstRate / 2)) / 100) * 100) / 100 : 0;
+  return Math.round(taxable + cgst + sgst + (Number(o?.deliveryFee) || 0));
 }
 
 // Firestore doc ko safe shape deta hai (purane/adhure docs se crash nahi hoga)
@@ -1348,52 +1359,105 @@ function AIOrderModal({ menu, onOrderParsed, onClose, customerTheme = false }) {
 
 // ==
 
-const RunningOrderModal = memo(({ order, menu, onConfirm, onClose, customerTheme = false }) => {
+const RunningOrderModal = memo(({ order, menu, onConfirm, onClose, onViewOrder, customerTheme = false }) => {
   const [additions, setAdditions] = useState({});
   const [search, setSearch] = useState("");
   const filtered = menu.filter(m => m.available && (!search.trim() || m.name.toLowerCase().includes(search.toLowerCase())));
   const itemsToAdd = Object.entries(additions).filter(([, q]) => q > 0);
   const addTotal = itemsToAdd.reduce((s, [id, q]) => { const m = menu.find(x => x.id === id); return s + (m ? m.price * q : 0); }, 0);
+  const currentBill = customerTheme ? calcCustomerOrderBill(order, CUSTOMER_GST_PCT) : null;
+  const addGst = customerTheme ? calcCustomerBillBreakdown({ subtotal: addTotal, gstRate: currentBill?.gstRate || CUSTOMER_GST_PCT }) : null;
+  const projectedTotal = customerTheme ? calcCustomerBillBreakdown({
+    items: [
+      ...(Array.isArray(order?.items) ? order.items : []),
+      ...itemsToAdd.map(([id, qty]) => { const m = menu.find(x => x.id === id); return { price: m ? m.price : 0, qty }; }),
+    ],
+    couponDiscount: Number(order?.couponDiscountAmount) || 0,
+    couponPct: Number(order?.couponDiscountAmount) > 0 ? 0 : (Number(order?.discount) || 0),
+    loyaltyDiscount: Number(order?.loyaltyDiscount) || 0,
+    vipDiscount: Number(order?.vipDiscount) || 0,
+    gstRate: currentBill?.gstRate || CUSTOMER_GST_PCT,
+    deliveryFee: Number(order?.deliveryFee) || 0,
+  }).finalTotal : 0;
 
   const handleSetQty = (id, q) => { setAdditions(prev => { const next = { ...prev, [id]: q }; if (q <= 0) delete next[id]; return next; }); };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: customerTheme ? "rgba(0,0,0,0.4)" : "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 85, display: "flex", alignItems: "flex-end", colorScheme: customerTheme ? "light" : undefined }} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} className="slide-up" style={{ background: "#fff", color: customerTheme ? "#1F1F1F" : undefined, border: customerTheme ? "1px solid #EEEEEE" : undefined, width: "100%", maxWidth: 480, margin: "0 auto", borderRadius: customerTheme ? "20px 20px 0 0" : "24px 24px 0 0", padding: "20px", maxHeight: "85vh", overflowY: "auto", colorScheme: customerTheme ? "light" : undefined }}>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
+    <div style={{ position: "fixed", inset: 0, background: customerTheme ? "rgba(0,0,0,0.45)" : "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 85, display: "flex", alignItems: "flex-end", colorScheme: customerTheme ? "light" : undefined }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} className="slide-up" style={{ background: "#fff", color: customerTheme ? "#1C1C1C" : undefined, border: customerTheme ? "1px solid #ECEEF2" : undefined, width: "100%", maxWidth: 480, margin: "0 auto", borderRadius: customerTheme ? "24px 24px 0 0" : "24px 24px 0 0", padding: "20px", maxHeight: "88dvh", overflowY: "auto", colorScheme: customerTheme ? "light" : undefined }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 14 }}>
           <div>
-            <div style={{ fontFamily: customerTheme ? "Poppins, system-ui, sans-serif" : "'Outfit', sans-serif", fontSize: customerTheme ? 18 : 22, fontWeight: customerTheme ? 600 : 800, color: "#1F1F1F" }}>➕ Add Running Items</div>
-            <div style={{ fontSize: 12, color: customerTheme ? "#6B6B6B" : COLORS.textLight, marginTop: 2 }}>Order #{(order && order.id || "").slice(1, 5).toUpperCase()} · New KOT #{Math.max(1, ...(order.kots || [{ kotNumber: 1 }]).map(k => k.kotNumber || 1)) + 1}</div>
+            <div style={{ fontFamily: customerTheme ? "Poppins, system-ui, sans-serif" : "'Outfit', sans-serif", fontSize: customerTheme ? 18 : 22, fontWeight: customerTheme ? 700 : 800, color: "#1C1C1C" }}>➕ Add Running Items</div>
+            <div style={{ fontSize: 12, color: customerTheme ? "#6B7280" : COLORS.textLight, marginTop: 2 }}>Order #{(order && order.id || "").slice(1, 5).toUpperCase()} · New KOT #{Math.max(1, ...(order.kots || [{ kotNumber: 1 }]).map(k => k.kotNumber || 1)) + 1}</div>
           </div>
-          <button onClick={onClose} aria-label="Close add items" style={customerTheme ? { background: "#F4F4F5", border: "none", borderRadius: "50%", width: 44, height: 44, minHeight: 44, color: "#1F1F1F", fontSize: 18, cursor: "pointer" } : { background: "rgba(0,0,0,0.05)", border: "none", borderRadius: "50%", width: 36, height: 36, fontSize: 18, cursor: "pointer" }}>✕</button>
+          <button onClick={onClose} aria-label="Close add items" className={customerTheme ? "ep-z-compact" : undefined} style={customerTheme ? { background: "#F4F5F7", border: "none", borderRadius: "50%", width: 38, height: 38, minHeight: 38, color: "#1C1C1C", fontSize: 18, cursor: "pointer", flexShrink: 0 } : { background: "rgba(0,0,0,0.05)", border: "none", borderRadius: "50%", width: 36, height: 36, fontSize: 18, cursor: "pointer" }}>✕</button>
         </div>
+
+        {customerTheme && onViewOrder && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 12px", marginBottom: 12, borderRadius: 14, background: "#EEF4FF", border: "1px solid #D6E4FF" }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1E3A8A" }}>
+                Current Bill: {inr(currentBill?.finalTotal || 0)}
+              </div>
+              <div style={{ fontSize: 11, color: "#334155", fontWeight: 500 }}>
+                {(order?.items || []).reduce((s, it) => s + (Number(it.qty) || 0), 0)} items · incl. {currentBill?.gstRate || CUSTOMER_GST_PCT}% GST
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onViewOrder}
+              className="ep-z-compact"
+              style={{ flexShrink: 0, height: 34, padding: "0 12px", borderRadius: 10, border: "none", background: "#1C9D49", color: "#fff", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}
+            >
+              View Order &amp; Pay
+            </button>
+          </div>
+        )}
+
         <SearchBar value={search} onChange={setSearch} placeholder="Search menu..." />
-        <div style={{ marginTop: 16, maxHeight: "45vh", overflowY: "auto", colorScheme: customerTheme ? "light" : undefined }}>
+        <div style={{ marginTop: 14, maxHeight: "40vh", overflowY: "auto", colorScheme: customerTheme ? "light" : undefined }}>
           {filtered.map(item => {
             const qty = additions[item.id] || 0;
             return (
               <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: "1px solid #EEEEEE", color: "#1F1F1F" }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}><VegDot veg={item.veg} /><strong style={{ fontSize: 14 }}>{item.name}</strong></div>
-                  <div style={{ fontSize: 13, color: "#C2410C", fontWeight: 600, marginTop: 2 }}>{inr(item.price)}</div>
+                  <div style={{ fontSize: 13, color: customerTheme ? "#E23744" : "#C2410C", fontWeight: 600, marginTop: 2 }}>{inr(item.price)}</div>
                 </div>
                 <AddBtnStepper qty={qty} onChange={q => handleSetQty(item.id, q)} available={item.available} />
               </div>
             );
           })}
         </div>
-        <div style={{ borderTop: `2px solid ${COLORS.line}`, paddingTop: 16, marginTop: 16 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontWeight: customerTheme ? 600 : 800, fontSize: 16, marginBottom: 12, color: "#1F1F1F" }}>
-            <span>Additional Total</span><span style={{ color: "#C2410C", fontFamily: "'JetBrains Mono', monospace" }}>{inr(addTotal)}</span>
-          </div>
+        <div style={{ borderTop: `2px solid ${COLORS.line}`, paddingTop: 12, marginTop: 12 }}>
+          {customerTheme ? (
+            <div style={{ marginBottom: 12, fontSize: 12.5 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", color: "#4B5563", marginBottom: 3 }}>
+                <span>Additional Items</span>
+                <strong style={{ color: "#1C1C1C" }}>{inr(addTotal)}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", color: "#4B5563", marginBottom: 4 }}>
+                <span>GST ({currentBill?.gstRate || CUSTOMER_GST_PCT}%)</span>
+                <strong style={{ color: "#1D4ED8" }}>+₹{(addGst?.gstAmount || 0).toFixed(2)}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: 15, color: "#1C1C1C", paddingTop: 6, borderTop: "1px dashed #E5E7EB" }}>
+                <span>New Bill Total</span>
+                <span style={{ color: "#E23744", fontFamily: "'JetBrains Mono', monospace" }}>{inr(projectedTotal)}</span>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: 16, marginBottom: 12, color: "#1F1F1F" }}>
+              <span>Additional Total</span><span style={{ color: "#C2410C", fontFamily: "'JetBrains Mono', monospace" }}>{inr(addTotal)}</span>
+            </div>
+          )}
           <button disabled={itemsToAdd.length === 0}
             onClick={() => {
               if (itemsToAdd.length === 0) return;
               const newItems = itemsToAdd.map(([id, qty]) => { const m = menu.find(x => x.id === id); return { itemId: id, name: m.name, portion: m.portion || "", price: m.price, qty }; });
               onConfirm(newItems);
             }}
-            style={{ width: "100%", height: 56, padding: "0 16px", border: "none", borderRadius: 14, background: itemsToAdd.length ? (customerTheme ? "#C2410C" : COLORS.info) : "#EEEEEE", color: itemsToAdd.length ? "#fff" : "#6B6B6B", fontWeight: customerTheme ? 600 : 800, fontSize: 16, cursor: itemsToAdd.length ? "pointer" : "not-allowed" }}>
-            🍳 Send KOT to Kitchen
+            style={{ width: "100%", height: 52, padding: "0 16px", border: "none", borderRadius: 14, background: itemsToAdd.length ? (customerTheme ? "#E23744" : COLORS.info) : "#EEEEEE", color: itemsToAdd.length ? "#fff" : "#6B7280", fontWeight: customerTheme ? 700 : 800, fontSize: 15, cursor: itemsToAdd.length ? "pointer" : "not-allowed" }}>
+            🍳 Send KOT &amp; View Order
           </button>
         </div>
       </div>
@@ -3016,6 +3080,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const submitLockRef = useRef(false);
   const [activeOrderIdForChat, setActiveOrderIdForChat] = useState(null);
   const [runningOrderId, setRunningOrderId] = useState(null);
+  const [focusOrderId, setFocusOrderId] = useState(null);
   const [otpSending, setOtpSending] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   const [showGuestChoice, setShowGuestChoice] = useState(false);
@@ -3214,8 +3279,16 @@ const currentCoins = activeUser ? activeUser.coins : 0;
 const loyaltyTier = getLoyaltyTier(currentCoins);
 const loyaltyDiscount = activeUser && appliedDiscount === 0 ? Math.round(loyaltyTier.discount * subtotal) : 0;
 
-// Final Total (isme vipDiscount minus ho raha hai)
-const finalTotal = Math.max(0, subtotal - discountAmount - loyaltyDiscount - vipDiscount) + deliveryFee;
+// Final Total (with 5% GST = 2.5% CGST + 2.5% SGST)
+const customerBill = calcCustomerBillBreakdown({
+  subtotal,
+  couponDiscount: discountAmount,
+  loyaltyDiscount,
+  vipDiscount,
+  gstRate: CUSTOMER_GST_PCT,
+  deliveryFee,
+});
+const finalTotal = customerBill.finalTotal;
 const newEarnedCoins = Math.floor(finalTotal / (Number(loyaltyRules?.rate) || 10));
 const myActiveOrders = orders.filter(o => myOrderIds.includes(o.id) && !o.waiter && !o.takenBy && o.status !== "served" && o.status !== "cancelled" && !(o.paid && o.orderType !== "parcel") && Date.now() - (o.createdAt || 0) < 12 * 3600000);
 
@@ -3435,19 +3508,32 @@ const mine = orders.filter((o) => o.createdBy === uid && !o.waiter && !o.takenBy
         const nextNo = Math.max(...baseKots.map(k => k.kotNumber || 1)) + 1;
         taggedItems = newItems.map(it => ({ ...it, kotNumber: nextNo }));
         tableNo = o.table;
+        const nextItems = [...(o.items || []), ...taggedItems];
+        const effectiveGst = Number(o.gstRate) > 0 ? Number(o.gstRate) : CUSTOMER_GST_PCT;
+        const updatedBill = calcCustomerBillBreakdown({
+          items: nextItems,
+          couponDiscount: Number(o.couponDiscountAmount) || 0,
+          couponPct: Number(o.couponDiscountAmount) > 0 ? 0 : (Number(o.discount) || 0),
+          loyaltyDiscount: Number(o.loyaltyDiscount) || 0,
+          vipDiscount: Number(o.vipDiscount) || 0,
+          gstRate: effectiveGst,
+          deliveryFee: Number(o.deliveryFee) || 0,
+        });
+        const nextSubtotal = Math.min(100000, Math.max(Number(o.subtotal) || 0, updatedBill.subtotal));
+        const nextFinalTotal = Math.min(100000, Math.max(Number(o.finalTotal) || 0, updatedBill.finalTotal));
         tx.update(ref, {
           kots: [...baseKots, { id: uid("kot"), kotNumber: nextNo, items: taggedItems, createdAt: Date.now(), status: "new", isRunning: true }],
-          items: [...(o.items || []), ...taggedItems],
-          ...runningPatch(o, taggedItems),
+          items: nextItems,
+          subtotal: nextSubtotal,
+          finalTotal: nextFinalTotal,
           status: "new",
           lastKotAt: Date.now()
         });
       });
-      const addedTotal = taggedItems.reduce((s, it) => s + it.price * it.qty, 0);
-      const waText = `🍳 *RUNNING KOT* — Order #${orderId.slice(1, 5).toUpperCase()}\nTable ${tableNo}\n` + taggedItems.map(i => `• ${i.qty}x ${i.name}`).join("\n") + `\n\nAdditional: ₹${addedTotal}`;
-      /* WhatsApp band */
       setRunningOrderId(null);
-      showToast("🍳 New KOT sent to kitchen!", "success");
+      setFocusOrderId(orderId);
+      setActiveModal("track");
+      showToast("🍳 Items added! Apna order & UPI bill yahan dekhein", "success");
     } catch (e) { console.error(e); showToast("⚠️ " + (e?.message || "Failed to add items"), "error"); }
   }, [showToast]);
   const addRunningItemsPrev = useCallback(async (orderId, newItems) => {
@@ -3902,6 +3988,10 @@ const handleWaiterPinSubmit = async () => {
         couponCode: appliedDiscount > 0 ? couponCode.toUpperCase().trim() : "",
         couponDiscountAmount: discountAmount,
         loyaltyDiscount, loyaltyTier: loyaltyTier.name, vipDiscount,
+        gstRate: customerBill.gstRate,
+        gstAmount: customerBill.gstAmount,
+        cgst: customerBill.cgst,
+        sgst: customerBill.sgst,
         deliveryFee, subtotal, finalTotal,
 notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         payment: paymentMethod,
@@ -3944,7 +4034,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
       const claimedText = claimedReward ? `\n🎁 *Free Reward:* ${claimedReward.item}` : "";
       const scheduleText = isScheduled && scheduleDate && scheduleTime ? `\n📅 *Scheduled:* ${scheduleDate} at ${scheduleTime}` : "";
-      const waText = `🚨 *NEW ORDER* (#${orderId.slice(1, 5).toUpperCase()})\n\n*Type:* ${orderType === 'parcel' ? '🛍️ Parcel' : `🍽️ Table ${table}`}\n*Customer:* ${custName} (${custPhone})\n` + (orderType === 'parcel' ? `*Address:* ${custAddress}\n\n` : `\n`) + `*Items:* ${itemStrings}${claimedText}\n` + (appliedDiscount > 0 ? `*Coupon:* ${appliedDiscount}%\n` : ``) + (loyaltyDiscount > 0 ? `*Loyalty:* ${loyaltyTier.name}\n` : ``) + `*Total:* ₹${finalTotal}\n*Payment:* ${paymentMethod} (${paymentInfo.paid ? "PAID" : "PENDING"})\n` + scheduleText + (notes ? `\n*Notes:* ${notes}` : ``);
+      const waText = `🚨 *NEW ORDER* (#${orderId.slice(1, 5).toUpperCase()})\n\n*Type:* ${orderType === 'parcel' ? '🛍️ Parcel' : `🍽️ Table ${table}`}\n*Customer:* ${custName} (${custPhone})\n` + (orderType === 'parcel' ? `*Address:* ${custAddress}\n\n` : `\n`) + `*Items:* ${itemStrings}${claimedText}\n` + (appliedDiscount > 0 ? `*Coupon:* ${appliedDiscount}%\n` : ``) + (loyaltyDiscount > 0 ? `*Loyalty:* ${loyaltyTier.name}\n` : ``) + `*GST (5%):* ₹${customerBill.gstAmount.toFixed(2)}\n*Total:* ₹${finalTotal}\n*Payment:* ${paymentMethod} (${paymentInfo.paid ? "PAID" : "PENDING"})\n` + scheduleText + (notes ? `\n*Notes:* ${notes}` : ``);
       const link = document.createElement('a');
       link.href = `https://wa.me/${RESTAURANT.whatsapp}?text=${encodeURIComponent(waText)}`;
       /* WhatsApp band */
@@ -3972,7 +4062,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       setIsProcessingPayment(false);
       submitLockRef.current = false;
     }
-  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, orderType, fulfillmentMode, table, cabinPricingActive, cabinPricing, customerCartLineTotal, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, notes, menu, placeOrder, sendPushNotification, consumeFlashStock, showToast]);
+  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, orderType, fulfillmentMode, table, cabinPricingActive, cabinPricing, customerCartLineTotal, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, customerBill, notes, menu, placeOrder, sendPushNotification, consumeFlashStock, showToast]);
 
   
  const handleBooking = async () => {
@@ -4159,7 +4249,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         .ep-customer-ui .enp-hs::-webkit-scrollbar { display: none; }
         .ep-customer-sidebar-menu > button { height: 50px !important; min-height: 50px !important; padding: 0 16px !important; border: 1px solid #ECEEF2 !important; border-radius: 14px !important; background: #fff !important; color: #1C1C1C !important; font-size: 14px !important; font-weight: 600 !important; }
         .ep-customer-sidebar-menu > button[data-customer-highlight="true"] { background: #EEF4FF !important; border-color: #D6E4FF !important; color: #E23744 !important; }
-        .ep-customer-sidebar-panel button { min-height: 44px; }
+        .ep-customer-sidebar-panel button:not(.ep-z-compact) { min-height: 44px; }
         .ep-customer-ui .ep-slide-drawer:not(.ep-customer-order-success) > div:first-child { margin-bottom: 14px !important; border-bottom: 1px solid #ECEEF2 !important; padding-bottom: 12px !important; }
         .ep-customer-ui .ep-slide-drawer:not(.ep-customer-order-success) > div:first-child > div:first-child { color: #1C1C1C !important; font-family: Poppins, system-ui, sans-serif !important; font-size: 18px !important; font-weight: 700 !important; }
         .ep-customer-ui .ep-slide-drawer:not(.ep-customer-order-success) > div:first-child > button { width: 40px !important; height: 40px !important; min-height: 40px !important; border: 0 !important; border-radius: 50% !important; background: #F4F5F7 !important; color: #1C1C1C !important; }
@@ -4336,10 +4426,15 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           <button
             type="button"
             onClick={() => setShowSidebar(true)}
-            aria-label="Menu"
-            className="ep-z-compact grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full border border-gray-200 bg-[#F4F5F7] text-base text-[#1C1C1C]"
+            aria-label="Open menu"
+            className="ep-z-compact relative grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-2xl border border-gray-200 bg-[#F4F5F7] text-[#1C1C1C] shadow-xs active:scale-95 transition"
           >
-            ☰
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round">
+              <path d="M4 7h16M4 12h12M4 17h16" />
+            </svg>
+            {myActiveOrders.length > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#E23744]" />
+            )}
           </button>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1 text-[11px] font-semibold text-[#E23744]">
@@ -4511,26 +4606,36 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       />
       )}
 
-      {myActiveOrders.length > 0 && (
-        <div className="flex gap-2 px-3.5 pt-3">
-          <button
-            type="button"
-            onClick={() => setActiveModal('track')}
-            className="flex h-12 flex-1 cursor-pointer items-center justify-between rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] px-3.5 text-[13.5px] font-bold text-[#1C1C1C] shadow-xs"
-          >
-            <span>{myActiveOrders.length} Active Order{myActiveOrders.length > 1 ? 's' : ''}</span>
-            <span className="font-bold text-[#E23744]">Track →</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRunningOrderId(myActiveOrders[0].id)}
-            aria-label="Add items to active order"
-            className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-2xl border border-[#E23744] bg-white text-xl font-bold text-[#E23744]"
-          >
-            +
-          </button>
-        </div>
-      )}
+      {myActiveOrders.length > 0 && (() => {
+        const activeBillTotal = myActiveOrders.reduce((s, o) => s + calcCustomerOrderBill(o, CUSTOMER_GST_PCT).finalTotal, 0);
+        return (
+          <div className="flex gap-2 px-3.5 pt-3">
+            <button
+              type="button"
+              onClick={() => { setFocusOrderId(myActiveOrders[0].id); setActiveModal('track'); }}
+              className="flex h-13 flex-1 cursor-pointer items-center justify-between rounded-2xl border border-[#86EFAC] bg-[#F0FDF4] px-3.5 text-left text-[#14532D] shadow-xs"
+            >
+              <span className="min-w-0">
+                <span className="block text-[13px] font-bold leading-tight">
+                  {myActiveOrders.length} Running Order{myActiveOrders.length > 1 ? 's' : ''} · {inr(activeBillTotal)}
+                </span>
+                <span className="block text-[10.5px] font-medium text-[#166534]">
+                  incl. 5% GST · View &amp; Pay UPI
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full bg-[#1C9D49] px-2.5 py-1 text-[11px] font-bold text-white">Open →</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRunningOrderId(myActiveOrders[0].id)}
+              aria-label="Add items to active order"
+              className="flex h-13 w-13 shrink-0 cursor-pointer items-center justify-center rounded-2xl border-2 border-[#E23744] bg-[#FFF1F2] text-2xl font-bold text-[#E23744]"
+            >
+              +
+            </button>
+          </div>
+        );
+      })()}
 
       {/* FEATURE-REORDER-PROMINENT */}
       {appCfg.showOrderAgain && isLoggedIn && myOrders.length > 0 && (
@@ -5154,16 +5259,24 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       <CustomerSidebarDrawer
         open={showSidebar}
         restaurantName={RESTAURANT.name}
+        address={RESTAURANT.address}
         fulfillmentMode={fulfillmentMode}
         table={table}
         isLoggedIn={isLoggedIn}
         custName={custName}
         custPhone={custPhone}
         balanceCoins={currentCoins}
+        activeOrderCount={myActiveOrders.length}
+        activeOrderTotal={myActiveOrders.reduce((s, o) => s + calcCustomerOrderBill(o, CUSTOMER_GST_PCT).finalTotal, 0)}
         viewMode={viewMode}
         config={appCfg}
         reviewUrl={GOOGLE_REVIEW_URL}
         onClose={() => { setShowSidebar(false); setCustomerTab((c) => c === "more" ? "home" : c); }}
+        onOpenActiveOrder={() => {
+          setShowSidebar(false);
+          if (myActiveOrders[0]) setFocusOrderId(myActiveOrders[0].id);
+          setActiveModal("track");
+        }}
         onToggleViewMode={() => { setViewMode(viewMode === "desktop" ? "app" : "desktop"); setShowSidebar(false); }}
         onOpenGallery={() => { setShowSidebar(false); setActiveModal("gallery"); }}
         onOpenOrderHistory={() => { setShowSidebar(false); setActiveModal("orderHistory"); }}
@@ -5561,7 +5674,9 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   {appliedDiscount > 0 && (<div className="flex justify-between py-1 text-[13px] text-[#1C9D49]"><span>Coupon ({appliedDiscount}%)</span><strong>-{inr(discountAmount)}</strong></div>)}
                   {loyaltyDiscount > 0 && (<div className="flex justify-between py-1 text-[13px] text-[#1C9D49]"><span>Loyalty</span><strong>-{inr(loyaltyDiscount)}</strong></div>)}
                   {vipDiscount > 0 && (<div className="flex justify-between py-1 text-[13px] text-[#1C9D49]"><span>VIP Elite (20%)</span><strong>-{inr(vipDiscount)}</strong></div>)}
-                  <div className="flex justify-between py-1 text-[13px] text-[#4B5563]"><span>GST & charges</span><strong className="text-[#1C1C1C]">₹0</strong></div>
+                  <div className="flex justify-between py-1 text-[13px] text-[#4B5563]"><span>CGST ({CUSTOMER_GST_PCT / 2}%)</span><strong className="text-[#1C1C1C]">+₹{customerBill.cgst.toFixed(2)}</strong></div>
+                  <div className="flex justify-between py-1 text-[13px] text-[#4B5563]"><span>SGST ({CUSTOMER_GST_PCT / 2}%)</span><strong className="text-[#1C1C1C]">+₹{customerBill.sgst.toFixed(2)}</strong></div>
+                  <div className="flex justify-between py-1 text-[13px] font-semibold text-[#1D4ED8]"><span>Total GST ({CUSTOMER_GST_PCT}%)</span><strong>+₹{customerBill.gstAmount.toFixed(2)}</strong></div>
                   {orderType === "parcel" && (!table || table === 0) && (<div className="flex justify-between py-1 text-[13px] text-[#E23744]"><span>Delivery</span><strong>+{inr(deliveryFee)}</strong></div>)}
                   <div className="mt-2 flex items-center justify-between border-t border-dashed border-gray-200 pt-2.5 text-[15px] font-bold">
                     <span className="text-[#1C1C1C]">Grand Total</span><strong className="text-[16px] text-[#E23744]">{inr(finalTotal)}</strong>
@@ -5647,12 +5762,16 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 <div style={{ padding: 18, marginBottom: 18, borderRadius: 16, background: "#FFF3EA", textAlign: "left" }}>
                   {lastPlacedOrderRef.current.id && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Order ID</span><strong style={{ color: "#1F1F1F", overflowWrap: "anywhere" }}>{formatOrderShortId(lastPlacedOrderRef.current.id, lastPlacedOrderRef.current.orderNumber)}</strong></div>}
                   {Number(lastPlacedOrderRef.current.table) > 0 && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Table</span><strong style={{ color: "#1F1F1F" }}>{lastPlacedOrderRef.current.table}</strong></div>}
+                  {Number(lastPlacedOrderRef.current.gstAmount) > 0 && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>GST ({lastPlacedOrderRef.current.gstRate || CUSTOMER_GST_PCT}%)</span><strong style={{ color: "#1D4ED8" }}>+₹{Number(lastPlacedOrderRef.current.gstAmount).toFixed(2)}</strong></div>}
                   {lastPlacedOrderRef.current.payment && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Payment</span><strong style={{ color: "#1F1F1F", textTransform: "capitalize" }}>{lastPlacedOrderRef.current.payment}</strong></div>}
                   {lastPlacedOrderRef.current.estimatedTime != null && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Est. time</span><strong style={{ color: "#1F1F1F" }}>~{lastPlacedOrderRef.current.estimatedTime} min</strong></div>}
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
-                  <button type="button" onClick={() => setActiveModal("track")} style={{ display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", flex: "0 0 56px", width: "100%", height: 56, minHeight: 56, border: 0, borderRadius: 14, background: "#C2410C", color: "#fff", fontSize: 16, fontWeight: 600, whiteSpace: "nowrap", cursor: "pointer" }}>Track Order</button>
+                  {RESTAURANT.upiId && (
+                    <button type="button" onClick={() => openUpiApp(lastPlacedOrderRef.current.finalTotal, lastPlacedOrderRef.current.id)} style={{ display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", flex: "0 0 52px", width: "100%", height: 52, minHeight: 52, border: 0, borderRadius: 14, background: "#1C9D49", color: "#fff", fontSize: 15, fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer" }}>📱 Pay via UPI · {inr(lastPlacedOrderRef.current.finalTotal)}</button>
+                  )}
+                  <button type="button" onClick={() => { setFocusOrderId(lastPlacedOrderRef.current.id); setActiveModal("track"); }} style={{ display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", flex: "0 0 52px", width: "100%", height: 52, minHeight: 52, border: 0, borderRadius: 14, background: "#E23744", color: "#fff", fontSize: 15, fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer" }}>View Order &amp; Track</button>
                   <button type="button" onClick={() => { setActiveModal(null); setCustomerTab("menu"); setCatPickerOpen(false); }} style={{ display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", flex: "0 0 44px", width: "100%", height: 44, minHeight: 44, border: "none", borderRadius: 14, background: "transparent", color: "#6B6B6B", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", cursor: "pointer" }}>Back to Menu</button>
                 </div>
               </div>
@@ -5663,6 +5782,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 orders={myActiveOrders}
                 formatPrice={inr}
                 getOrderTotal={getOrderTotal}
+                upiId={RESTAURANT.upiId}
+                restaurantName={RESTAURANT.name}
+                onPayUpi={openUpiApp}
+                onCopyUpi={(id) => showToast(`📋 UPI ID copied: ${id}`, "success")}
+                focusOrderId={focusOrderId}
                 onClose={() => setActiveModal(null)}
                 onCancelOrder={cancelOrder}
                 onAddMoreItems={(id) => { setActiveModal(null); setRunningOrderId(id); }}
@@ -5719,7 +5843,14 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       )}
             {runningOrderId && orders.find(o => o.id === runningOrderId) && (
-              <RunningOrderModal order={orders.find(o => o.id === runningOrderId)} menu={menu} onConfirm={(items) => addRunningItems(runningOrderId, items)} onClose={() => setRunningOrderId(null)} customerTheme />
+              <RunningOrderModal
+                order={orders.find(o => o.id === runningOrderId)}
+                menu={menu}
+                onConfirm={(items) => addRunningItems(runningOrderId, items)}
+                onViewOrder={() => { setFocusOrderId(runningOrderId); setRunningOrderId(null); setActiveModal("track"); }}
+                onClose={() => setRunningOrderId(null)}
+                customerTheme
+              />
       )}
             {upsellSheetOpen && (
               <UpsellPairSheet

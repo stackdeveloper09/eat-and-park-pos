@@ -1,3 +1,85 @@
+export const CUSTOMER_GST_PCT = 5;
+
+const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+const nonNeg = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, n) : 0;
+};
+
+export function calcCustomerBillBreakdown({
+  subtotal = 0,
+  items,
+  couponDiscount = 0,
+  couponPct = 0,
+  loyaltyDiscount = 0,
+  vipDiscount = 0,
+  gstRate = CUSTOMER_GST_PCT,
+  deliveryFee = 0,
+} = {}) {
+  const computedSub = Array.isArray(items)
+    ? items.reduce((sum, it) => sum + nonNeg(it?.price) * nonNeg(it?.qty), 0)
+    : nonNeg(subtotal);
+  const sub = round2(computedSub);
+  const couponAmt = nonNeg(couponDiscount) > 0
+    ? nonNeg(couponDiscount)
+    : (nonNeg(couponPct) > 0 ? Math.round((sub * nonNeg(couponPct)) / 100) : 0);
+  const discountTotal = round2(Math.min(sub, couponAmt + nonNeg(loyaltyDiscount) + nonNeg(vipDiscount)));
+  const taxable = round2(Math.max(0, sub - discountTotal));
+  const rate = nonNeg(gstRate);
+  const cgst = round2((taxable * (rate / 2)) / 100);
+  const sgst = round2((taxable * (rate / 2)) / 100);
+  const gstAmount = round2(cgst + sgst);
+  const delivery = round2(nonNeg(deliveryFee));
+  const rawTotal = round2(taxable + gstAmount + delivery);
+  const finalTotal = Math.round(rawTotal);
+  const roundOff = round2(finalTotal - rawTotal);
+  return {
+    subtotal: sub,
+    discountTotal,
+    taxable,
+    gstRate: rate,
+    cgst,
+    sgst,
+    gstAmount,
+    deliveryFee: delivery,
+    roundOff,
+    finalTotal,
+  };
+}
+
+export function calcCustomerOrderBill(order, gstFallback = CUSTOMER_GST_PCT) {
+  if (!order) {
+    return calcCustomerBillBreakdown({ subtotal: 0, gstRate: gstFallback });
+  }
+  const hasRunning = Array.isArray(order.kots) && order.kots.some((k) => k?.isRunning);
+  const items = Array.isArray(order.items) ? order.items : [];
+  const itemsSub = round2(items.reduce((s, it) => s + nonNeg(it?.price) * nonNeg(it?.qty), 0));
+  const subtotal = items.length > 0 ? itemsSub : nonNeg(order.subtotal);
+  const effectiveGst = Number(order.gstRate) > 0 ? Number(order.gstRate) : nonNeg(gstFallback);
+  const couponDiscount = Number(order.couponDiscountAmount) > 0
+    ? Number(order.couponDiscountAmount)
+    : (hasRunning ? 0 : nonNeg(order.billDiscount));
+  const couponPct = Number(order.couponDiscountAmount) > 0 ? 0 : nonNeg(order.discount);
+
+  const computed = calcCustomerBillBreakdown({
+    subtotal,
+    couponDiscount,
+    couponPct,
+    loyaltyDiscount: nonNeg(order.loyaltyDiscount),
+    vipDiscount: nonNeg(order.vipDiscount),
+    gstRate: effectiveGst,
+    deliveryFee: nonNeg(order.deliveryFee),
+  });
+
+  if (order.billEditedAt && Number.isFinite(Number(order.finalTotal))) {
+    return {
+      ...computed,
+      finalTotal: Math.round(nonNeg(order.finalTotal)),
+    };
+  }
+  return computed;
+}
+
 export const DISH_PREFERENCE_CHIPS = [
   "Less spicy",
   "No onion",
