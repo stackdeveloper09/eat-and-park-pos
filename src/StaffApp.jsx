@@ -1,20 +1,21 @@
 import { tryRecover } from "./recover";
 /* eslint-disable */
-import React, { useState, useEffect, useMemo, useRef, useContext, createContext, useCallback } from "react";
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef, useContext, createContext, useCallback } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import { db, auth, functions } from "./firebase";
 import { httpsCallable } from "firebase/functions";
-import StaffPayroll from "./Staff";
-import ProfitLossView from "./ProfitLossView";
 import DailyTargetWidget from "./DailyTargetWidget";
-import ManagementAgent from "./ManagementAgent";
 import WhatsAppBillModal from "./components/WhatsAppBillModal";
 import SyncStatusBadge from "./components/SyncStatusBadge";
 import StaffPasswordChange from "./StaffPasswordChange";
-import VendorManagement from "./VendorManagement";
-import MenuManager from "./features/MenuManager";
-import MenuBookManager from "./MenuBookManager";
-import OwnerFinanceTools from "./features/OwnerFinanceTools";
+const StaffPayroll = lazy(() => import("./Staff"));
+const ProfitLossView = lazy(() => import("./ProfitLossView"));
+const ManagementAgent = lazy(() => import("./ManagementAgent"));
+const VendorManagement = lazy(() => import("./VendorManagement"));
+const MenuManager = lazy(() => import("./features/MenuManager"));
+const MenuBookManager = lazy(() => import("./MenuBookManager"));
+const OwnerFinanceTools = lazy(() => import("./features/OwnerFinanceTools"));
+const LazyViewFallback = () => <div style={{ padding: 24, textAlign: "center", fontSize: 13, opacity: 0.7 }}>Loading…</div>;
 import { DEFAULT_HAPPY_HOUR_OFFER, isHappyHourActive, isHappyHourEligible, normalizeHappyHourOffer } from "./lib/happyHour";
 import { resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import { buildShareReceiptText, formatItemKitchenNotes } from "./lib/posUxHelpers";
@@ -3667,13 +3668,13 @@ function StaffAppInner() {
         {activeTab === "expenses" && <ExpensesView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} />}
         {activeTab === "reports" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} lowStockItems={lowItems} onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
         {activeTab === "day-close" && <ReportsView C={C} isMobile={isMobile} isOwner={isOwner} waiterName={waiterName} menu={menu} dueOrders={dueOrders} lowStockItems={lowItems} dayCloseOnly onOpenOrder={order => { setDetailOrderOverride(order); setActiveTab("orders"); setDetailOrderId(order.id); setStatusMenuOrderId(null); }} />}
-        {activeTab === "profit-loss" && <ProfitLossView C={C} isMobile={isMobile} orders={orders} onOpenSaman={() => setActiveTab("stock")} />}
-        {activeTab === "vendors" && <VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} canManageVendorRates={["admin", "owner"].includes(roleKey)} />}
+        {activeTab === "profit-loss" && <Suspense fallback={<LazyViewFallback />}><ProfitLossView C={C} isMobile={isMobile} orders={orders} onOpenSaman={() => setActiveTab("stock")} /></Suspense>}
+        {activeTab === "vendors" && <Suspense fallback={<LazyViewFallback />}><VendorManagement isMobile={isMobile} waiterName={waiterName} canManageVendorAccess={["admin", "owner", "manager"].includes(roleKey)} canManageVendorRates={["admin", "owner"].includes(roleKey)} /></Suspense>}
         {activeTab === "menu" && canManageMenu && (
           <>
             <button type="button" onClick={() => setMenuBookManagerOpen(true)} style={{ minHeight: 44, marginBottom: 12, padding: "11px 16px", border: "1px solid rgba(249,115,22,.55)", borderRadius: 10, background: "#1C1613", color: "#F6C96B", fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>📖 Menu Book Manager</button>
-            <MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} cabinPricing={cabinPricing} onSaveCabinPricing={saveCabinPricing} showMenuImages={showMenuImages} onSaveShowMenuImages={saveShowMenuImages} />
-            {menuBookManagerOpen && <MenuBookManager onClose={() => setMenuBookManagerOpen(false)} />}
+            <Suspense fallback={<LazyViewFallback />}><MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} cabinPricing={cabinPricing} onSaveCabinPricing={saveCabinPricing} showMenuImages={showMenuImages} onSaveShowMenuImages={saveShowMenuImages} /></Suspense>
+            {menuBookManagerOpen && <Suspense fallback={<LazyViewFallback />}><MenuBookManager onClose={() => setMenuBookManagerOpen(false)} /></Suspense>}
           </>
         )}
         {activeTab === "parties" && canManagePartyDue && <PartiesView C={C} isMobile={isMobile} waiterName={waiterName} roleKey={roleKey} dueOrders={dueOrders} />}
@@ -3814,6 +3815,7 @@ function StaffAppInner() {
         onClose={() => setTableMove(null)} />}
       <ConnectionBadge />
       {user && ["admin", "owner"].includes(roleKey) && (
+        <Suspense fallback={null}>
         <ManagementAgent
           C={C}
           isMobile={isMobile}
@@ -3826,6 +3828,7 @@ function StaffAppInner() {
           onSendOwnerHealthReport={sendOwnerHealthReport}
           inBilling={!!selectedTable}
         />
+        </Suspense>
       )}
 
       {selectedTable && (
@@ -12940,7 +12943,7 @@ function AttendanceView({ C, isMobile, isOwner }) {
           ))}
         </section>
       )}
-      <StaffPayroll C={C} isMobile={isMobile} />
+      <Suspense fallback={<LazyViewFallback />}><StaffPayroll C={C} isMobile={isMobile} /></Suspense>
     </div>
   );
 }
@@ -13763,7 +13766,7 @@ function ReportsView({ C, isMobile, isOwner, waiterName, menu = [], dueOrders = 
           )}
         </section>
       )}
-      {dayCloseOnly && <OwnerFinanceTools menu={menu} orders={orders} />}
+      {dayCloseOnly && <Suspense fallback={<LazyViewFallback />}><OwnerFinanceTools menu={menu} orders={orders} /></Suspense>}
       {drilldown && <ReportDrilldownModal C={C} isMobile={isMobile} drilldown={drilldown} dueOrders={dueOrders} onClose={() => setDrilldown(null)} onOpenOrder={order => { setDrilldown(null); onOpenOrder?.(order); }} />}
     </div>
   );

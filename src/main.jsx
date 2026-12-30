@@ -3,9 +3,9 @@ import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import './theme.css'
-import App from './App.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 
+const App = lazy(() => import('./App.jsx'))
 const StaffApp = lazy(() => import('./StaffApp.jsx'))
 const AttendanceApp = lazy(() => import('./AttendanceApp.jsx'))
 const DeliveryApp = lazy(() => import('./DeliveryApp.jsx'))

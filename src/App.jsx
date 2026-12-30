@@ -76,6 +76,15 @@ function ImageUploadButton({ currentImage, onUploaded, label }) {
   useEffect(() => {
     let cancelled = false;
     let tries = 0;
+    // Lazy-load Cloudinary upload widget only when Admin opens an image uploader
+    // so customer QR menu visits never download this external script.
+    if (!window.cloudinary && !document.querySelector('script[data-cloudinary-widget]')) {
+      const script = document.createElement("script");
+      script.src = "https://upload-widget.cloudinary.com/latest/global/all.js";
+      script.async = true;
+      script.dataset.cloudinaryWidget = "true";
+      document.head.appendChild(script);
+    }
     const tryInit = () => {
       if (cancelled) return;
       if (window.cloudinary) {
@@ -100,10 +109,10 @@ function ImageUploadButton({ currentImage, onUploaded, label }) {
           }
         );
         setReady(true);
-      } else if (++tries < 20) {
-        setTimeout(tryInit, 300);
+      } else if (++tries < 35) {
+        setTimeout(tryInit, 250);
       } else {
-        alert("Cloudinary script load nahi hui. public/index.html check karo.");
+        alert("Cloudinary script load nahi hui. Internet check karo aur dubara try karo.");
       }
     };
     tryInit();
@@ -4131,7 +4140,6 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
   return (
     <div className="ep-customer-ui ep-customer-menu mx-auto min-h-[100dvh] w-full max-w-[430px] min-w-0 bg-[#F4F5F7] text-[#1C1C1C]" style={{ padding: 0, paddingBottom: cartCount ? 176 : 92, colorScheme: "light", position: "relative", overflowX: "hidden", fontFamily: "Poppins, system-ui, sans-serif" }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
         .ep-customer-ui { --customer-accent: #E23744; --customer-accent-hover: #C82333; --customer-text: #1C1C1C; --customer-muted: #6B7280; --customer-border: #ECEEF2; --customer-input: #F4F5F7; --customer-success: #1C9D49; --customer-promo-bg: #EEF4FF; }
         .ep-customer-ui button, .ep-customer-ui input, .ep-customer-ui textarea, .ep-customer-ui select { font-family: Poppins, system-ui, sans-serif; }
         .ep-customer-ui button:not(.ep-z-compact) { min-height: 44px; }
@@ -9569,18 +9577,8 @@ function RestaurantApp() {
 
   const fetchAllData = async () => {
     try {
-      // FIX-LOYALTY-LOAD
-      try {
-        const [lq, hq] = await Promise.all([
-          getDocs(query(collection(db, "loyaltyUsers"), orderBy("coins", "desc"), limit(300))),
-          getDocs(query(collection(db, "coinHistory"), orderBy("timestamp", "desc"), limit(300))),
-        ]);
-        setLoyaltyUsers(lq.docs.map(d => d.data()));
-        setCoinHistory(hq.docs.map(d => d.data()));
-      } catch (e) {
-        console.warn("Loyalty/coin history load failed:", e.code, e.message);
-      }
-      
+      // loyaltyUsers/coinHistory are fetched only for authorized admins below (staffRole effect)
+      // to avoid permission-denied customer requests and duplicate startup reads.
       const ms = (await Promise.all(
         ["menu", "categories", "gallery", "offers", "loyaltyRules", "appSettings", "promotions"].map((n) => getDoc(doc(db, "settings", n)).catch(() => null))
       )).filter((s) => s && s.exists());
