@@ -196,7 +196,13 @@ const DEFAULT_CABIN_PRICING = {
   value: 10,
 };
 
-function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEnabled = true, parcelMarkupPercent = 10, onSaveParcelPricing, cabinPricing = DEFAULT_CABIN_PRICING, onSaveCabinPricing, showMenuImages = true, onSaveShowMenuImages }) {
+import {
+  CUSTOMER_APP_CONTROL_GROUPS,
+  DEFAULT_CUSTOMER_APP_CONFIG,
+  normalizeCustomerAppConfig,
+} from "../lib/customerAppConfig";
+
+function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEnabled = true, parcelMarkupPercent = 10, onSaveParcelPricing, cabinPricing = DEFAULT_CABIN_PRICING, onSaveCabinPricing, showMenuImages = true, onSaveShowMenuImages, customerAppConfig = DEFAULT_CUSTOMER_APP_CONFIG, onSaveCustomerAppConfig }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const [dietFilter, setDietFilter] = useState("all");
@@ -215,6 +221,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   const [selectedTypoIds, setSelectedTypoIds] = useState(() => new Set());
   const [priceDrafts, setPriceDrafts] = useState({});
   const [showImagesLocal, setShowImagesLocal] = useState(showMenuImages !== false);
+  const [customerConfigLocal, setCustomerConfigLocal] = useState(() => normalizeCustomerAppConfig(customerAppConfig));
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [showDeleteAll, setShowDeleteAll] = useState(false);
   const [deleteAllConfirmation, setDeleteAllConfirmation] = useState("");
@@ -234,6 +241,10 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   useEffect(() => {
     setShowImagesLocal(showMenuImages !== false);
   }, [showMenuImages]);
+
+  useEffect(() => {
+    setCustomerConfigLocal(normalizeCustomerAppConfig(customerAppConfig));
+  }, [customerAppConfig]);
 
   useEffect(() => {
     return onSnapshot(doc(db, "vendorSettings", "main"), (snapshot) => {
@@ -671,6 +682,50 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     }
   };
 
+  const toggleCustomerFeature = async (key, label) => {
+    if (busy) return;
+    const next = { ...customerConfigLocal, [key]: !customerConfigLocal[key] };
+    setBusy(`cust-cfg:${key}`);
+    setError("");
+    setNotice("");
+    try {
+      if (typeof onSaveCustomerAppConfig === "function") {
+        await onSaveCustomerAppConfig(next);
+      } else {
+        await setDoc(doc(db, "settings", "menu"), { customerAppConfig: next }, { merge: true });
+      }
+      setCustomerConfigLocal(next);
+      setNotice(`${label} turned ${next[key] ? "ON" : "OFF"} live on Customer App.`);
+    } catch (caught) {
+      console.error("Could not update customerAppConfig:", caught);
+      setError(`Could not update ${label}: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const resetAllCustomerFeaturesOn = async () => {
+    if (busy) return;
+    const next = { ...DEFAULT_CUSTOMER_APP_CONFIG };
+    setBusy("cust-cfg:all");
+    setError("");
+    setNotice("");
+    try {
+      if (typeof onSaveCustomerAppConfig === "function") {
+        await onSaveCustomerAppConfig(next);
+      } else {
+        await setDoc(doc(db, "settings", "menu"), { customerAppConfig: next }, { merge: true });
+      }
+      setCustomerConfigLocal(next);
+      setNotice("All Customer App features turned ON.");
+    } catch (caught) {
+      console.error("Could not reset customerAppConfig:", caught);
+      setError(`Could not reset Customer App Controls: ${caught.message || "Firestore error"}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const openCategoryMigrationPreview = () => {
     setError("");
     setNotice("");
@@ -1003,6 +1058,81 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
               {busy === "show-menu-images" ? "Saving…" : `Show Menu Images · ${showImagesLocal ? "ON" : "OFF"}`}
             </button>
           </div>
+        </section>
+
+        <section style={{ ...cardStyle, display: "grid", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <div>
+              <strong style={{ color: "#F8FAFC", fontSize: 14 }}>Customer App Controls (Live)</strong>
+              <div style={{ color: "#CBD5E1", fontSize: 11, marginTop: 3 }}>
+                Har customer app feature yahan se turant ON / OFF karein. Changes live Customer QR Menu &amp; Web App par sync hote hain.
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={busy !== ""}
+              onClick={() => void resetAllCustomerFeaturesOn()}
+              style={{ ...buttonStyle, background: C.cardAlt, borderColor: C.line, color: "#F8FAFC", fontSize: 12 }}
+            >
+              {busy === "cust-cfg:all" ? "Saving…" : "Turn All ON"}
+            </button>
+          </div>
+          {CUSTOMER_APP_CONTROL_GROUPS.map((group) => (
+            <div key={group.title} style={{ display: "grid", gap: 8 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#94A3B8" }}>
+                {group.title}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
+                {group.items.map((ctrl) => {
+                  const enabled = customerConfigLocal[ctrl.key] !== false;
+                  const savingThis = busy === `cust-cfg:${ctrl.key}`;
+                  return (
+                    <button
+                      key={ctrl.key}
+                      type="button"
+                      role="switch"
+                      aria-checked={enabled}
+                      disabled={busy !== ""}
+                      onClick={() => void toggleCustomerFeature(ctrl.key, ctrl.label)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        textAlign: "left",
+                        padding: "10px 12px",
+                        borderRadius: 12,
+                        border: `1px solid ${enabled ? C.green : C.line}`,
+                        background: enabled ? "rgba(22, 163, 74, 0.14)" : C.cardAlt,
+                        color: "#F8FAFC",
+                        cursor: busy !== "" ? "wait" : "pointer",
+                        opacity: busy !== "" && !savingThis ? 0.68 : 1,
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      <span style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: 12.5, color: "#F8FAFC" }}>{ctrl.label}</strong>
+                        <span style={{ display: "block", fontSize: 11, color: "#CBD5E1", marginTop: 2 }}>{ctrl.desc}</span>
+                      </span>
+                      <span
+                        style={{
+                          flexShrink: 0,
+                          padding: "4px 9px",
+                          borderRadius: 999,
+                          fontSize: 11,
+                          fontWeight: 800,
+                          background: enabled ? C.green : "#334155",
+                          color: "#fff",
+                        }}
+                      >
+                        {savingThis ? "…" : enabled ? "ON" : "OFF"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </section>
 
         <section style={{ ...cardStyle, display: "grid", gap: 10 }}>

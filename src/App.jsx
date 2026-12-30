@@ -63,6 +63,8 @@ import StampPunchCard from "./customer/StampPunchCard";
 import SmartOrderTracker from "./customer/SmartOrderTracker";
 import WalletCreditsView from "./customer/WalletCreditsView";
 import UpsellPairSheet from "./customer/UpsellPairSheet";
+import CustomerSidebarDrawer from "./customer/CustomerSidebarDrawer";
+import { DEFAULT_CUSTOMER_APP_CONFIG, normalizeCustomerAppConfig } from "./lib/customerAppConfig";
 import { formatOrderShortId, getActiveCouponCandidates, optimizeImageUrl } from "./customer/orderTracking";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
@@ -2933,7 +2935,8 @@ const openUpiApp = (amount, ref) => {
   window.location.href = url;
 };
 
-function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [], cabinPricing = DEFAULT_CABIN_PRICING, tableQrEntry = false, customerScreen = "order", onCustomerScreenChange = () => {}, showMenuImages = true }) {
+function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList, table, setTable, requestPinPrompt, settings, requestWaiter, loyaltyRules, loyaltyUsers, coinHistory, setOrdersState, categories, flashSaleItems, comboOffers, setMenuState, setLoyaltyRules, advanceStatus, coupons = [], cabinPricing = DEFAULT_CABIN_PRICING, tableQrEntry = false, customerScreen = "order", onCustomerScreenChange = () => {}, showMenuImages = true, customerAppConfig = DEFAULT_CUSTOMER_APP_CONFIG }) {
+  const appCfg = normalizeCustomerAppConfig(customerAppConfig);
   const [category, setCategory] = useState(categories[0] || "Thali");
   /* ENP-CAT-FIRST */ const [catPickerOpen, setCatPickerOpen] = useState(true);
   const [viewMode, setViewMode] = useViewMode();
@@ -4347,6 +4350,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               {RESTAURANT.name}
             </div>
           </div>
+          {appCfg.showVegToggle && (
           <button
             type="button"
             onClick={() => {
@@ -4371,6 +4375,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               <span className="h-2.5 w-2.5 rounded-full bg-white shadow-xs" />
             </span>
           </button>
+          )}
           {tableQrEntry && (
             <button
               type="button"
@@ -4407,6 +4412,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         {/* Menu sticky Veg / Non-veg pills + All dishes / Party combos tabs */}
         {(searchQuery.trim() || !catPickerOpen) && (
           <div className="mt-2.5 flex flex-col gap-2">
+            {appCfg.showVegToggle && (
             <div className="flex items-center gap-2 overflow-x-auto enp-hs">
               <button
                 type="button"
@@ -4454,6 +4460,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 Home
               </button>
             </div>
+            )}
+            {appCfg.showCombos && (
             <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F4F5F7] p-1">
               <button
                 type="button"
@@ -4480,25 +4488,28 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 Party combos
               </button>
             </div>
+            )}
           </div>
         )}
       </div>
 
+      {appCfg.showHeroBanner && (
       <CustomerHeroCard
         restaurantName={RESTAURANT.name}
         phone={RESTAURANT.phones[0]}
-        reviewUrl={GOOGLE_REVIEW_URL}
+        reviewUrl={appCfg.showReviewLink ? GOOGLE_REVIEW_URL : ""}
         table={table}
         fulfillmentMode={fulfillmentMode}
-        onOpenAi={() => setCustomerAssistantOpen(true)}
+        onOpenAi={appCfg.showAiAssistant ? () => setCustomerAssistantOpen(true) : undefined}
         onOpenOffers={() => setActiveModal("offers")}
-        onOpenWallet={() => setActiveModal("wallet")}
+        onOpenWallet={appCfg.showWalletView ? () => setActiveModal("wallet") : undefined}
         onCallWaiter={async () => {
           const ok = await requestWaiter(table, "Waiter requested from menu");
           if (ok) showToast(`🛎️ Waiter ko Table ${table} par bula diya hai!`, "success");
           else showToast("⚠️ Request nahi bhej paye, dubara try karein.", "error");
         }}
       />
+      )}
 
       {myActiveOrders.length > 0 && (
         <div className="flex gap-2 px-3.5 pt-3">
@@ -4522,7 +4533,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       )}
 
       {/* FEATURE-REORDER-PROMINENT */}
-      {isLoggedIn && myOrders.length > 0 && (
+      {appCfg.showOrderAgain && isLoggedIn && myOrders.length > 0 && (
         <div style={{ padding: "16px 14px 0" }}>
           <div style={{ fontSize: 16, fontWeight: 700, color: "#1F1F1F", marginBottom: 10, fontFamily: "Poppins, system-ui, sans-serif" }}>Order Again</div>
           <div className="enp-hs" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
@@ -4556,7 +4567,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       )}
 
-      {!searchQuery.trim() && comboOffers && comboOffers.filter((c) => c.active).length > 0 && (
+      {appCfg.showCombos && !searchQuery.trim() && comboOffers && comboOffers.filter((c) => c.active).length > 0 && (
         <div style={{ paddingTop: 16 }}>
           <div style={{ padding: "0 14px 10px", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, fontWeight: 700, color: "#1C1C1C" }}>Combo Offers</div>
           <div className="enp-hs" style={{ display: "flex", gap: 12, overflowX: "auto", padding: "0 14px 4px" }}>
@@ -4578,7 +4589,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       )}
 
-      {!searchQuery.trim() && flashSaleItems && flashSaleItems.filter((f) => f.active && (f.stock == null || f.stock > 0)).length > 0 && (
+      {appCfg.showFlashSale && !searchQuery.trim() && flashSaleItems && flashSaleItems.filter((f) => f.active && (f.stock == null || f.stock > 0)).length > 0 && (
         <div style={{ paddingTop: 16 }}>
           <div style={{ padding: "0 14px 10px", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, fontWeight: 700, color: "#E23744" }}>⚡ Flash Sale</div>
           <div className="enp-hs" style={{ display: "flex", gap: 12, overflowX: "auto", padding: "0 14px 4px" }}>
@@ -4618,7 +4629,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       )}
 
-      {!searchQuery.trim() && catPickerOpen && visibleCategoryCards.length > 0 && (
+      {appCfg.showCategoryStrip && !searchQuery.trim() && catPickerOpen && visibleCategoryCards.length > 0 && (
         <div className="pt-4">
           <div className="mb-2.5 flex items-baseline justify-between px-3.5">
             <div className="text-[15px] font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
@@ -4658,7 +4669,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
       {!searchQuery.trim() && (() => {
         const specialItems = (menu || []).filter((m) => m.available !== false && (m.isBestseller === true || m.featured === true || m.special === true || (flashSaleItems || []).some((f) => f.active && f.id === m.id))).slice(0, 8);
-        if (specialItems.length === 0 || !catPickerOpen) return null;
+        if (specialItems.length === 0 || !catPickerOpen || !appCfg.showRecommended) return null;
         return (
           <div className="px-3.5 pt-4">
             <div className="mb-2.5 flex items-baseline justify-between">
@@ -5005,7 +5016,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
 
         {/* Horizontal "Pair with" strip inside Menu */}
-        {(() => {
+        {appCfg.showPairWith && (() => {
           const pairItems = getSmartSuggestionPool(menu, cart).slice(0, 8);
           if (pairItems.length === 0) return null;
           return (
@@ -5059,6 +5070,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       </div>
 
+      {appCfg.showAiAssistant && (
       <CustomerAIAssistant
         menu={baseVisibleMenu.filter((item) => item.available !== false)}
         combos={comboOffers?.filter((combo) => combo.active) || []}
@@ -5098,6 +5110,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           if (combo) addComboToCart(combo);
         }}
       />
+      )}
 
       {aiSuggestion && !cartOpen && !activeModal && !customerAssistantOpen && (
         <div className="smooth-slide-up" style={{ position: 'fixed', bottom: cartCount > 0 ? 100 : 20, left: 16, right: 16, background: "#fff", color: "#1F1F1F", border: "1px solid #EEEEEE", padding: 14, borderRadius: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 4, boxShadow: "0 8px 24px rgba(31,31,31,0.12)" }}>
@@ -5138,43 +5151,35 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       )}
 
-      {showSidebar && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 80, display: "flex" }}>
-          <div style={{ width: "80%", maxWidth: 300, background: "#fff", color: "#1F1F1F", colorScheme: "light", height: "100%", padding: 16, display: "flex", flexDirection: "column", overflowY: "auto", borderRadius: "0 20px 20px 0" }} className="slide-right ep-customer-sidebar-panel">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 18, fontWeight: 600, color: "#1F1F1F" }}>Eat & Park</div>
-              <button onClick={() => setShowSidebar(false)} aria-label="Close menu" style={{ width: 44, height: 44, minHeight: 44, background: "#F4F4F5", border: "none", borderRadius: "50%", color: "#1F1F1F", fontSize: 18, cursor: "pointer" }}>✕</button>
-            </div>
-            <div className="ep-customer-sidebar-menu" style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1 }}>
-
-              <SidebarBtn icon={viewMode === "desktop" ? "📱" : "🖥️"} text={viewMode === "desktop" ? "App Mode" : "Desktop Mode"} onClick={() => { setViewMode(viewMode === "desktop" ? "app" : "desktop"); setShowSidebar(false); }} highlight={viewMode === "desktop"} />
-              <SidebarBtn icon="🖼️" text="Photo Gallery" onClick={() => { setShowSidebar(false); setActiveModal('gallery'); }} />
-              <SidebarBtn icon="📜" text="Order History" onClick={() => { setShowSidebar(false); setActiveModal('orderHistory'); }} />
-              <SidebarBtn icon="💳" text="Wallet & Credits" onClick={() => { setShowSidebar(false); setActiveModal('wallet'); }} />
-              <SidebarBtn icon="🪙" text="Coin History" onClick={() => { setShowSidebar(false); setActiveModal('coinHistory'); }} />
-              <SidebarBtn icon="🎁" text="Today's Offers" onClick={() => { setShowSidebar(false); setActiveModal('offers'); }} />
-              <SidebarBtn icon="🍽️" text="Table Booking" onClick={() => { setShowSidebar(false); setBookType("table"); setActiveModal('booking'); }} />
-              <SidebarBtn icon="🎉" text="Party Booking" onClick={() => { setShowSidebar(false); setBookType("party"); setActiveModal('booking'); }} />
-              <SidebarBtn icon="👑" text="VIP Loyalty" onClick={() => { setShowSidebar(false); setActiveModal('loyalty'); }} />
-              <SidebarBtn icon="⭐" text="Rate on Google" onClick={() => { setShowSidebar(false); window.open(GOOGLE_REVIEW_URL, '_blank'); }} />
-              {isLoggedIn && (
-                <div style={{ marginTop: 8, padding: 12, background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, textAlign: "center", fontSize: 12, color: "#6B6B6B", fontWeight: 600 }}>
-                  👤 {custName || "Guest"} · {custPhone}
-                </div>
-              )}
-              <SidebarBtn icon="🚪" text="Logout" onClick={handleLogout} />
-              {/* SIDEBAR-DEDUP-FIXED */}
-              <div style={{ marginTop: 12, padding: 12, background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, textAlign: 'center' }}>
-                <QRCodeSVG value={window.location.href} size={100} />
-                <p style={{ fontSize: 11, color: COLORS.textLight, marginTop: 6 }}>📲 Scan to order</p>
-              </div>
-              <SidebarBtn icon="💬" text="Chat with Restaurant" onClick={() => { setShowSidebar(false); setActiveOrderIdForChat(myActiveOrders[0]?.id || ('general_' + (custPhone || 'guest')));
- setActiveModal('chat'); }} />
-            </div>
-          </div>
-          <div style={{ flex: 1, background: "rgba(0,0,0,0.4)" }} onClick={() => { setShowSidebar(false); setCustomerTab("home"); }} />
-        </div>
-      )}
+      <CustomerSidebarDrawer
+        open={showSidebar}
+        restaurantName={RESTAURANT.name}
+        fulfillmentMode={fulfillmentMode}
+        table={table}
+        isLoggedIn={isLoggedIn}
+        custName={custName}
+        custPhone={custPhone}
+        balanceCoins={currentCoins}
+        viewMode={viewMode}
+        config={appCfg}
+        reviewUrl={GOOGLE_REVIEW_URL}
+        onClose={() => { setShowSidebar(false); setCustomerTab((c) => c === "more" ? "home" : c); }}
+        onToggleViewMode={() => { setViewMode(viewMode === "desktop" ? "app" : "desktop"); setShowSidebar(false); }}
+        onOpenGallery={() => { setShowSidebar(false); setActiveModal("gallery"); }}
+        onOpenOrderHistory={() => { setShowSidebar(false); setActiveModal("orderHistory"); }}
+        onOpenWallet={() => { setShowSidebar(false); setActiveModal("wallet"); }}
+        onOpenCoinHistory={() => { setShowSidebar(false); setActiveModal("coinHistory"); }}
+        onOpenOffers={() => { setShowSidebar(false); setActiveModal("offers"); }}
+        onOpenTableBooking={() => { setShowSidebar(false); setBookType("table"); setActiveModal("booking"); }}
+        onOpenPartyBooking={() => { setShowSidebar(false); setBookType("party"); setActiveModal("booking"); }}
+        onOpenLoyalty={() => { setShowSidebar(false); setActiveModal("loyalty"); }}
+        onOpenChat={() => {
+          setShowSidebar(false);
+          setActiveOrderIdForChat(myActiveOrders[0]?.id || ("general_" + (custPhone || "guest")));
+          setActiveModal("chat");
+        }}
+        onLogout={handleLogout}
+      />
 
       <nav className="ep-customer-tabs" aria-label="Customer sections">
         <button type="button" className={`ep-customer-tab ${customerTab === "home" ? "is-active" : ""}`} onClick={() => { setCustomerTab("home"); setCatPickerOpen(true); setCartOpen(false); setActiveModal(null); }}>
@@ -5209,6 +5214,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 </div>
                 <div className="flex-1 min-h-0 overflow-y-auto bg-[#F4F5F7] px-3.5 pb-4 pt-3" style={{ colorScheme: "light" }}>
                 {/* Loyalty / Wallet balance summary card */}
+                {appCfg.showWalletView && (
                 <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] px-3.5 py-2.5">
                   <div className="min-w-0">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">EatCoins & Wallet</div>
@@ -5224,6 +5230,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     Wallet ›
                   </button>
                 </div>
+                )}
 
                 {/* Items card */}
                 {cartItems.length === 0 ? (
@@ -5291,7 +5298,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     <button type="button" onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("delivery"); setOrderType("parcel"); }} className="ep-z-compact h-10 flex-1 cursor-pointer rounded-xl text-xs font-bold" style={{ border: `1.5px solid ${fulfillmentMode === "delivery" ? "#E23744" : "#E5E7EB"}`, background: fulfillmentMode === "delivery" ? "#FFF1F2" : "#F4F5F7", color: fulfillmentMode === "delivery" ? "#E23744" : "#1C1C1C" }}>🛵 Delivery</button>
                   </div>
                 </div>
-                {cartItems.length > 0 && (() => {
+                {appCfg.showPairWith && cartItems.length > 0 && (() => {
                   const suggestions = getSmartSuggestionPool(menu, cart).slice(0, 6);
                   if (suggestions.length === 0) return null;
                   return (
@@ -5371,7 +5378,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 <div className="mb-3 flex flex-col gap-2.5 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
                   <input type="text" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Your Name (optional)" : "Your Name *"} value={custName} onChange={(e) => setCustName(e.target.value)} style={cartFieldStyle} />
                   <input type="tel" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Phone (optional)" : "Phone *"} value={custPhone} onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} style={cartFieldStyle} />
-                  {custPhone.length >= 10 && (
+                  {appCfg.showLoyaltyCard && custPhone.length >= 10 && (
                     <StampPunchCard
                       stampCount={stampCount}
                       threshold={stampRewardThreshold}
@@ -5426,7 +5433,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   )}
                 </div>
 
-                {(coupons || []).some((c) => c.active) && (() => {
+                {appCfg.showCoupons && (coupons || []).some((c) => c.active) && (() => {
                   const todayKey = toLocalISODate(new Date());
                   const couponCards = getActiveCouponCandidates(coupons, subtotal, currentCoins, myOrderIds.length, todayKey);
                   return (
@@ -5471,7 +5478,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   );
                 })()}
 
-                {custPhone.length >= 10 && (
+                {appCfg.showLoyaltyCard && custPhone.length >= 10 && (
                   <div className="mb-3 rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] p-3.5 text-[#1C1C1C]">
                     <div className="mb-2.5 flex justify-between">
                       <div className="text-[15px] font-bold">🪙 EatCoins</div>
@@ -5502,6 +5509,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 </div>
 
                 {/* Quick tip pills (UI helper only; does not change checkout total) */}
+                {appCfg.showTipPills && (
                 <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-[12.5px] font-bold text-[#1C1C1C]">💛 Tip your server / rider</div>
@@ -5535,6 +5543,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     </div>
                   )}
                 </div>
+                )}
 
                 <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
                   <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">Payment Method</div>
@@ -9233,6 +9242,7 @@ function RestaurantApp() {
   const [menu, setMenuState] = useState(DEFAULT_MENU);
   const [cabinPricing, setCabinPricing] = useState(DEFAULT_CABIN_PRICING);
   const [showMenuImages, setShowMenuImages] = useState(true);
+  const [customerAppConfig, setCustomerAppConfig] = useState(DEFAULT_CUSTOMER_APP_CONFIG);
   const [unavail, setUnavail] = useState([]);
     const menuEff = useMemo(() => menu.map((m) => ({ ...m, available: !unavail.includes(m.id) })), [menu, unavail]);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -9526,6 +9536,7 @@ function RestaurantApp() {
         const menuSettings = snap.data();
         setCabinPricing(normalizeCabinPricing(menuSettings.cabinPricing));
         setShowMenuImages(typeof menuSettings.showMenuImages === "boolean" ? menuSettings.showMenuImages : true);
+        setCustomerAppConfig(normalizeCustomerAppConfig(menuSettings.customerAppConfig));
         const items = menuSettings.items;
         if (Array.isArray(items) && items.length > 0) setMenuState(items.map(withDishImage));
       }, (e) => console.error("menu listener:", e));
@@ -9881,7 +9892,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   
   {role === "customer" && (
     <div style={tableQrLandingActive ? { display: "none" } : undefined} aria-hidden={tableQrLandingActive}>
-      <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} cabinPricing={cabinPricing} tableQrEntry={tableQrEntry && !tableQrLandingActive} customerScreen={customerScreen} onCustomerScreenChange={changeCustomerScreen} showMenuImages={showMenuImages} /></ErrorBoundary>
+      <ErrorBoundary key="cust"><CustomerView menu={currentMenu} orders={orders} placeOrder={placeOrder} bookEvent={bookEvent} gallery={gallery} offersList={offersList} table={table} setTable={setTable} requestPinPrompt={requestPinPrompt} settings={settings} requestWaiter={requestWaiter} loyaltyRules={loyaltyRules} loyaltyUsers={loyaltyUsers} coinHistory={coinHistory} setOrdersState={setOrdersState} categories={currentCategories} flashSaleItems={validFlashSaleItems} comboOffers={validComboOffers} setMenuState={setMenuState} setLoyaltyRules={saveLoyaltyRules} advanceStatus={advanceStatus} coupons={coupons} cabinPricing={cabinPricing} tableQrEntry={tableQrEntry && !tableQrLandingActive} customerScreen={customerScreen} onCustomerScreenChange={changeCustomerScreen} showMenuImages={showMenuImages} customerAppConfig={customerAppConfig} /></ErrorBoundary>
     </div>
   )}
   {tableQrLandingActive && (

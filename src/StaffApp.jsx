@@ -61,6 +61,7 @@ import {
   normalizeCustomerPhone,
 } from "./lib/customerFeatures";
 import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "./lib/stampRewards";
+import { DEFAULT_CUSTOMER_APP_CONFIG, normalizeCustomerAppConfig } from "./lib/customerAppConfig";
 import { calcBillTotals, printBill as printReceipt } from "./billPrint";
 import {
   applyPartyDueInTransaction,
@@ -2795,6 +2796,7 @@ function StaffAppInner() {
   const [parcelMarkupEnabled, setParcelMarkupEnabled] = useState(true);
   const [parcelMarkupPercent, setParcelMarkupPercent] = useState(10);
   const [showMenuImages, setShowMenuImages] = useState(true);
+  const [customerAppConfig, setCustomerAppConfig] = useState(DEFAULT_CUSTOMER_APP_CONFIG);
   const [pushState, setPushState] = useState(() => getNotificationPermission());
   const [pushBusy, setPushBusy] = useState(false);
   const [cabinPricing, setCabinPricing] = useState({ enabled: false, cabinTables: [1, 2, 3, 4], adjustmentDirection: "increase", adjustmentType: "percent", value: 10 });
@@ -3014,6 +3016,11 @@ function StaffAppInner() {
     await setDoc(doc(db, "settings", "menu"), { showMenuImages: next }, { merge: true });
     setShowMenuImages(next);
   };
+  const saveCustomerAppConfig = async (nextConfig) => {
+    const normalized = normalizeCustomerAppConfig(nextConfig);
+    await setDoc(doc(db, "settings", "menu"), { customerAppConfig: normalized }, { merge: true });
+    setCustomerAppConfig(normalized);
+  };
   const saveParcelPricing = async (enabled, percent) => {
     const parsedPercent = Number(percent);
     if (!Number.isFinite(parsedPercent) || parsedPercent < 0 || parsedPercent > 100) {
@@ -3076,6 +3083,7 @@ function StaffAppInner() {
   const menuSettings = snap.exists() ? snap.data() : {};
   setParcelMarkupEnabled(typeof menuSettings.parcelMarkupEnabled === "boolean" ? menuSettings.parcelMarkupEnabled : true);
   setShowMenuImages(typeof menuSettings.showMenuImages === "boolean" ? menuSettings.showMenuImages : true);
+  setCustomerAppConfig(normalizeCustomerAppConfig(menuSettings.customerAppConfig));
   const configuredMarkup = Number(menuSettings.parcelMarkupPercent);
   setParcelMarkupPercent(menuSettings.parcelMarkupPercent != null && menuSettings.parcelMarkupPercent !== ""
     && Number.isFinite(configuredMarkup) ? Math.min(100, Math.max(0, configuredMarkup)) : 10);
@@ -3673,7 +3681,7 @@ function StaffAppInner() {
         {activeTab === "menu" && canManageMenu && (
           <>
             <button type="button" onClick={() => setMenuBookManagerOpen(true)} style={{ minHeight: 44, marginBottom: 12, padding: "11px 16px", border: "1px solid rgba(249,115,22,.55)", borderRadius: 10, background: "#1C1613", color: "#F6C96B", fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>📖 Menu Book Manager</button>
-            <Suspense fallback={<LazyViewFallback />}><MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} cabinPricing={cabinPricing} onSaveCabinPricing={saveCabinPricing} showMenuImages={showMenuImages} onSaveShowMenuImages={saveShowMenuImages} /></Suspense>
+            <Suspense fallback={<LazyViewFallback />}><MenuManager C={C} isMobile={isMobile} menu={menu} onMenuUpdate={setMenu} parcelMarkupEnabled={parcelMarkupEnabled} parcelMarkupPercent={parcelMarkupPercent} onSaveParcelPricing={saveParcelPricing} cabinPricing={cabinPricing} onSaveCabinPricing={saveCabinPricing} showMenuImages={showMenuImages} onSaveShowMenuImages={saveShowMenuImages} customerAppConfig={customerAppConfig} onSaveCustomerAppConfig={saveCustomerAppConfig} /></Suspense>
             {menuBookManagerOpen && <Suspense fallback={<LazyViewFallback />}><MenuBookManager onClose={() => setMenuBookManagerOpen(false)} /></Suspense>}
           </>
         )}

@@ -70,9 +70,11 @@ const CustomerHeroCard = memo(function CustomerHeroCard({
             💳 Wallet
           </button>
         )}
-        <button type="button" className="ep-cust-hero-chip ep-z-compact h-9" onClick={onOpenAi}>
-          ✨ Ask AI
-        </button>
+        {onOpenAi && (
+          <button type="button" className="ep-cust-hero-chip ep-z-compact h-9" onClick={onOpenAi}>
+            ✨ Ask AI
+          </button>
+        )}
         {phone && (
           <a href={`tel:${phone}`} className="ep-cust-hero-chip ep-z-compact h-9">
             📞 Call
