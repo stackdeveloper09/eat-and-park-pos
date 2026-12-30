@@ -1,5 +1,14 @@
 import { memo, useEffect, useState } from "react";
-import { DISH_PREFERENCE_CHIPS, hasInstructionChip, optimizeImageUrl, toggleInstructionChip } from "./orderTracking";
+import {
+  DISH_PREFERENCE_CHIPS,
+  formatItemRating,
+  hasInstructionChip,
+  isVegMenuItem,
+  optimizeImageUrl,
+  toggleInstructionChip,
+} from "./orderTracking";
+
+const RATING_LABELS = { 1: "Poor", 2: "Okay", 3: "Good", 4: "Tasty", 5: "Amazing!" };
 
 const DishDetailSheet = memo(function DishDetailSheet({
   item,
@@ -8,15 +17,22 @@ const DishDetailSheet = memo(function DishDetailSheet({
   formatPrice,
   showImage,
   notes,
+  userRating = 0,
+  onRateDish,
   onToggleNote,
   onSetQty,
   onClose,
 }) {
   const [selectedQty, setSelectedQty] = useState(Math.max(1, currentQty || 1));
+  const [draftStars, setDraftStars] = useState(userRating || 0);
+  const [ratingComment, setRatingComment] = useState("");
+  const [ratingSaving, setRatingSaving] = useState(false);
 
   useEffect(() => {
     setSelectedQty(Math.max(1, currentQty || 1));
-  }, [item?.id, currentQty]);
+    setDraftStars(userRating || 0);
+    setRatingComment("");
+  }, [item?.id, currentQty, userRating]);
 
   useEffect(() => {
     if (!item) return undefined;
@@ -32,11 +48,24 @@ const DishDetailSheet = memo(function DishDetailSheet({
   const imgSrc = optimizeImageUrl(item.image || item.imageUrl, 720);
   const unavailable = item.available === false;
   const totalPreview = displayPrice * selectedQty;
+  const vegFlag = isVegMenuItem(item);
+  const ratingBadge = formatItemRating(item) || (userRating > 0 ? `You: ${userRating} ★` : null);
 
   const handleConfirm = () => {
     if (unavailable) return;
     onSetQty(item.id, selectedQty);
     onClose();
+  };
+
+  const handleSubmitRating = async () => {
+    if (!onRateDish || draftStars < 1 || draftStars > 5 || ratingSaving) return;
+    setRatingSaving(true);
+    try {
+      const ok = await onRateDish(item, draftStars, ratingComment);
+      if (ok) setRatingComment("");
+    } finally {
+      setRatingSaving(false);
+    }
   };
 
   return (
@@ -72,30 +101,26 @@ const DishDetailSheet = memo(function DishDetailSheet({
               >
                 ×
               </button>
-              {item.veg !== undefined && (
-                <span
-                  className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold shadow-sm"
-                  style={{ color: item.veg ? "#1C9D49" : "#E23744" }}
-                >
-                  <span className={`ep-z-veg-badge${item.veg ? "" : " is-nonveg"}`} />
-                  {item.veg ? "Pure Veg" : "Non-Veg"}
-                </span>
-              )}
+              <span
+                className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold shadow-sm"
+                style={{ color: vegFlag ? "#1C9D49" : "#E23744" }}
+              >
+                <span className={`ep-z-veg-badge${vegFlag ? "" : " is-nonveg"}`} />
+                {vegFlag ? "Pure Veg" : "Non-Veg"}
+              </span>
             </div>
           )}
 
           <div className="px-4 pb-4 pt-4">
             {!showImage && (
               <div className="mb-2 flex items-center justify-between">
-                {item.veg !== undefined ? (
-                  <span
-                    className="inline-flex items-center gap-1.5 text-[11px] font-bold"
-                    style={{ color: item.veg ? "#1C9D49" : "#E23744" }}
-                  >
-                    <span className={`ep-z-veg-badge${item.veg ? "" : " is-nonveg"}`} />
-                    {item.veg ? "Pure Veg" : "Non-Veg"}
-                  </span>
-                ) : <span />}
+                <span
+                  className="inline-flex items-center gap-1.5 text-[11px] font-bold"
+                  style={{ color: vegFlag ? "#1C9D49" : "#E23744" }}
+                >
+                  <span className={`ep-z-veg-badge${vegFlag ? "" : " is-nonveg"}`} />
+                  {vegFlag ? "Pure Veg" : "Non-Veg"}
+                </span>
                 <button
                   type="button"
                   onClick={onClose}
@@ -118,9 +143,11 @@ const DishDetailSheet = memo(function DishDetailSheet({
                       ★ Bestseller
                     </span>
                   )}
-                  <span className="inline-flex items-center gap-1 rounded-md bg-[#1C9D49] px-1.5 py-0.5 text-[11px] font-bold text-white">
-                    4.4 ★
-                  </span>
+                  {ratingBadge && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#1C9D49] px-1.5 py-0.5 text-[11px] font-bold text-white">
+                      {ratingBadge}
+                    </span>
+                  )}
                   {item.portion && (
                     <span className="rounded-full bg-[#F4F5F7] px-2.5 py-0.5 text-[11px] font-semibold text-[#1C1C1C]">
                       {item.portion}
@@ -163,6 +190,63 @@ const DishDetailSheet = memo(function DishDetailSheet({
                 })}
               </div>
             </div>
+
+            {onRateDish && (
+              <div className="mt-4 rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[12.5px] font-bold text-[#1E3A8A]">
+                    ⭐ Rate this dish
+                  </div>
+                  {userRating > 0 && (
+                    <span className="rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[10.5px] font-bold text-[#15803D]">
+                      Rated {userRating}/5 ✓
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => {
+                    const active = draftStars >= star;
+                    return (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setDraftStars(star)}
+                        aria-label={`Rate ${star} star${star > 1 ? "s" : ""}`}
+                        className="ep-z-compact grid h-9 w-9 cursor-pointer place-items-center rounded-xl border-0 bg-white/80 text-xl transition active:scale-90"
+                        style={{ filter: active ? "none" : "grayscale(1) opacity(0.35)" }}
+                      >
+                        ⭐
+                      </button>
+                    );
+                  })}
+                  {draftStars > 0 && (
+                    <span className="ml-2 text-xs font-bold text-[#1E3A8A]">
+                      {RATING_LABELS[draftStars]}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={ratingComment}
+                  onChange={(e) => setRatingComment(e.target.value)}
+                  placeholder="Swad kaisa laga? Short review (optional)"
+                  className="mt-2.5 h-10 w-full rounded-xl border border-[#BFDBFE] bg-white px-3 text-xs text-[#1C1C1C] outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={draftStars < 1 || ratingSaving}
+                  onClick={handleSubmitRating}
+                  className="ep-z-compact ep-cust-press mt-2 h-10 w-full cursor-pointer rounded-xl border-0 text-xs font-bold text-white"
+                  style={{
+                    background: draftStars >= 1 ? "#1D4ED8" : "#9CA3AF",
+                    cursor: draftStars >= 1 && !ratingSaving ? "pointer" : "not-allowed",
+                  }}
+                >
+                  {ratingSaving ? "Submitting..." : userRating > 0 ? "Update Rating" : "Submit Rating"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

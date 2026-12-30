@@ -3075,6 +3075,13 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const [orderRating, setOrderRating] = useState(0);
   const [orderComment, setOrderComment] = useState("");
   const [ratingOrderId, setRatingOrderId] = useState("");
+  const [rateHistoryOrderId, setRateHistoryOrderId] = useState(null);
+  const [myDishRatings, setMyDishRatings] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("enp_dish_ratings") || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch { return {}; }
+  });
   const [favorites, setFavorites] = useLocalStorage('favorites', []);
   const [scheduleDate, setScheduleDate] = useState("");
   const [scheduleTime, setScheduleTime] = useState("");
@@ -4013,6 +4020,37 @@ const handleWaiterPinSubmit = async () => {
       showToast("Rating save nahi hui: " + (e.message || "error"), "error");
     }
   };
+
+  const submitDishRating = useCallback(async (item, stars, comment = "", orderId = "dish_rating") => {
+    const score = Number(stars);
+    if (!item?.id || !Number.isFinite(score) || score < 1 || score > 5) {
+      showToast("Pehle 1 se 5 stars chuno", "error");
+      return false;
+    }
+    try {
+      await addDoc(collection(db, "feedback"), {
+        orderId: String(orderId || "dish_rating").slice(0, 64),
+        table: Number(table) >= 1 && Number(table) <= 20 ? Number(table) : null,
+        rating: score,
+        comment: String(comment || "").trim().slice(0, 1000),
+        items: [{ itemId: item.id, name: item.name }],
+        customer: String(custName || "Customer").slice(0, 100),
+        phone: String(custPhone || "").slice(0, 20),
+        createdAt: Date.now(),
+      });
+      setMyDishRatings((prev) => {
+        const next = { ...prev, [item.id]: score };
+        try { localStorage.setItem("enp_dish_ratings", JSON.stringify(next)); } catch {}
+        return next;
+      });
+      showToast(`⭐ ${item.name} ko ${score}/5 rating di — Thank you!`, "success");
+      return true;
+    } catch (e) {
+      console.error("Dish rating save failed:", e);
+      showToast("Rating save nahi hui: " + (e.code || e.message || "error"), "error");
+      return false;
+    }
+  }, [table, custName, custPhone, showToast]);
 
   const handleApplyCoupon = (codeOverride) => {
     const rawCode = typeof codeOverride === "string" ? codeOverride : couponCode;
@@ -5098,7 +5136,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 const qty = getCartQty(cart[item.id]);
                 const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
                 const vegFlag = isVegMenuItem(item);
-                const ratingBadge = formatItemRating(item);
+                const myStars = myDishRatings[item.id] || 0;
+                const ratingBadge = formatItemRating(item) || (myStars > 0 ? `${myStars} ★` : null);
                 const subtitle = [vegFlag ? "Veg" : "Non-veg", item.portion].filter(Boolean).join(" · ");
                 return (
                   <article key={item.id} className="flex min-w-0 flex-col rounded-2xl border border-gray-100 bg-white p-2.5 shadow-xs">
@@ -5313,7 +5352,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             const fav = favorites.includes(item.id);
             const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
             const vegFlag = isVegMenuItem(item);
-            const ratingBadge = formatItemRating(item);
+            const myStars = myDishRatings[item.id] || 0;
+            const ratingBadge = formatItemRating(item) || (myStars > 0 ? `${myStars} ★` : null);
             return (
               <article
                 key={item.id}
@@ -6030,12 +6070,51 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                             <div style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 800, color: COLORS.copper }}>💰 {inr(orderTotal)}</div>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                               {!isCancelled && (<button onClick={() => reorderOrder(o)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 14, border: "1.5px solid #C2410C", background: "#fff", color: "#C2410C", fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>🔄 Reorder</button>)}
+                              {!isCancelled && (
+                                <button
+                                  type="button"
+                                  onClick={() => setRateHistoryOrderId((cur) => (cur === o.id ? null : o.id))}
+                                  style={{ minHeight: 44, padding: '0 12px', borderRadius: 14, border: "1.5px solid #2563EB", background: rateHistoryOrderId === o.id ? "#EEF4FF" : "#fff", color: "#2563EB", fontWeight: 600, fontSize: 12, cursor: 'pointer' }}
+                                >
+                                  ⭐ Rate Items
+                                </button>
+                              )}
                               <GoogleReviewButton variant="primary" size="sm" />
                               {o.status === "new" && (
                                 <button onClick={() => cancelOrder(o.id)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 14, border: "1.5px solid #B91C1C", background: "#fff", color: "#B91C1C", fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>❌ Cancel</button>
                               )}
                             </div>
                           </div>
+                          {!isCancelled && rateHistoryOrderId === o.id && (
+                            <div style={{ marginTop: 10, padding: 10, borderRadius: 12, background: "#EEF4FF", border: "1px solid #BFDBFE" }}>
+                              <div style={{ fontSize: 11.5, fontWeight: 700, color: "#1E3A8A", marginBottom: 8 }}>Har dish ko stars dein:</div>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                {(o.items || []).map((it, idx) => {
+                                  const dishId = it.itemId || it.id || it.name;
+                                  const currentStar = myDishRatings[dishId] || 0;
+                                  return (
+                                    <div key={`${dishId}-${idx}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "#fff", borderRadius: 10, padding: "6px 10px" }}>
+                                      <span style={{ fontSize: 12.5, fontWeight: 600, color: "#1C1C1C", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.name}</span>
+                                      <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+                                        {[1, 2, 3, 4, 5].map((star) => (
+                                          <button
+                                            key={star}
+                                            type="button"
+                                            className="ep-z-compact"
+                                            aria-label={`Rate ${it.name} ${star} stars`}
+                                            onClick={() => submitDishRating({ id: dishId, name: it.name }, star, "", o.id)}
+                                            style={{ width: 28, height: 28, minHeight: 28, padding: 0, border: "none", background: "transparent", cursor: "pointer", fontSize: 16, filter: currentStar >= star ? "none" : "grayscale(1) opacity(0.3)" }}
+                                          >
+                                            ⭐
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -6432,6 +6511,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 formatPrice={inr}
                 showImage={showMenuImages}
                 notes={notes}
+                userRating={myDishRatings[detailDish.id] || 0}
+                onRateDish={submitDishRating}
                 onToggleNote={setNotes}
                 onSetQty={handleSetQty}
                 onClose={() => setDetailDish(null)}
