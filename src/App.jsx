@@ -3081,6 +3081,9 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const [activeOrderIdForChat, setActiveOrderIdForChat] = useState(null);
   const [runningOrderId, setRunningOrderId] = useState(null);
   const [focusOrderId, setFocusOrderId] = useState(null);
+  const [locationSheetTab, setLocationSheetTab] = useState("table");
+  const [locLoading, setLocLoading] = useState(false);
+  const [locError, setLocError] = useState("");
   const [otpSending, setOtpSending] = useState(false);
   const [otpError, setOtpError] = useState("");
   const [otpNeedsLogout, setOtpNeedsLogout] = useState(false);
@@ -3943,16 +3946,42 @@ const handleWaiterPinSubmit = async () => {
   };
 
   const handleGetLocation = () => {
-    if (!navigator.geolocation) { showToast("Geolocation not supported", 'error'); return; }
-    showToast("📍 Fetching location...", 'info');
+    setLocError("");
+    if (!navigator.geolocation) {
+      const msg = "Aapke browser mein Geolocation supported nahi hai";
+      setLocError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    setLocLoading(true);
+    showToast("📍 Fetching current location...", 'info');
     navigator.geolocation.getCurrentPosition(
-      (position) => { 
-        const { latitude, longitude } = position.coords; 
-        setCustAddress(`Lat: ${latitude.toFixed(5)}, Lng: ${longitude.toFixed(5)}`); 
-        showToast("✅ GPS Location aagayi! Ab exact address likhein.", 'success'); 
+      (position) => {
+        const { latitude, longitude } = position.coords;
+        setCustAddress(`Lat: ${latitude.toFixed(5)}, Lng: ${longitude.toFixed(5)}`);
+        setLocError("");
+        setLocLoading(false);
+        showToast("✅ GPS Location aagayi! Ab exact address likhein.", 'success');
       },
-      () => { showToast("⚠️ Location permission block hai ya GPS off hai.", 'error'); }
+      (err) => {
+        const msg = err?.code === 1
+          ? "Location permission block hai — browser settings mein Allow karein"
+          : "GPS location nahi mili — GPS ON karke dubara try karein";
+        setLocError(msg);
+        setLocLoading(false);
+        showToast("⚠️ " + msg, 'error');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
+  };
+  const openTableLocationSheet = (tab = "table", autoFetchGps = false) => {
+    setLocationSheetTab(tab);
+    setLocError("");
+    setCartOpen(false);
+    setActiveModal("locationTable");
+    if (autoFetchGps && !custAddress) {
+      handleGetLocation();
+    }
   };
 
   const submitOrderRating = async (order) => {
@@ -4665,9 +4694,25 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             )}
           </button>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 text-[11px] font-semibold text-[#E23744]">
-              <span>📍</span>
-              <span className="truncate">{fulfillmentMode === "takeaway" ? "Takeaway" : fulfillmentMode === "delivery" ? "Home Delivery" : `Table ${table} · Dine-in`}</span>
+            <div className="flex items-center gap-1 text-[11.5px] font-semibold text-[#E23744]">
+              <button
+                type="button"
+                onClick={() => openTableLocationSheet("location", true)}
+                aria-label="Fetch current location"
+                title="Fetch current location"
+                className="ep-z-compact inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-[13px] active:scale-90 transition"
+              >
+                📍
+              </button>
+              <button
+                type="button"
+                onClick={() => openTableLocationSheet("table")}
+                aria-label="Change table or order mode"
+                className="ep-z-compact inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent p-0 text-[11.5px] font-bold text-[#E23744] active:opacity-75 transition"
+              >
+                <span className="truncate">{fulfillmentMode === "takeaway" ? "Takeaway" : fulfillmentMode === "delivery" ? (custExactAddress ? custExactAddress.slice(0, 22) : "Home Delivery") : `Table ${table} · Dine-in`}</span>
+                <span aria-hidden="true" className="shrink-0 text-[10px]">▾</span>
+              </button>
             </div>
             <div className="truncate text-[15px] font-bold leading-tight text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
               {RESTAURANT.name}
@@ -4823,6 +4868,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         reviewUrl={appCfg.showReviewLink ? GOOGLE_REVIEW_URL : ""}
         table={table}
         fulfillmentMode={fulfillmentMode}
+        onChangeTable={() => openTableLocationSheet("table")}
         onOpenAi={appCfg.showAiAssistant ? () => setCustomerAssistantOpen(true) : undefined}
         onOpenOffers={() => setActiveModal("offers")}
         onOpenWallet={appCfg.showWalletView ? () => setActiveModal("wallet") : undefined}
@@ -5500,6 +5546,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         config={appCfg}
         reviewUrl={GOOGLE_REVIEW_URL}
         onClose={() => { setShowSidebar(false); setCustomerTab((c) => c === "more" ? "home" : c); }}
+        onChangeTable={() => { setShowSidebar(false); openTableLocationSheet("table"); }}
         onOpenActiveOrder={() => {
           setShowSidebar(false);
           if (myActiveOrders[0]) setFocusOrderId(myActiveOrders[0].id);
@@ -5549,7 +5596,14 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 <div className="flex shrink-0 items-center justify-between gap-2.5 border-b border-gray-200 bg-white px-4 py-3">
                   <div>
                     <div className="text-[17px] font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>Your Cart</div>
-                    <div className="mt-0.5 text-[11px] font-medium text-[#6B7280]">{fulfillmentMode === "takeaway" ? "Takeaway" : fulfillmentMode === "delivery" ? "Home Delivery" : `Table ${table} · Dine-in`}</div>
+                    <button
+                      type="button"
+                      onClick={() => openTableLocationSheet("table")}
+                      className="ep-z-compact mt-0.5 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11.5px] font-semibold text-[#E23744]"
+                    >
+                      <span>📍 {fulfillmentMode === "takeaway" ? "Takeaway" : fulfillmentMode === "delivery" ? "Home Delivery" : `Table ${table} · Dine-in`}</span>
+                      <span aria-hidden="true">· Change ▾</span>
+                    </button>
                   </div>
                   <button type="button" onClick={() => setCartOpen(false)} aria-label="Close cart" className="ep-z-compact grid h-9 w-9 cursor-pointer place-items-center rounded-full border-0 bg-[#F4F5F7] text-lg text-[#1C1C1C]">×</button>
                 </div>
@@ -5962,10 +6016,245 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 tierName={loyaltyTier.name}
                 coinLogs={myCoinLogs}
                 coupons={coupons}
+                upiId={RESTAURANT.upiId}
+                restaurantName={RESTAURANT.name}
+                whatsapp={RESTAURANT.whatsapp}
+                custName={custName}
+                custPhone={custPhone}
+                table={table}
+                onPayUpi={openUpiApp}
+                onNotifyTopUp={async (amt) => {
+                  const safeTable = Number(table) >= 1 && Number(table) <= 20 ? Number(table) : 1;
+                  return requestWaiter(safeTable, `Wallet Top-up ₹${amt} UPI (${custPhone || custName || "Guest"})`.slice(0, 80));
+                }}
                 onApplyCoupon={(code) => { setCouponCode(code); handleApplyCoupon(code); }}
                 onShowToast={showToast}
                 onClose={() => setActiveModal(null)}
               />
+            )}
+
+            {activeModal === 'locationTable' && (
+              <div className="text-[#1C1C1C]">
+                <div className="mb-3.5 flex items-center justify-between border-b border-gray-100 pb-3">
+                  <div>
+                    <div className="text-lg font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
+                      {locationSheetTab === "location" ? "📍 Your Location" : "🍽️ Select Table / Mode"}
+                    </div>
+                    <div className="mt-0.5 text-[11.5px] text-[#6B7280]">
+                      {locationSheetTab === "location" ? "Fetch GPS & save delivery address" : "Change table number or switch order mode"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal(null)}
+                    aria-label="Close"
+                    className="ep-z-compact grid h-9 w-9 cursor-pointer place-items-center rounded-full border-0 bg-[#F4F5F7] text-lg text-[#1C1C1C]"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                {/* Switcher Tabs */}
+                <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl bg-[#F4F5F7] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setLocationSheetTab("table")}
+                    className="ep-z-compact h-9 cursor-pointer rounded-lg border-0 text-xs font-bold transition"
+                    style={{
+                      background: locationSheetTab === "table" ? "#fff" : "transparent",
+                      color: locationSheetTab === "table" ? "#E23744" : "#4B5563",
+                      boxShadow: locationSheetTab === "table" ? "0 1px 4px rgba(0,0,0,0.08)" : "none",
+                    }}
+                  >
+                    🍽️ Table &amp; Mode
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLocationSheetTab("location")}
+                    className="ep-z-compact h-9 cursor-pointer rounded-lg border-0 text-xs font-bold transition"
+                    style={{
+                      background: locationSheetTab === "location" ? "#fff" : "transparent",
+                      color: locationSheetTab === "location" ? "#E23744" : "#4B5563",
+                      boxShadow: locationSheetTab === "location" ? "0 1px 4px rgba(0,0,0,0.08)" : "none",
+                    }}
+                  >
+                    📍 Location (GPS)
+                  </button>
+                </div>
+
+                {locationSheetTab === "table" ? (
+                  <div>
+                    <div className="mb-3 grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setFulfillmentMode("dine_in"); setOrderType("dine_in"); if (!table || table === 0) setTable(1); showToast(`🍽️ Dine-in · Table ${table || 1}`, "success"); }}
+                        className="ep-z-compact h-10 cursor-pointer rounded-xl text-xs font-bold"
+                        style={{
+                          border: `1.5px solid ${fulfillmentMode === "dine_in" ? "#E23744" : "#E5E7EB"}`,
+                          background: fulfillmentMode === "dine_in" ? "#FFF1F2" : "#F4F5F7",
+                          color: fulfillmentMode === "dine_in" ? "#E23744" : "#1C1C1C",
+                        }}
+                      >
+                        🍽️ Dine-in
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; }
+                          setFulfillmentMode("takeaway"); setOrderType("parcel");
+                          setActiveModal(null);
+                          showToast("🛍️ Takeaway mode selected", "success");
+                        }}
+                        className="ep-z-compact h-10 cursor-pointer rounded-xl text-xs font-bold"
+                        style={{
+                          border: `1.5px solid ${fulfillmentMode === "takeaway" ? "#E23744" : "#E5E7EB"}`,
+                          background: fulfillmentMode === "takeaway" ? "#FFF1F2" : "#F4F5F7",
+                          color: fulfillmentMode === "takeaway" ? "#E23744" : "#1C1C1C",
+                        }}
+                      >
+                        🛍️ Takeaway
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; }
+                          setLocationSheetTab("location");
+                          if (!custAddress) handleGetLocation();
+                        }}
+                        className="ep-z-compact h-10 cursor-pointer rounded-xl text-xs font-bold"
+                        style={{
+                          border: `1.5px solid ${fulfillmentMode === "delivery" ? "#E23744" : "#E5E7EB"}`,
+                          background: fulfillmentMode === "delivery" ? "#FFF1F2" : "#F4F5F7",
+                          color: fulfillmentMode === "delivery" ? "#E23744" : "#1C1C1C",
+                        }}
+                      >
+                        🛵 Delivery
+                      </button>
+                    </div>
+
+                    <div className="mb-2 text-[11.5px] font-bold uppercase tracking-wider text-[#6B7280]">
+                      Select Table Number (1 – 20)
+                    </div>
+                    <div className="grid grid-cols-5 gap-2">
+                      {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => {
+                        const isSelected = fulfillmentMode === "dine_in" && Number(table) === n;
+                        const isCabin = Array.isArray(cabinPricing?.cabinTables) && cabinPricing.cabinTables.some((ct) => Number(ct) === n);
+                        return (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => {
+                              setTable(n);
+                              setFulfillmentMode("dine_in");
+                              setOrderType("dine_in");
+                              setActiveModal(null);
+                              showToast(`✅ Table ${n} selected!`, "success");
+                            }}
+                            className="ep-z-compact flex h-12 cursor-pointer flex-col items-center justify-center rounded-xl text-sm font-bold transition active:scale-95"
+                            style={{
+                              border: isSelected ? "2px solid #E23744" : "1px solid #E5E7EB",
+                              background: isSelected ? "#E23744" : "#fff",
+                              color: isSelected ? "#fff" : "#1C1C1C",
+                            }}
+                          >
+                            <span>T{n}</span>
+                            {isCabin && (
+                              <span className="text-[8.5px] font-semibold leading-none" style={{ color: isSelected ? "#FFE4E6" : "#2563EB" }}>
+                                Cabin
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    <button
+                      type="button"
+                      onClick={handleGetLocation}
+                      disabled={locLoading}
+                      className="ep-cust-press flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#1C9D49] text-sm font-bold text-white shadow-sm"
+                      style={{ opacity: locLoading ? 0.7 : 1 }}
+                    >
+                      <span>{locLoading ? "⏳" : "📍"}</span>
+                      <span>{locLoading ? "Fetching Current Location..." : "Fetch Current Location (GPS)"}</span>
+                    </button>
+
+                    {locError && (
+                      <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                        ⚠️ {locError}
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-bold text-[#4B5563]">GPS Coordinates</label>
+                      <input
+                        type="text"
+                        readOnly
+                        placeholder="Tap Fetch Current Location above"
+                        value={custAddress}
+                        style={cartFieldStyle}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-bold text-[#4B5563]">Exact Address (House No, Landmark, Area)</label>
+                      <textarea
+                        rows={2}
+                        placeholder="e.g. Pakri Chowk, Near SBI ATM, Ara"
+                        value={custExactAddress}
+                        onChange={(e) => setCustExactAddress(e.target.value)}
+                        style={{ ...cartFieldStyle, resize: "none" }}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-bold text-[#4B5563]">Pincode (6 digits)</label>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="802301"
+                        value={custPinCode}
+                        onChange={(e) => setCustPinCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        style={cartFieldStyle}
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!custAddress.trim() && !custExactAddress.trim()) {
+                          handleGetLocation();
+                          return;
+                        }
+                        if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; }
+                        setFulfillmentMode("delivery");
+                        setOrderType("parcel");
+                        setActiveModal(null);
+                        showToast("✅ Delivery location saved!", "success");
+                      }}
+                      className="ep-cust-press h-12 w-full cursor-pointer rounded-xl border-0 bg-[#E23744] text-sm font-bold text-white shadow-sm"
+                    >
+                      Save &amp; Use for Delivery
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFulfillmentMode("dine_in");
+                        setOrderType("dine_in");
+                        setActiveModal(null);
+                        showToast(`🍽️ Switched back to Table ${table || 1}`, "info");
+                      }}
+                      className="ep-z-compact h-10 w-full cursor-pointer rounded-xl border border-gray-200 bg-[#F4F5F7] text-xs font-semibold text-[#374151]"
+                    >
+                      Switch to Dine-in (Table {table || 1})
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
 
             {activeModal === 'coinHistory' && (<><CustomerModalHeader title="🪙 Coin History" onClose={() => setActiveModal(null)} />{myCoinLogs.length === 0 ? <div style={{ textAlign: 'center', padding: 40, color: "#6B6B6B" }}>No transactions</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{[...myCoinLogs].reverse().map((log, idx) => (<div key={idx} style={{ background: "#fff", border: "1px solid #EEEEEE", color: "#1F1F1F", padding: 12, borderRadius: 16, display: 'flex', justifyContent: 'space-between' }}><div><div style={{ fontWeight: 600, fontSize: 14 }}>{log.reason}</div><div style={{ fontSize: 11, color: "#6B6B6B" }}>{new Date(log.timestamp).toLocaleString('en-IN')}</div></div><div style={{ fontWeight: 600, color: log.coins > 0 ? "#15803D" : "#B91C1C" }}>{log.coins > 0 ? `+${log.coins}` : log.coins} 🪙</div></div>))}</div>}</>)}

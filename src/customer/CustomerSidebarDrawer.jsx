@@ -149,6 +149,7 @@ const CustomerSidebarDrawer = memo(function CustomerSidebarDrawer({
   config = {},
   reviewUrl,
   onClose,
+  onChangeTable,
   onOpenActiveOrder,
   onToggleViewMode,
   onOpenGallery,
@@ -351,10 +352,16 @@ const CustomerSidebarDrawer = memo(function CustomerSidebarDrawer({
           </div>
 
           <div className="ep-drawer-stats">
-            <span className="ep-drawer-pill">
+            <button
+              type="button"
+              onClick={onChangeTable}
+              className="ep-drawer-pill ep-z-compact"
+              style={{ cursor: onChangeTable ? "pointer" : "default" }}
+            >
               <span className="ep-drawer-pill__dot" />
               {modeLabel}
-            </span>
+              {onChangeTable && <span aria-hidden="true"> ▾</span>}
+            </button>
             {config.showWalletView !== false && (
               <span className="ep-drawer-pill is-gold">
                 🪙 {balanceCoins} pts
