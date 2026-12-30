@@ -2436,7 +2436,7 @@ await guardedOrderUpdate(billOrder, clean);
       // Waiter mode: koi print nahi — sirf save / KOT kitchen ko
       const saved = await saveBill({});
       if (!saved) return;
-      addDoc(collection(db, "auditLogs"), { orderId: saved.id, action: "save", by: (auth.currentUser && auth.currentUser.email) || "?", before: getOrderTotal(billOrder), after: saved.finalTotal, at: Date.now() }).catch(() => {});
+      addDoc(collection(db, "auditLogs"), { orderId: saved.id, action: "save", by: (auth.currentUser && auth.currentUser.uid) || "", byEmail: (auth.currentUser && auth.currentUser.email) || "?", before: getOrderTotal(billOrder), after: saved.finalTotal, at: Date.now() }).catch(() => {});
       onClose();
     } finally { setSaving(false); }
   };
@@ -3419,6 +3419,7 @@ const mine = orders.filter((o) => o.createdBy === uid && !o.waiter && !o.takenBy
         if (!snap.exists()) throw new Error("Order not found");
         const o = snap.data();
         if (o.status === "cancelled") throw new Error("Order cancelled hai");
+        if (o.paid || o.status === "served") throw new Error("Is order ka bill already ban chuka hai — naya order place karo");
         const baseKots = (o.kots?.length
           ? o.kots
           : [{ id: uid("kot"), kotNumber: 1, items: o.items, createdAt: o.createdAt, status: o.status }]
@@ -3439,7 +3440,7 @@ const mine = orders.filter((o) => o.createdBy === uid && !o.waiter && !o.takenBy
       /* WhatsApp band */
       setRunningOrderId(null);
       showToast("🍳 New KOT sent to kitchen!", "success");
-    } catch (e) { console.error(e); showToast("⚠️ Failed to add items", "error"); }
+    } catch (e) { console.error(e); showToast("⚠️ " + (e?.message || "Failed to add items"), "error"); }
   }, [showToast]);
   const addRunningItemsPrev = useCallback(async (orderId, newItems) => {
     try {
@@ -3459,7 +3460,7 @@ const mine = orders.filter((o) => o.createdBy === uid && !o.waiter && !o.takenBy
       const waText = `🍳 *RUNNING KOT* — Order #${orderId.slice(1, 5).toUpperCase()}\n${order.orderType === "parcel" ? "Parcel" : `Table ${order.table}`}\n` + taggedItems.map(i => `• ${i.qty}x ${i.name}`).join("\n") + `\n\nAdditional: ₹${addedTotal}`;
 /* WhatsApp band */      setRunningOrderId(null);
       showToast("🍳 New KOT sent to kitchen!", "success");
-    } catch (e) { console.error(e); showToast("⚠️ Failed to add items", "error"); }
+    } catch (e) { console.error(e); showToast("⚠️ " + (e?.message || "Failed to add items"), "error"); }
   }, [orders, showToast]);
   const addRunningItemsOld = useCallback(async (orderId, newItems) => {
     try {
@@ -6238,7 +6239,7 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
       const itemsSnapshot = billEditItems;
       if (mode === "paid" && saved.status === "ready") await advanceStatus(saved.id, "ready");
       setBillOrder(null);
-      addDoc(collection(db, "auditLogs"), { orderId: saved.id, action: mode, by: (auth.currentUser && auth.currentUser.email) || "?", before: getOrderTotal(billOrder), after: saved.finalTotal, at: Date.now() }).catch(() => {});
+      addDoc(collection(db, "auditLogs"), { orderId: saved.id, action: mode, by: (auth.currentUser && auth.currentUser.uid) || "", byEmail: (auth.currentUser && auth.currentUser.email) || "?", before: getOrderTotal(billOrder), after: saved.finalTotal, at: Date.now() }).catch(() => {});
       const doBill = () => { if (mode !== "save") printFinalBill(saved, itemsSnapshot); };
       if ((wasDraft && sendKot) || saved._ranKot) setTimeout(() => printKotSlip(saved, doBill), 200);
       else setTimeout(doBill, 200);
@@ -8891,7 +8892,7 @@ function RestaurantApp() {
       } catch (fsErr) {
         console.error("❌ Firestore error:", fsErr.code, fsErr.message);
         await signOut(auth);
-        if (fsErr.code === "Please contact to billing counter.") {
+        if (fsErr.code === "permission-denied") {
           alert("⚠️ Firestore rules staff collection ko block kar rahi hain.\nFirebase Console → Firestore → Rules check karo.");
         } else {
           alert("⚠️ Firestore error: " + fsErr.message);
@@ -9291,7 +9292,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   const bookEvent = async (booking) => { await setDoc(doc(db, "bookings", booking.id), booking); };
 
   const cancelOrderByStaff = async (orderId) => {
-    try { await updateDoc(doc(db, "orders", orderId), { status: "cancelled", cancelledAt: Date.now(), cancelledBy: "staff" }); addDoc(collection(db, "auditLogs"), { orderId, action: "cancel", by: (auth.currentUser && auth.currentUser.email) || "?", at: Date.now() }).catch(() => {});  } catch (e) { console.error(e); }
+    try { await updateDoc(doc(db, "orders", orderId), { status: "cancelled", cancelledAt: Date.now(), cancelledBy: "staff" }); addDoc(collection(db, "auditLogs"), { orderId, action: "cancel", by: (auth.currentUser && auth.currentUser.uid) || "", byEmail: (auth.currentUser && auth.currentUser.email) || "?", at: Date.now() }).catch(() => {});  } catch (e) { console.error(e); }
   };
 
   if (loading && tableQrLandingActive) {

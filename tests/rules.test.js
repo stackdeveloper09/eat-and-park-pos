@@ -222,6 +222,39 @@ describe("orders", () => {
     await assertFails(setDoc(doc(custDb, "orders/obad123servedst"), { ...baseOrder, id: "obad123servedst", table: 1, orderType: "dine_in", status: "served" }));
     await assertFails(setDoc(doc(custDb, "orders/obad123highdisc"), { ...baseOrder, id: "obad123highdisc", table: 1, orderType: "dine_in", discount: 90 }));
     await assertFails(setDoc(doc(custDb, "orders/obad123strtable"), { ...baseOrder, id: "obad123strtable", table: "4", orderType: "dine_in" }));
+
+    // Customer can append running KOT items to their own unpaid active order
+    const addedItem = { itemId: "samosa", name: "Samosa", price: 30, qty: 1, kotNumber: 2 };
+    await assertSucceeds(updateDoc(doc(custDb, `orders/${dineInId}`), {
+      kots: [
+        ...baseOrder.kots,
+        { id: "kot2", kotNumber: 2, items: [addedItem], createdAt: Date.now(), status: "new", isRunning: true },
+      ],
+      items: [...baseOrder.items, addedItem],
+      status: "new",
+      lastKotAt: Date.now(),
+    }));
+    // Customer cannot tamper with paid, lower totals, shrink items, or edit another user's order
+    await assertFails(updateDoc(doc(custDb, `orders/${dineInId}`), { paid: true }));
+    await assertFails(updateDoc(doc(custDb, `orders/${dineInId}`), {
+      kots: [...baseOrder.kots, { id: "kot3", kotNumber: 3, items: [addedItem], createdAt: Date.now(), status: "new", isRunning: true }, { id: "kot4", kotNumber: 4, items: [addedItem], createdAt: Date.now(), status: "new", isRunning: true }],
+      items: [...baseOrder.items, addedItem, addedItem],
+      finalTotal: 1,
+      status: "new",
+      lastKotAt: Date.now(),
+    }));
+    await assertFails(updateDoc(doc(custDb, `orders/${dineInId}`), {
+      kots: baseOrder.kots,
+      items: baseOrder.items,
+      status: "new",
+      lastKotAt: Date.now(),
+    }));
+    await assertFails(updateDoc(doc(as("otherCust"), `orders/${dineInId}`), {
+      kots: [...baseOrder.kots, { id: "kot3", kotNumber: 3, items: [addedItem], createdAt: Date.now(), status: "new", isRunning: true }, { id: "kot4", kotNumber: 4, items: [addedItem], createdAt: Date.now(), status: "new", isRunning: true }],
+      items: [...baseOrder.items, addedItem, addedItem],
+      status: "new",
+      lastKotAt: Date.now(),
+    }));
   });
   test("waiter cannot change total on paid order", () => assertFails(updateDoc(doc(as("w1"), "orders/paid1"), { finalTotal: 1 })));
   test("waiter can change status on paid order", () => assertSucceeds(updateDoc(doc(as("w1"), "orders/paid1"), { status: "served" })));

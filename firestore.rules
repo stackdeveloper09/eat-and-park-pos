@@ -923,7 +923,26 @@ service cloud.firestore {
             && resource.data.status == 'new' && resource.data.paid == false
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['status', 'cancelledAt', 'cancelledBy'])
-            && request.resource.data.status == 'cancelled');
+            && request.resource.data.status == 'cancelled')
+        || (signedIn() && resource.data.createdBy == request.auth.uid
+            && resource.data.get('paid', false) == false
+            && resource.data.status in ['new', 'preparing', 'ready']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['kots', 'items', 'status', 'lastKotAt', 'subtotal', 'finalTotal'])
+            && request.resource.data.status == 'new'
+            && request.resource.data.items is list
+            && request.resource.data.items.size() > resource.data.get('items', []).size()
+            && request.resource.data.items.size() <= 80
+            && request.resource.data.kots is list
+            && request.resource.data.kots.size() > resource.data.get('kots', []).size()
+            && request.resource.data.kots.size() <= 20
+            && request.resource.data.lastKotAt is int
+            && request.resource.data.get('subtotal', 0) is number
+            && request.resource.data.get('subtotal', 0) >= resource.data.get('subtotal', 0)
+            && request.resource.data.get('subtotal', 0) <= 100000
+            && request.resource.data.get('finalTotal', 0) is number
+            && request.resource.data.get('finalTotal', 0) >= resource.data.get('finalTotal', 0)
+            && request.resource.data.get('finalTotal', 0) <= 100000);
 
       allow delete: if isAdmin();
     }
