@@ -3960,10 +3960,113 @@ const handleWaiterPinSubmit = async () => {
           ? (fulfillmentMode === "dine_in" && rawTable === 0 ? 1 : rawTable)
           : 1);
 
+      const targetOrderType = fulfillmentMode === "dine_in" ? "dine_in" : "parcel";
+      const currentUid = auth.currentUser?.uid || "";
+      const existingCandidate = !isScheduled && currentUid
+        ? orders.find((o) => (
+          o.createdBy === currentUid
+          && !o.paid
+          && ["new", "preparing", "ready"].includes(o.status)
+          && o.orderType === targetOrderType
+          && Number(o.table) === orderTable
+          && (targetOrderType === "dine_in" || (o.fulfillmentMode || "takeaway") === fulfillmentMode)
+          && (fulfillmentMode !== "delivery" || String(o.customer?.exactAddress || "").trim() === String(custExactAddress || "").trim())
+          && Date.now() - (o.createdAt || 0) < 18 * 3600000
+          && (o.items || []).length + initialItems.length <= 80
+          && (o.kots || [{ kotNumber: 1 }]).length < 20
+        ))
+        : null;
+
+      if (existingCandidate) {
+        let mergedOrder = null;
+        let canMerge = true;
+        try {
+          await runTransaction(db, async (tx) => {
+            const ref = doc(db, "orders", existingCandidate.id);
+            const snap = await tx.get(ref);
+            if (!snap.exists()) { canMerge = false; return; }
+            const o = snap.data();
+            if (
+              o.createdBy !== currentUid
+              || o.paid
+              || !["new", "preparing", "ready"].includes(o.status)
+              || (o.items || []).length + initialItems.length > 80
+              || (o.kots || [{ kotNumber: 1 }]).length >= 20
+            ) {
+              canMerge = false;
+              return;
+            }
+            const baseKots = (o.kots?.length
+              ? o.kots
+              : [{ id: uid("kot"), kotNumber: 1, items: o.items || [], createdAt: o.createdAt, status: o.status }]
+            ).map(k => (k.status === "new" && o.status !== "new") ? { ...k, status: o.status } : k);
+            const nextNo = Math.max(...baseKots.map(k => k.kotNumber || 1)) + 1;
+            const now = Date.now();
+            const taggedItems = initialItems.map(it => ({ ...it, kotNumber: nextNo }));
+            const nextItems = [...(o.items || []), ...taggedItems];
+            const nextKots = [...baseKots, { id: uid("kot"), kotNumber: nextNo, items: taggedItems, createdAt: now, status: "new", isRunning: true }];
+            const effectiveGst = Number(o.gstRate) > 0 ? Number(o.gstRate) : CUSTOMER_GST_PCT;
+            const updatedBill = calcCustomerBillBreakdown({
+              items: nextItems,
+              couponDiscount: Number(o.couponDiscountAmount) || 0,
+              couponPct: Number(o.couponDiscountAmount) > 0 ? 0 : (Number(o.discount) || 0),
+              loyaltyDiscount: Number(o.loyaltyDiscount) || 0,
+              vipDiscount: Number(o.vipDiscount) || 0,
+              gstRate: effectiveGst,
+              deliveryFee: Number(o.deliveryFee) || 0,
+            });
+            const nextSubtotal = Math.min(100000, Math.max(Number(o.subtotal) || 0, updatedBill.subtotal));
+            const nextFinalTotal = Math.min(100000, Math.max(Number(o.finalTotal) || 0, updatedBill.finalTotal));
+            const patch = {
+              kots: nextKots,
+              items: nextItems,
+              subtotal: nextSubtotal,
+              finalTotal: nextFinalTotal,
+              status: "new",
+              lastKotAt: now,
+            };
+            tx.update(ref, patch);
+            mergedOrder = {
+              id: existingCandidate.id,
+              ...o,
+              ...patch,
+              gstRate: effectiveGst,
+              gstAmount: updatedBill.gstAmount,
+              cgst: updatedBill.cgst,
+              sgst: updatedBill.sgst,
+              mergedIntoExisting: true,
+              addedKotNumber: nextNo,
+            };
+          });
+        } catch (mergeErr) {
+          console.warn("Merge into running bill failed, creating new order:", mergeErr);
+          canMerge = false;
+        }
+
+        if (canMerge && mergedOrder) {
+          pendingOrderIdRef.current = null;
+          setOrdersState(prev => prev.some(x => x.id === mergedOrder.id)
+            ? prev.map(x => x.id === mergedOrder.id ? { ...x, ...mergedOrder } : x)
+            : [...prev, mergedOrder]);
+          setMyOrderIds(prev => prev.includes(mergedOrder.id) ? prev : [...prev, mergedOrder.id]);
+          if (paymentMethod === "upi") setTimeout(() => openUpiApp(mergedOrder.finalTotal, mergedOrder.id), 700);
+          consumeFlashStock(initialItems);
+          playNotificationSound();
+          sendPushNotification("🔔 Order Added to Running Bill", `Order #${mergedOrder.id.slice(1, 5)} · KOT #${mergedOrder.addedKotNumber} - ₹${mergedOrder.finalTotal}`);
+          setCart({});
+          lastPlacedOrderRef.current = mergedOrder;
+          setFocusOrderId(mergedOrder.id);
+          setNotes(""); setClaimedReward(null); setCartOpen(false); setActiveModal('orderSuccess');
+          setIsScheduled(false); setScheduleDate(""); setScheduleTime("");
+          showToast(`➕ Items existing bill mein add ho gaye (KOT #${mergedOrder.addedKotNumber})!`, 'success');
+          return;
+        }
+      }
+
       const order = {
         id: orderId,
         table: orderTable,
-        orderType: fulfillmentMode === "dine_in" ? "dine_in" : "parcel",
+        orderType: targetOrderType,
         fulfillmentMode,
         ...(cabinPricingActive ? {
           cabinPricingApplied: true,
@@ -4062,7 +4165,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       setIsProcessingPayment(false);
       submitLockRef.current = false;
     }
-  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, orderType, fulfillmentMode, table, cabinPricingActive, cabinPricing, customerCartLineTotal, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, customerBill, notes, menu, placeOrder, sendPushNotification, consumeFlashStock, showToast]);
+  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, custExactAddress, orderType, fulfillmentMode, table, orders, cabinPricingActive, cabinPricing, customerCartLineTotal, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, customerBill, notes, menu, placeOrder, setOrdersState, sendPushNotification, consumeFlashStock, showToast]);
 
   
  const handleBooking = async () => {
@@ -5755,9 +5858,17 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     <path d="m5 12.5 4.5 4.5L19 7" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </div>
-                <div style={{ color: "#15803D", fontSize: 18, fontWeight: 600 }}>Order Placed!</div>
+                <div style={{ color: "#15803D", fontSize: 18, fontWeight: 600 }}>
+                  {lastPlacedOrderRef.current.mergedIntoExisting
+                    ? `Added to Running Bill! (KOT #${lastPlacedOrderRef.current.addedKotNumber})`
+                    : "Order Placed!"}
+                </div>
                 <div style={{ marginTop: 8, color: "#1F1F1F", fontSize: 32, fontWeight: 700, lineHeight: 1.15 }}>{inr(lastPlacedOrderRef.current.finalTotal)}</div>
-                <div style={{ marginTop: 8, marginBottom: 20, color: "#6B6B6B", fontSize: 12 }}>Your kitchen order (KOT) is on its way to the chef</div>
+                <div style={{ marginTop: 8, marginBottom: 20, color: "#6B6B6B", fontSize: 12 }}>
+                  {lastPlacedOrderRef.current.mergedIntoExisting
+                    ? "Naye items aapke usi bill mein add ho gaye aur kitchen ko KOT bhej diya gaya"
+                    : "Your kitchen order (KOT) is on its way to the chef"}
+                </div>
 
                 <div style={{ padding: 18, marginBottom: 18, borderRadius: 16, background: "#FFF3EA", textAlign: "left" }}>
                   {lastPlacedOrderRef.current.id && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Order ID</span><strong style={{ color: "#1F1F1F", overflowWrap: "anywhere" }}>{formatOrderShortId(lastPlacedOrderRef.current.id, lastPlacedOrderRef.current.orderNumber)}</strong></div>}
@@ -6797,6 +6908,29 @@ function StaffView({ menu = [], orders, advanceStatus, requestPinPrompt, calls, 
     };
   }, []);
 
+
+  const prevKotMapRef = useRef(null);
+  useEffect(() => {
+    const curMap = new Map();
+    let hasRunningKotUpdate = false;
+    active.forEach(o => {
+      if (o.paid || o.status === "cancelled") return;
+      const kotCount = Array.isArray(o.kots) ? o.kots.length : 1;
+      const lastKotAt = Number(o.lastKotAt) || 0;
+      curMap.set(o.id, { kotCount, lastKotAt });
+      const prev = prevKotMapRef.current?.get(o.id);
+      if (prev && (kotCount > prev.kotCount || lastKotAt > prev.lastKotAt)) {
+        hasRunningKotUpdate = true;
+      }
+    });
+    if (prevKotMapRef.current !== null && hasRunningKotUpdate) {
+      playNotificationSound();
+      if ('Notification' in window && Notification.permission === 'granted') {
+        safeNotify('🔔 Running Order Updated!', { body: 'Customer ne existing bill mein naye items add kiye' });
+      }
+    }
+    prevKotMapRef.current = curMap;
+  }, [active]);
 
   useEffect(() => {
     if (newOrderCount > prevCountRef.current) {

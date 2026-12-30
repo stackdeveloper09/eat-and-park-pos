@@ -3172,7 +3172,7 @@ function StaffAppInner() {
   const clickSound = () => { try { const a = new Audio("data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmGgU7k9n1unEiBC13yO/eizEIHWq+8+OWT");
     a.volume = 0.15; a.play().catch(() => {}); } catch (e) {} };
 
-  const newCount = orders.filter(o => o.status === "new" && toMillis(o.createdAt) > Date.now() - FRESH_MS).length;
+  const newCount = orders.filter(o => o.status === "new" && Math.max(toMillis(o.createdAt), toMillis(o.lastKotAt)) > Date.now() - FRESH_MS).length;
   const parcelCount = orders.filter(isOpenParcel).length;
   /*P13*/ const prevReadyRef = useRef(null);
   useEffect(() => {
@@ -3189,24 +3189,67 @@ function StaffAppInner() {
   }, [orders]);
 
   useEffect(() => {
-    const fresh = orders.filter(o => o.status === "new" && toMillis(o.createdAt) > Date.now() - FRESH_MS);
-    const freshIds = fresh.map(o => o.id);
-    if (prevNewIdsRef.current === null) { prevNewIdsRef.current = freshIds; return; }
-    const prevSet = new Set(prevNewIdsRef.current);
-    const hasNew = freshIds.some(id => !prevSet.has(id));
-    if (hasNew) {
-      playSound();
-      fresh.forEach(o => {
-        if (prevSet.has(o.id)) return;
-        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-          try {
-            const vipLabel = o.customer?.isVip ? " 👑 VIP Elite" : "";
-            new Notification("New Order" + vipLabel, { body: (o.orderType === "parcel" ? "Parcel" : "Table " + o.table) + " - " + inr(o.finalTotal || 0) });
-          } catch (e) {}
-        }
+    const now = Date.now();
+    const currentMap = new Map();
+    orders.forEach(o => {
+      if (o.status === "cancelled" || o.paid) return;
+      currentMap.set(o.id, {
+        kotCount: Array.isArray(o.kots) ? o.kots.length : 1,
+        lastKotAt: toMillis(o.lastKotAt),
+        status: o.status,
       });
+    });
+
+    if (prevNewIdsRef.current === null) {
+      prevNewIdsRef.current = currentMap;
+      return;
     }
-    prevNewIdsRef.current = freshIds;
+
+    const prevMap = prevNewIdsRef.current instanceof Map ? prevNewIdsRef.current : new Map();
+    const newOrders = [];
+    const addedKotOrders = [];
+
+    orders.forEach(o => {
+      if (o.status === "cancelled" || o.paid) return;
+      const cur = currentMap.get(o.id);
+      const prev = prevMap.get(o.id);
+      if (!prev) {
+        if (o.status === "new" && toMillis(o.createdAt) > now - FRESH_MS) {
+          newOrders.push(o);
+        }
+      } else if (cur && (cur.kotCount > prev.kotCount || cur.lastKotAt > prev.lastKotAt)) {
+        addedKotOrders.push({ order: o, kotNumber: cur.kotCount });
+      }
+    });
+
+    if (newOrders.length > 0 || addedKotOrders.length > 0) {
+      playSound();
+    }
+
+    newOrders.forEach(o => {
+      const place = o.orderType === "parcel" ? "Parcel" : "Table " + o.table;
+      const vipLabel = o.customer?.isVip ? " 👑 VIP Elite" : "";
+      toast(`🛎️ New Order${vipLabel} — ${place} · ${inr(o.finalTotal || 0)}`, "info", { duration: 6000 });
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        try {
+          new Notification("New Order" + vipLabel, { body: place + " - " + inr(o.finalTotal || 0) });
+        } catch (e) {}
+      }
+    });
+
+    addedKotOrders.forEach(({ order: o, kotNumber }) => {
+      const place = o.orderType === "parcel" ? "Parcel" : "Table " + o.table;
+      const cust = o.customer?.name ? ` (${o.customer.name})` : "";
+      const body = `${place}${cust} ne doosra order / naye items add kiye! KOT #${kotNumber} · Bill ${inr(o.finalTotal || 0)}`;
+      toast(`🔔 ${body}`, "warning", { duration: 7500 });
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        try {
+          new Notification(`Running Order Updated (KOT #${kotNumber})`, { body });
+        } catch (e) {}
+      }
+    });
+
+    prevNewIdsRef.current = currentMap;
   }, [orders]);
 
   useEffect(() => {
@@ -4320,15 +4363,25 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
       ...config,
       table: Number(config.id),
       order: null,
+      orders: [],
       floor: config.floor || null,
     }]).filter(([id]) => Number.isFinite(id) && id > 0));
-    orders.filter(isOpenDineIn).forEach(order => {
-      const table = Number(order.table);
-      if (map.has(table)) {
-        const config = map.get(table);
-        map.set(table, { ...config, order, floor: config.floor || order.floor || null });
-      }
-    });
+    [...orders]
+      .filter(isOpenDineIn)
+      .sort((a, b) => toMillis(a.createdAt) - toMillis(b.createdAt))
+      .forEach(order => {
+        const table = Number(order.table);
+        if (map.has(table)) {
+          const config = map.get(table);
+          const nextOrders = [...config.orders, order];
+          map.set(table, {
+            ...config,
+            order: config.order || order,
+            orders: nextOrders,
+            floor: config.floor || order.floor || null,
+          });
+        }
+      });
     return Array.from(map.values()).map(table => {
       const ageMin = table.order ? metrics.durationMinutes(table.order) : 0;
       const heatColor = !table.order ? C.line
