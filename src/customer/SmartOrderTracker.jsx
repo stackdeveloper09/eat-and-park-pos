@@ -36,12 +36,12 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, paddingBottom: 12, borderBottom: "1px solid #eeeeee" }}>
+      <div className="mb-4 flex items-center justify-between border-b border-gray-100 pb-3">
         <div>
-          <div style={{ color: "#1f1f1f", fontSize: 18, fontWeight: 700, fontFamily: "Poppins, system-ui, sans-serif" }}>
+          <div className="text-lg font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
             Live Order Tracking
           </div>
-          <div style={{ fontSize: 11.5, color: "#6b6b6b", marginTop: 2 }}>
+          <div className="mt-0.5 text-[11.5px] text-[#6B7280]">
             Real-time kitchen updates
           </div>
         </div>
@@ -49,17 +49,17 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
           type="button"
           onClick={onClose}
           aria-label="Close tracking"
-          style={{ width: 40, height: 40, minHeight: 40, border: 0, borderRadius: "50%", background: "#f4f4f5", color: "#1f1f1f", fontSize: 18, cursor: "pointer" }}
+          className="ep-z-compact grid h-9 w-9 cursor-pointer place-items-center rounded-full border-0 bg-[#F4F5F7] text-lg text-[#1C1C1C]"
         >
           ×
         </button>
       </div>
 
       {(!orders || orders.length === 0) ? (
-        <div style={{ textAlign: "center", padding: "48px 20px", color: "#6b6b6b" }}>
-          <div style={{ fontSize: 44, marginBottom: 10 }}>😴</div>
-          <div style={{ fontWeight: 700, fontSize: 16, color: "#1f1f1f", marginBottom: 6 }}>Koi active order nahi hai</div>
-          <div style={{ fontSize: 13 }}>Aapke purane orders "Order History" mein dikhenge.</div>
+        <div className="px-5 py-12 text-center text-[#6B7280]">
+          <div className="mb-2.5 text-[44px]">😴</div>
+          <div className="mb-1.5 text-base font-bold text-[#1C1C1C]">Koi active order nahi hai</div>
+          <div className="text-[13px]">Aapke purane orders "Orders" mein dikhenge.</div>
         </div>
       ) : (
         orders.map((o) => {
@@ -79,37 +79,29 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
           return (
             <div
               key={o.id}
-              style={{
-                background: "#fff",
-                border: "1px solid #eeeeee",
-                borderRadius: 18,
-                padding: 16,
-                marginBottom: 16,
-                color: "#1f1f1f",
-                boxShadow: "0 6px 20px rgba(31,31,31,0.05)",
-              }}
+              className="mb-4 rounded-2xl border border-gray-100 bg-white p-4 text-[#1C1C1C] shadow-sm"
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 14 }}>
+              <div className="mb-3.5 flex items-start justify-between gap-2.5">
                 <div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: "#1f1f1f", fontFamily: "Poppins, system-ui, sans-serif" }}>
+                  <div className="text-lg font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
                     Order {formatOrderShortId(o.id, o.orderNumber)}
                   </div>
-                  <div style={{ fontSize: 12.5, color: "#6b6b6b", fontWeight: 600, marginTop: 3 }}>
+                  <div className="mt-0.5 text-[12.5px] font-semibold text-[#4B5563]">
                     {modeLabel}
                   </div>
-                  <div style={{ fontSize: 11.5, color: "#71717a", marginTop: 2 }}>
+                  <div className="mt-0.5 text-[11.5px] text-[#6B7280]">
                     {new Date(o.createdAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
                     {o.estimatedTime ? ` · Est. ~${o.estimatedTime} min` : ""}
                   </div>
                 </div>
-                <div style={{ background: "#fff3ea", padding: "6px 12px", borderRadius: 10, fontSize: 13, fontWeight: 700, color: "#c2410c", flexShrink: 0 }}>
+                <div className="shrink-0 rounded-xl bg-[#EEF4FF] px-3 py-1.5 text-[13px] font-bold text-[#E23744]">
                   {formatPrice(getOrderTotal(o))}
                 </div>
               </div>
 
               <div
                 className="ep-status-progress"
-                style={{ "--ep-primary": "#C2410C", "--ep-success": "#15803D", "--ep-border": "#D4D4D8", "--ep-surface": "#fff", "--ep-text-muted": "#6B6B6B" }}
+                style={{ "--ep-primary": "#E23744", "--ep-success": "#1C9D49", "--ep-border": "#D1D5DB", "--ep-surface": "#fff", "--ep-text-muted": "#6B7280" }}
                 role="progressbar"
                 aria-label="Order status"
                 aria-valuemin={1}
@@ -126,40 +118,31 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                 })}
               </div>
 
-              <div style={{ margin: "18px 0 12px", paddingLeft: 6 }}>
+              <div className="my-4 pl-1.5">
                 {steps.map((step, idx) => {
                   const isDone = idx < activeIndex;
                   const isCurrent = idx === activeIndex;
-                  const dotColor = isDone ? "#15803d" : isCurrent ? "#c2410c" : "#d4d4d8";
+                  const dotColor = isDone ? "#1C9D49" : isCurrent ? "#E23744" : "#D1D5DB";
                   return (
-                    <div key={step.id} style={{ display: "flex", gap: 14, position: "relative", paddingBottom: idx === steps.length - 1 ? 4 : 22 }}>
+                    <div key={step.id} className="relative flex gap-3.5" style={{ paddingBottom: idx === steps.length - 1 ? 4 : 22 }}>
                       {idx !== steps.length - 1 && (
-                        <div style={{ position: "absolute", left: 14, top: 30, bottom: 0, width: 2, background: isDone ? "#15803d" : "#e4e4e7", zIndex: 0 }} />
+                        <div className="absolute bottom-0 left-[14px] top-[30px] z-0 w-0.5" style={{ background: isDone ? "#1C9D49" : "#E5E7EB" }} />
                       )}
                       <div
-                        className={isCurrent ? "ep-cust-live-dot" : undefined}
+                        className={`z-10 flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-[13px]${isCurrent ? " ep-cust-live-dot" : ""}`}
                         style={{
-                          width: 30,
-                          height: 30,
-                          borderRadius: "50%",
-                          background: isDone ? "#15803d" : isCurrent ? "#fff3ea" : "#fff",
+                          background: isDone ? "#1C9D49" : isCurrent ? "#FFF1F2" : "#fff",
                           border: `2px solid ${dotColor}`,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          zIndex: 1,
-                          fontSize: 13,
-                          flexShrink: 0,
                         }}
                       >
-                        {isDone ? <span style={{ color: "#fff", fontWeight: 800 }}>✓</span> : step.icon}
+                        {isDone ? <span className="font-extrabold text-white">✓</span> : step.icon}
                       </div>
-                      <div style={{ paddingTop: 2 }}>
-                        <div style={{ fontSize: 13.5, fontWeight: 700, color: isDone || isCurrent ? "#1f1f1f" : "#71717a", lineHeight: 1.25 }}>
+                      <div className="pt-0.5">
+                        <div className="text-[13.5px] font-bold leading-snug" style={{ color: isDone || isCurrent ? "#1C1C1C" : "#6B7280" }}>
                           {step.label}
                         </div>
                         {isCurrent && (
-                          <div style={{ fontSize: 12, color: "#6b6b6b", marginTop: 3, lineHeight: 1.35 }}>
+                          <div className="mt-0.5 text-xs leading-snug text-[#4B5563]">
                             {step.desc}
                           </div>
                         )}
@@ -170,8 +153,8 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
               </div>
 
               {showServiceBar && (
-                <div style={{ borderTop: "1px dashed #e4e4e7", paddingTop: 12, marginTop: 8 }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: "#6b6b6b", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                <div className="mt-2 border-t border-dashed border-gray-200 pt-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
                     Need something at Table {o.table}?
                   </div>
                   <div className="ep-cust-service-grid">
@@ -183,7 +166,7 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                         disabled={sendingAction === action.id}
                         onClick={() => handleQuickAction(Number(o.table), action)}
                       >
-                        <span style={{ fontSize: 17 }}>{action.icon}</span>
+                        <span className="text-[17px]">{action.icon}</span>
                         <span>{sendingAction === action.id ? "Sent!" : action.label}</span>
                       </button>
                     ))}
@@ -192,16 +175,17 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
               )}
 
               {o.status === "served" && ratingOrderId !== o.id && (
-                <div style={{ background: "#fffaf5", border: "1px solid #fed7aa", borderRadius: 14, padding: 12, marginTop: 12 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6, color: "#1f1f1f" }}>Order kaisa laga? Rate karein</div>
-                  <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
+                <div className="mt-3 rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] p-3">
+                  <div className="mb-1.5 text-[13.5px] font-bold text-[#1C1C1C]">Order kaisa laga? Rate karein</div>
+                  <div className="mb-2 flex gap-1">
                     {[1, 2, 3, 4, 5].map((n) => (
                       <button
                         key={n}
                         type="button"
                         onClick={() => setOrderRating(n)}
                         aria-label={`${n} stars`}
-                        style={{ width: 42, height: 42, border: "none", background: "transparent", cursor: "pointer", fontSize: 24, filter: orderRating >= n ? "none" : "grayscale(1) opacity(.35)" }}
+                        className="ep-z-compact h-10 w-10 cursor-pointer border-0 bg-transparent text-2xl"
+                        style={{ filter: orderRating >= n ? "none" : "grayscale(1) opacity(.35)" }}
                       >
                         ⭐
                       </button>
@@ -216,25 +200,24 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                   <button
                     type="button"
                     onClick={() => submitOrderRating(o)}
-                    style={{ width: "100%", height: 48, border: "none", borderRadius: 14, background: "#c2410c", color: "#fff", fontWeight: 700, cursor: "pointer" }}
+                    className="h-11 w-full cursor-pointer rounded-xl border-0 bg-[#E23744] font-bold text-white"
                   >
                     Submit Rating
                   </button>
                 </div>
               )}
               {ratingOrderId === o.id && (
-                <div style={{ textAlign: "center", color: "#15803d", fontWeight: 700, fontSize: 12.5, marginTop: 12 }}>
+                <div className="mt-3 text-center text-[12.5px] font-bold text-[#1C9D49]">
                   ⭐ Rating submitted — thank you!
                 </div>
               )}
 
-              <div style={{ borderTop: "1px dashed #e4e4e7", paddingTop: 12, marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div className="mt-3.5 flex flex-wrap gap-2 border-t border-dashed border-gray-200 pt-3">
                 {canAddMore && (
                   <button
                     type="button"
                     onClick={() => onAddMoreItems(o.id)}
-                    className="ep-cust-press"
-                    style={{ flex: 1, minHeight: 44, background: "#c2410c", color: "#fff", border: "none", borderRadius: 14, padding: "0 12px", fontWeight: 700, cursor: "pointer", fontSize: 13 }}
+                    className="ep-cust-press h-11 flex-1 cursor-pointer rounded-xl border-0 bg-[#E23744] px-3 text-[13px] font-bold text-white"
                   >
                     + Add More Items
                   </button>
@@ -242,7 +225,7 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                 <button
                   type="button"
                   onClick={onClose}
-                  style={{ flex: 1, minHeight: 44, background: "#fff", color: "#c2410c", border: "1.5px solid #c2410c", borderRadius: 14, padding: "0 10px", fontWeight: 600, cursor: "pointer", fontSize: 13 }}
+                  className="h-11 flex-1 cursor-pointer rounded-xl border border-gray-300 bg-white px-2.5 text-[13px] font-semibold text-[#1C1C1C]"
                 >
                   Close
                 </button>
@@ -250,7 +233,7 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                   <button
                     type="button"
                     onClick={() => onCancelOrder(o.id)}
-                    style={{ flex: 1, minHeight: 44, background: "#fff", color: "#b91c1c", border: "1.5px solid #b91c1c", borderRadius: 14, padding: "0 10px", fontWeight: 600, cursor: "pointer", fontSize: 13 }}
+                    className="h-11 flex-1 cursor-pointer rounded-xl border border-[#E23744] bg-white px-2.5 text-[13px] font-semibold text-[#E23744]"
                   >
                     Cancel
                   </button>

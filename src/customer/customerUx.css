@@ -1,4 +1,7 @@
-/* Eat & Park — Customer UX Polish Styles (scoped with .ep-cust-*) */
+/* Eat & Park — Customer Zomato-style UI (Tailwind v4 utilities WITHOUT Preflight reset
+   so StaffApp, VendorPortal, AttendanceApp, and DeliveryApp remain untouched) */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
 
 @keyframes epCustPopIn {
   0% { transform: scale(0.92); opacity: 0; }
@@ -7,9 +10,9 @@
 }
 
 @keyframes epCustPulseRing {
-  0% { box-shadow: 0 0 0 0 rgba(194, 65, 12, 0.38); }
-  70% { box-shadow: 0 0 0 9px rgba(194, 65, 12, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(194, 65, 12, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(226, 55, 68, 0.38); }
+  70% { box-shadow: 0 0 0 9px rgba(226, 55, 68, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(226, 55, 68, 0); }
 }
 
 @keyframes epCustDotPulse {
@@ -27,14 +30,69 @@
   100% { background-position: 200% 0; }
 }
 
+/* Scope light Zomato palette inside customer app */
+.ep-customer-ui {
+  background: #f4f5f7;
+  color: #1c1c1c;
+  min-height: 100dvh;
+  color-scheme: light;
+}
+
+.ep-customer-ui .enp-hs {
+  scrollbar-width: none;
+}
+
+.ep-customer-ui .enp-hs::-webkit-scrollbar {
+  display: none;
+}
+
+/* Allow compact Zomato ADD/stepper buttons inside customer UI without theme.css 44px forcing */
+.ep-customer-ui .ep-z-compact {
+  min-height: 0;
+}
+
+/* Veg / Non-Veg square FSSAI badge */
+.ep-z-veg-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid #1c9d49;
+  background: #fff;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.ep-z-veg-badge::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #1c9d49;
+}
+
+.ep-z-veg-badge.is-nonveg {
+  border-color: #e23744;
+}
+
+.ep-z-veg-badge.is-nonveg::after {
+  border-radius: 1px;
+  background: #e23744;
+  transform: rotate(45deg);
+  width: 6px;
+  height: 6px;
+}
+
 .ep-cust-hero {
-  margin: 4px 14px 0;
+  margin: 10px 14px 0;
   padding: 14px;
-  border-radius: 20px;
-  background: linear-gradient(135deg, #fff7ed 0%, #fff3ea 52%, #fef2f2 100%);
-  border: 1px solid #fed7aa;
-  box-shadow: 0 6px 20px rgba(194, 65, 12, 0.08);
-  color: #1f1f1f;
+  border-radius: 16px;
+  background: #eef4ff;
+  border: 1px solid #d6e4ff;
+  box-shadow: 0 4px 14px rgba(28, 28, 28, 0.04);
+  color: #1c1c1c;
 }
 
 .ep-cust-status-pill {
@@ -70,9 +128,9 @@
   min-height: 36px;
   padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid #fed7aa;
+  border: 1px solid #d6e4ff;
   background: #fff;
-  color: #9a3412;
+  color: #1c1c1c;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -87,9 +145,9 @@
 }
 
 .ep-cust-hero-chip--primary {
-  background: #c2410c;
+  background: #e23744;
   color: #fff;
-  border-color: #c2410c;
+  border-color: #e23744;
 }
 
 .ep-cust-press {
@@ -125,16 +183,17 @@
 }
 
 .ep-cust-upsell-card {
-  min-width: 148px;
-  max-width: 148px;
+  min-width: 152px;
+  max-width: 152px;
   flex-shrink: 0;
   padding: 10px;
-  border-radius: 14px;
-  border: 1px solid #eeeeee;
-  background: #fafafa;
+  border-radius: 16px;
+  border: 1px solid #eceef2;
+  background: #fff;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  box-shadow: 0 2px 8px rgba(28, 28, 28, 0.04);
 }
 
 .ep-cust-coupon-rail {
@@ -150,12 +209,12 @@
 }
 
 .ep-cust-coupon-pill {
-  min-width: 185px;
+  min-width: 190px;
   flex-shrink: 0;
   padding: 10px 12px;
   border-radius: 14px;
-  border: 1.5px dashed #fdba74;
-  background: #fff7ed;
+  border: 1.5px dashed #93b4f8;
+  background: #eef4ff;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -166,26 +225,26 @@
 
 .ep-cust-coupon-pill.is-applied {
   border-style: solid;
-  border-color: #15803d;
+  border-color: #1c9d49;
   background: #ecfdf5;
 }
 
 .ep-cust-coupon-pill.is-locked {
   border-color: #e4e4e7;
-  background: #f4f4f5;
+  background: #f4f5f7;
   opacity: 0.78;
 }
 
 .ep-cust-punch-card {
   padding: 12px;
   border-radius: 16px;
-  border: 1px solid #fdba74;
-  background: linear-gradient(135deg, #fff7ed 0%, #fffbeb 100%);
+  border: 1px solid #d6e4ff;
+  background: #eef4ff;
 }
 
 .ep-cust-punch-card.is-ready {
-  border-color: #f97316;
-  background: linear-gradient(110deg, #fff7ed 0%, #fef3c7 45%, #fff7ed 100%);
+  border-color: #e23744;
+  background: linear-gradient(110deg, #fff1f2 0%, #eef4ff 50%, #fff1f2 100%);
   background-size: 200% 100%;
   animation: epCustShimmer 3.2s linear infinite;
 }
@@ -206,17 +265,17 @@
   place-items: center;
   font-size: 13px;
   font-weight: 800;
-  border: 1.5px dashed #fdba74;
+  border: 1.5px dashed #93b4f8;
   background: #fff;
-  color: #a8a29e;
+  color: #6b7280;
   transition: transform 0.18s ease, background 0.18s ease;
 }
 
 .ep-cust-stamp.is-filled {
-  border: 1.5px solid #c2410c;
-  background: #c2410c;
+  border: 1.5px solid #1c9d49;
+  background: #1c9d49;
   color: #fff;
-  box-shadow: 0 3px 10px rgba(194, 65, 12, 0.28);
+  box-shadow: 0 3px 10px rgba(28, 157, 73, 0.28);
 }
 
 .ep-cust-chip-row {
@@ -230,17 +289,17 @@
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid #e4e4e7;
-  background: #f4f4f5;
-  color: #1f1f1f;
+  background: #f4f5f7;
+  color: #1c1c1c;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .ep-cust-pref-chip.is-active {
-  border-color: #c2410c;
-  background: #fff3ea;
-  color: #c2410c;
+  border-color: #e23744;
+  background: #fff1f2;
+  color: #e23744;
 }
 
 .ep-cust-service-grid {
@@ -259,9 +318,9 @@
   min-height: 58px;
   padding: 8px 4px;
   border-radius: 14px;
-  border: 1px solid #fed7aa;
-  background: #fffaf5;
-  color: #7c2d12;
+  border: 1px solid #d6e4ff;
+  background: #eef4ff;
+  color: #1c1c1c;
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;

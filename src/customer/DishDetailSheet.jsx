@@ -45,144 +45,106 @@ const DishDetailSheet = memo(function DishDetailSheet({
       aria-modal="true"
       aria-label={item.name}
       onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 170,
-        background: "rgba(0, 0, 0, 0.45)",
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-      }}
+      className="fixed inset-0 z-[170] flex items-end justify-center bg-black/50"
     >
       <div
-        className="ep-cust-sheet"
+        className="ep-cust-sheet flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-3xl bg-white text-[#1C1C1C] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "100%",
-          maxWidth: 460,
-          maxHeight: "88dvh",
-          background: "#fff",
-          color: "#1f1f1f",
-          borderRadius: "24px 24px 0 0",
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-          boxShadow: "0 -12px 40px rgba(0, 0, 0, 0.18)",
-        }}
       >
-        <div style={{ overflowY: "auto", flex: "1 1 auto" }}>
+        <div className="flex-1 overflow-y-auto">
           {showImage && (
-            <div style={{ position: "relative", width: "100%", height: 220, background: "#f4f4f5", display: "grid", placeItems: "center" }}>
+            <div className="relative grid h-[220px] w-full place-items-center bg-[#F4F5F7]">
               {imgSrc ? (
                 <img
                   src={imgSrc}
                   alt={item.name}
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  className="h-full w-full object-cover"
                   onError={(e) => { e.currentTarget.style.display = "none"; }}
                 />
               ) : (
-                <span style={{ fontSize: 56 }}>🍽️</span>
+                <span className="text-[56px]">🍽️</span>
               )}
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close dish details"
-                style={{
-                  position: "absolute",
-                  top: 12,
-                  right: 12,
-                  width: 40,
-                  height: 40,
-                  borderRadius: "50%",
-                  border: "none",
-                  background: "rgba(255,255,255,0.92)",
-                  color: "#1f1f1f",
-                  fontSize: 20,
-                  cursor: "pointer",
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.14)",
-                }}
+                className="ep-z-compact absolute right-3 top-3 grid h-9 w-9 cursor-pointer place-items-center rounded-full border-0 bg-white/95 text-xl font-medium text-[#1C1C1C] shadow-md"
               >
                 ×
               </button>
               {item.veg !== undefined && (
                 <span
-                  style={{
-                    position: "absolute",
-                    bottom: 12,
-                    left: 12,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "5px 10px",
-                    borderRadius: 999,
-                    background: "rgba(255,255,255,0.94)",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: item.veg ? "#15803d" : "#b91c1c",
-                  }}
+                  className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold shadow-sm"
+                  style={{ color: item.veg ? "#1C9D49" : "#E23744" }}
                 >
-                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: item.veg ? "#15803d" : "#b91c1c" }} />
+                  <span className={`ep-z-veg-badge${item.veg ? "" : " is-nonveg"}`} />
                   {item.veg ? "Pure Veg" : "Non-Veg"}
                 </span>
               )}
             </div>
           )}
 
-          <div style={{ padding: "18px 18px 14px" }}>
+          <div className="px-4 pb-4 pt-4">
             {!showImage && (
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <div className="mb-2 flex items-center justify-between">
                 {item.veg !== undefined ? (
-                  <span style={{ fontSize: 11, fontWeight: 700, color: item.veg ? "#15803d" : "#b91c1c" }}>
-                    {item.veg ? "● Pure Veg" : "● Non-Veg"}
+                  <span
+                    className="inline-flex items-center gap-1.5 text-[11px] font-bold"
+                    style={{ color: item.veg ? "#1C9D49" : "#E23744" }}
+                  >
+                    <span className={`ep-z-veg-badge${item.veg ? "" : " is-nonveg"}`} />
+                    {item.veg ? "Pure Veg" : "Non-Veg"}
                   </span>
                 ) : <span />}
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Close dish details"
-                  style={{ width: 38, height: 38, borderRadius: "50%", border: "1px solid #eeeeee", background: "#f4f4f5", fontSize: 18, cursor: "pointer" }}
+                  className="ep-z-compact grid h-9 w-9 cursor-pointer place-items-center rounded-full border border-gray-200 bg-[#F4F5F7] text-lg text-[#1C1C1C]"
                 >
                   ×
                 </button>
               </div>
             )}
 
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 style={{ margin: 0, fontFamily: "Poppins, system-ui, sans-serif", fontSize: 20, fontWeight: 700, color: "#1f1f1f", lineHeight: 1.25 }}>
+                <h3 className="m-0 text-xl font-bold leading-snug text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
                   {item.name}
                 </h3>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 6 }}>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   {item.isBestseller && (
-                    <span style={{ padding: "3px 9px", borderRadius: 999, background: "#fff3ea", color: "#c2410c", fontSize: 11, fontWeight: 700 }}>
+                    <span className="rounded-full bg-[#EEF4FF] px-2.5 py-0.5 text-[11px] font-bold text-[#2563EB]">
                       ★ Bestseller
                     </span>
                   )}
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#1C9D49] px-1.5 py-0.5 text-[11px] font-bold text-white">
+                    4.4 ★
+                  </span>
                   {item.portion && (
-                    <span style={{ padding: "3px 9px", borderRadius: 999, background: "#f4f4f5", color: "#1f1f1f", fontSize: 11, fontWeight: 600 }}>
+                    <span className="rounded-full bg-[#F4F5F7] px-2.5 py-0.5 text-[11px] font-semibold text-[#1C1C1C]">
                       {item.portion}
                     </span>
                   )}
                   {item.category && (
-                    <span style={{ fontSize: 12, color: "#6b6b6b", fontWeight: 500 }}>{item.category}</span>
+                    <span className="text-xs font-medium text-[#6B7280]">{item.category}</span>
                   )}
                 </div>
               </div>
-              <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 20, fontWeight: 700, color: "#c2410c", flexShrink: 0 }}>
+              <div className="shrink-0 text-xl font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
                 {formatPrice(displayPrice)}
               </div>
             </div>
 
             {item.desc && (
-              <p style={{ margin: "12px 0 0", fontSize: 13.5, lineHeight: 1.55, color: "#52525b" }}>
+              <p className="mt-3 text-[13.5px] leading-relaxed text-[#4B5563]">
                 {item.desc}
               </p>
             )}
 
-            <div style={{ marginTop: 18 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "#6b6b6b", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8 }}>
-                Customize taste (optional)
+            <div className="mt-4">
+              <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                Add cooking instructions (optional)
               </div>
               <div className="ep-cust-chip-row">
                 {DISH_PREFERENCE_CHIPS.map((chip) => {
@@ -191,7 +153,7 @@ const DishDetailSheet = memo(function DishDetailSheet({
                     <button
                       key={chip}
                       type="button"
-                      className={`ep-cust-pref-chip${active ? " is-active" : ""}`}
+                      className={`ep-cust-pref-chip ep-z-compact${active ? " is-active" : ""}`}
                       aria-pressed={active}
                       onClick={() => onToggleNote(toggleInstructionChip(notes, chip))}
                     >
@@ -205,32 +167,25 @@ const DishDetailSheet = memo(function DishDetailSheet({
         </div>
 
         <div
-          style={{
-            flexShrink: 0,
-            padding: "12px 16px calc(14px + env(safe-area-inset-bottom))",
-            borderTop: "1px solid #eeeeee",
-            background: "#fff",
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-          }}
+          className="flex shrink-0 items-center gap-3 border-t border-gray-100 bg-white px-4 pt-3"
+          style={{ paddingBottom: "calc(14px + env(safe-area-inset-bottom))" }}
         >
           {!unavailable && (
-            <div style={{ display: "flex", alignItems: "center", border: "1.5px solid #c2410c", borderRadius: 14, height: 50, overflow: "hidden", flexShrink: 0 }}>
+            <div className="flex h-12 shrink-0 items-center overflow-hidden rounded-xl border border-[#E23744] bg-[#FFF1F2]">
               <button
                 type="button"
                 aria-label="Decrease quantity"
                 onClick={() => setSelectedQty((q) => Math.max(1, q - 1))}
-                style={{ width: 42, height: "100%", border: 0, background: "#fff", color: "#c2410c", fontSize: 20, fontWeight: 700, cursor: "pointer" }}
+                className="h-full w-10 cursor-pointer border-0 bg-transparent text-xl font-bold text-[#E23744]"
               >
                 −
               </button>
-              <strong style={{ minWidth: 28, textAlign: "center", fontSize: 15, color: "#1f1f1f" }}>{selectedQty}</strong>
+              <strong className="min-w-[26px] text-center text-[15px] font-bold text-[#1C1C1C]">{selectedQty}</strong>
               <button
                 type="button"
                 aria-label="Increase quantity"
                 onClick={() => setSelectedQty((q) => Math.min(20, q + 1))}
-                style={{ width: 42, height: "100%", border: 0, background: "#fff", color: "#c2410c", fontSize: 20, fontWeight: 700, cursor: "pointer" }}
+                className="h-full w-10 cursor-pointer border-0 bg-transparent text-xl font-bold text-[#E23744]"
               >
                 +
               </button>
@@ -240,22 +195,16 @@ const DishDetailSheet = memo(function DishDetailSheet({
             type="button"
             disabled={unavailable}
             onClick={handleConfirm}
-            className="ep-cust-press"
+            className="ep-cust-press h-12 flex-1 rounded-xl border-0 text-[15px] font-bold"
             style={{
-              flex: 1,
-              height: 50,
-              border: 0,
-              borderRadius: 14,
-              background: unavailable ? "#e4e4e7" : "#c2410c",
-              color: unavailable ? "#71717a" : "#fff",
-              fontSize: 15,
-              fontWeight: 700,
+              background: unavailable ? "#E5E7EB" : "#E23744",
+              color: unavailable ? "#6B7280" : "#fff",
               cursor: unavailable ? "not-allowed" : "pointer",
             }}
           >
             {unavailable
               ? "Currently Out of Stock"
-              : `${currentQty > 0 ? "Update Cart" : "Add to Order"} · ${formatPrice(totalPreview)}`}
+              : `${currentQty > 0 ? "Update item" : "Add item"} · ${formatPrice(totalPreview)}`}
           </button>
         </div>
       </div>

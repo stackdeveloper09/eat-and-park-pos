@@ -61,6 +61,8 @@ import CustomerHeroCard from "./customer/CustomerHeroCard";
 import DishDetailSheet from "./customer/DishDetailSheet";
 import StampPunchCard from "./customer/StampPunchCard";
 import SmartOrderTracker from "./customer/SmartOrderTracker";
+import WalletCreditsView from "./customer/WalletCreditsView";
+import UpsellPairSheet from "./customer/UpsellPairSheet";
 import { formatOrderShortId, getActiveCouponCandidates, optimizeImageUrl } from "./customer/orderTracking";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
@@ -2972,6 +2974,10 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [vegOnly, setVegOnly] = useState(false);
+  const [nonVegOnly, setNonVegOnly] = useState(false);
+  const [menuTabScope, setMenuTabScope] = useState("dishes");
+  const [upsellSheetOpen, setUpsellSheetOpen] = useState(false);
+  const [selectedTip, setSelectedTip] = useState(0);
   const [toast, setToast] = useState(null);
   const [toastType, setToastType] = useState('info');
   const [aiSuggestion, setAiSuggestion] = useState(null);
@@ -3120,9 +3126,10 @@ useEffect(() => {
     let items = q
       ? baseVisibleMenu.filter((m) => smartSearchScore(m, q) > 0)
       : baseVisibleMenu.filter((m) => resolveDisplayCategory(m) === category);
+    if (nonVegOnly) items = items.filter((m) => m.veg === false);
     if (q) items = [...items].sort((a, b) => smartSearchScore(b, q) - smartSearchScore(a, q));
     return items;
-  }, [baseVisibleMenu, category, deferredSearchQuery]);
+  }, [baseVisibleMenu, category, deferredSearchQuery, nonVegOnly]);
 
   let emptyReason = 'category_empty';
   if (vegOnly) emptyReason = 'veg_filtered';
@@ -4122,39 +4129,39 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
   }
 
   return (
-    <div className="ep-customer-ui ep-customer-menu" style={{ width: "100%", maxWidth: 430, minWidth: 0, margin: "0 auto", padding: "0 12px", paddingBottom: cartCount ? 196 : 92, background: "#fff", color: "#1F1F1F", colorScheme: "light", minHeight: "100dvh", position: "relative", overflowX: "hidden", fontFamily: "Poppins, system-ui, sans-serif" }}>
+    <div className="ep-customer-ui ep-customer-menu mx-auto min-h-[100dvh] w-full max-w-[430px] min-w-0 bg-[#F4F5F7] text-[#1C1C1C]" style={{ padding: 0, paddingBottom: cartCount ? 176 : 92, colorScheme: "light", position: "relative", overflowX: "hidden", fontFamily: "Poppins, system-ui, sans-serif" }}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
-        .ep-customer-ui { --customer-accent: #C2410C; --customer-accent-hover: #9A3412; --customer-text: #1F1F1F; --customer-muted: #6B6B6B; --customer-border: #EEEEEE; --customer-input: #F4F4F5; --customer-success: #15803D; --customer-orange-soft: #FFF3EA; }
+        .ep-customer-ui { --customer-accent: #E23744; --customer-accent-hover: #C82333; --customer-text: #1C1C1C; --customer-muted: #6B7280; --customer-border: #ECEEF2; --customer-input: #F4F5F7; --customer-success: #1C9D49; --customer-promo-bg: #EEF4FF; }
         .ep-customer-ui button, .ep-customer-ui input, .ep-customer-ui textarea, .ep-customer-ui select { font-family: Poppins, system-ui, sans-serif; }
-        .ep-customer-ui button { min-height: 44px; }
+        .ep-customer-ui button:not(.ep-z-compact) { min-height: 44px; }
         .ep-customer-ui input, .ep-customer-ui textarea, .ep-customer-ui select { font-size: 16px; }
-        .ep-customer-ui input:not([type="checkbox"]):not([type="radio"]), .ep-customer-ui textarea, .ep-customer-ui select { min-height: 48px; background: #F4F4F5 !important; color: #1F1F1F !important; border: 1px solid #EEEEEE !important; border-radius: 14px !important; color-scheme: light; }
-        .ep-customer-ui input::placeholder, .ep-customer-ui textarea::placeholder { color: #6B6B6B !important; opacity: 1; }
-        .ep-customer-ui input[type="checkbox"] { accent-color: #C2410C; }
+        .ep-customer-ui input:not([type="checkbox"]):not([type="radio"]), .ep-customer-ui textarea, .ep-customer-ui select { min-height: 44px; background: #F4F5F7 !important; color: #1C1C1C !important; border: 1px solid #E5E7EB !important; border-radius: 14px !important; color-scheme: light; }
+        .ep-customer-ui input::placeholder, .ep-customer-ui textarea::placeholder { color: #6B7280 !important; opacity: 1; }
+        .ep-customer-ui input[type="checkbox"] { accent-color: #E23744; }
         .ep-customer-ui { color-scheme: light; }
-        .ep-customer-ui textarea { min-height: 48px; overflow: auto; resize: none; }
-        .ep-customer-ui input:focus, .ep-customer-ui textarea:focus, .ep-customer-ui select:focus { outline: 2px solid #C2410C !important; outline-offset: 0; border-color: #C2410C !important; }
-        .ep-customer-ui .toast-anim { background: #fff !important; color: #1F1F1F !important; border: 1px solid #EEEEEE !important; border-radius: 14px !important; box-shadow: 0 8px 24px rgba(31,31,31,0.12) !important; }
-        .ep-customer-ui .toast-anim > span { color: #1F1F1F !important; }
+        .ep-customer-ui textarea { min-height: 44px; overflow: auto; resize: none; }
+        .ep-customer-ui input:focus, .ep-customer-ui textarea:focus, .ep-customer-ui select:focus { outline: 2px solid #E23744 !important; outline-offset: 0; border-color: #E23744 !important; }
+        .ep-customer-ui .toast-anim { background: #1C1C1C !important; color: #fff !important; border: 0 !important; border-radius: 14px !important; box-shadow: 0 8px 24px rgba(28,28,28,0.18) !important; }
+        .ep-customer-ui .toast-anim > span { color: #fff !important; }
         .ep-customer-ui .enp-hs { color-scheme: light; scrollbar-width: none; }
         .ep-customer-ui .enp-hs::-webkit-scrollbar { display: none; }
-        .ep-customer-sidebar-menu > button { height: 52px !important; min-height: 52px !important; padding: 0 16px !important; border: 1px solid #EEEEEE !important; border-radius: 14px !important; background: #fff !important; color: #1F1F1F !important; font-size: 14px !important; font-weight: 600 !important; }
-        .ep-customer-sidebar-menu > button[data-customer-highlight="true"] { background: #FFF3EA !important; border-color: #FED7AA !important; color: #C2410C !important; }
+        .ep-customer-sidebar-menu > button { height: 50px !important; min-height: 50px !important; padding: 0 16px !important; border: 1px solid #ECEEF2 !important; border-radius: 14px !important; background: #fff !important; color: #1C1C1C !important; font-size: 14px !important; font-weight: 600 !important; }
+        .ep-customer-sidebar-menu > button[data-customer-highlight="true"] { background: #EEF4FF !important; border-color: #D6E4FF !important; color: #E23744 !important; }
         .ep-customer-sidebar-panel button { min-height: 44px; }
-        .ep-customer-ui .ep-slide-drawer:not(.ep-customer-order-success) > div:first-child { margin-bottom: 18px !important; border-bottom: 1px solid #EEEEEE !important; padding-bottom: 14px !important; }
-        .ep-customer-ui .ep-slide-drawer:not(.ep-customer-order-success) > div:first-child > div:first-child { color: #1F1F1F !important; font-family: Poppins, system-ui, sans-serif !important; font-size: 18px !important; font-weight: 600 !important; }
-        .ep-customer-ui .ep-slide-drawer:not(.ep-customer-order-success) > div:first-child > button { width: 44px !important; height: 44px !important; min-height: 44px !important; border: 0 !important; border-radius: 50% !important; background: #F4F4F5 !important; color: #1F1F1F !important; }
-        .ep-customer-ui .ep-slide-drawer input[placeholder="Guests"] + button, .ep-customer-ui .ep-slide-drawer h3 + button { height: 56px !important; min-height: 56px !important; background: #C2410C !important; border: 0 !important; border-radius: 14px !important; color: #fff !important; font-weight: 600 !important; }
-        .ep-customer-chat > div { background: #fff !important; border: 1px solid #EEEEEE !important; border-radius: 16px !important; padding: 12px !important; }
+        .ep-customer-ui .ep-slide-drawer:not(.ep-customer-order-success) > div:first-child { margin-bottom: 14px !important; border-bottom: 1px solid #ECEEF2 !important; padding-bottom: 12px !important; }
+        .ep-customer-ui .ep-slide-drawer:not(.ep-customer-order-success) > div:first-child > div:first-child { color: #1C1C1C !important; font-family: Poppins, system-ui, sans-serif !important; font-size: 18px !important; font-weight: 700 !important; }
+        .ep-customer-ui .ep-slide-drawer:not(.ep-customer-order-success) > div:first-child > button { width: 40px !important; height: 40px !important; min-height: 40px !important; border: 0 !important; border-radius: 50% !important; background: #F4F5F7 !important; color: #1C1C1C !important; }
+        .ep-customer-ui .ep-slide-drawer input[placeholder="Guests"] + button, .ep-customer-ui .ep-slide-drawer h3 + button { height: 52px !important; min-height: 52px !important; background: #E23744 !important; border: 0 !important; border-radius: 14px !important; color: #fff !important; font-weight: 700 !important; }
+        .ep-customer-chat > div { background: #fff !important; border: 1px solid #ECEEF2 !important; border-radius: 16px !important; padding: 12px !important; }
         .ep-customer-chat > div > div:first-child { color-scheme: light; }
-        .ep-customer-chat input { height: 48px !important; padding: 0 14px !important; }
-        .ep-customer-chat button { height: 56px !important; min-height: 56px !important; background: #C2410C !important; color: #fff !important; border: 0 !important; border-radius: 14px !important; padding: 0 16px !important; }
-        .ep-customer-tabs { position: fixed; left: 50%; bottom: 0; z-index: 60; transform: translateX(-50%); width: min(430px, 100%); height: 76px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; background: #fff; border-top: 1px solid #EEEEEE; box-shadow: 0 -8px 24px rgba(31,31,31,0.06); padding-bottom: env(safe-area-inset-bottom); }
-        .ep-customer-tab { min-height: 76px; border: 0; background: transparent; color: #6B6B6B; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 500; cursor: pointer; }
-        .ep-customer-tab.is-active { color: #C2410C; font-weight: 700; }
+        .ep-customer-chat input { height: 44px !important; padding: 0 14px !important; }
+        .ep-customer-chat button { height: 48px !important; min-height: 48px !important; background: #E23744 !important; color: #fff !important; border: 0 !important; border-radius: 14px !important; padding: 0 16px !important; }
+        .ep-customer-tabs { position: fixed; left: 50%; bottom: 0; z-index: 60; transform: translateX(-50%); width: min(430px, 100%); height: 68px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; background: #fff; border-top: 1px solid #ECEEF2; box-shadow: 0 -6px 20px rgba(28,28,28,0.06); padding-bottom: env(safe-area-inset-bottom); }
+        .ep-customer-tab { min-height: 68px; border: 0; background: transparent; color: #6B7280; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; font-weight: 600; cursor: pointer; }
+        .ep-customer-tab.is-active { color: #E23744; font-weight: 700; }
         .ep-customer-tab:disabled { opacity: 0.42; cursor: not-allowed; }
-        .ep-customer-tab-icon { font-size: 18px; line-height: 1; }
+        .ep-customer-tab-icon { font-size: 17px; line-height: 1; }
         @media (min-width: 431px) { .ep-customer-ui { box-shadow: 0 0 40px rgba(0,0,0,0.12); } }
       `}</style>
       {toast && <Toast message={toast} type={toastType} />}
@@ -4313,25 +4320,160 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       )}
 
       {/* ENP-CUSTOMER-UI */}
-      <style>{".ep-customer-ui { background: #fff; }"}</style>
-
-      <div style={{ position: "sticky", top: 0, zIndex: 60, background: "#fff", borderBottom: "1px solid #EEEEEE", padding: "12px 14px", display: "flex", alignItems: "center", gap: 10 }}>
-        <button onClick={() => setShowSidebar(true)} aria-label="Menu" style={{ width: 44, height: 44, borderRadius: "50%", border: "1px solid #EEEEEE", background: "#F4F4F5", color: "#1F1F1F", fontSize: 18, cursor: "pointer", flexShrink: 0 }}>☰</button>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 11, lineHeight: 1.2, color: "#6B6B6B", fontWeight: 500 }}>Dining at</div>
-          <div style={{ marginTop: 3, fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, lineHeight: 1.25, color: "#1F1F1F", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fulfillmentMode === "takeaway" ? "Takeaway" : fulfillmentMode === "delivery" ? "Home Delivery" : `Table ${table} · Dine-in`}</div>
+      <div className="sticky top-0 z-[60] border-b border-gray-100 bg-white px-3.5 pb-2.5 pt-3 shadow-[0_2px_10px_rgba(28,28,28,0.04)]">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowSidebar(true)}
+            aria-label="Menu"
+            className="ep-z-compact grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full border border-gray-200 bg-[#F4F5F7] text-base text-[#1C1C1C]"
+          >
+            ☰
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1 text-[11px] font-semibold text-[#E23744]">
+              <span>📍</span>
+              <span className="truncate">{fulfillmentMode === "takeaway" ? "Takeaway" : fulfillmentMode === "delivery" ? "Home Delivery" : `Table ${table} · Dine-in`}</span>
+            </div>
+            <div className="truncate text-[15px] font-bold leading-tight text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
+              {RESTAURANT.name}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !vegOnly;
+              setVegOnly(next);
+              if (next) setNonVegOnly(false);
+            }}
+            aria-pressed={vegOnly}
+            aria-label="Toggle Veg only"
+            className="ep-z-compact flex h-9 shrink-0 cursor-pointer flex-col items-center justify-center rounded-xl border px-2 text-[9px] font-extrabold leading-none"
+            style={{
+              borderColor: vegOnly ? "#1C9D49" : "#E5E7EB",
+              background: vegOnly ? "#E6F6EC" : "#fff",
+              color: vegOnly ? "#1C9D49" : "#6B7280",
+            }}
+          >
+            <span>VEG</span>
+            <span
+              className="mt-1 flex h-3.5 w-7 items-center rounded-full p-0.5 transition"
+              style={{ background: vegOnly ? "#1C9D49" : "#D1D5DB", justifyContent: vegOnly ? "flex-end" : "flex-start" }}
+            >
+              <span className="h-2.5 w-2.5 rounded-full bg-white shadow-xs" />
+            </span>
+          </button>
+          {tableQrEntry && (
+            <button
+              type="button"
+              onClick={() => onCustomerScreenChange("menu")}
+              className="ep-z-compact h-9 shrink-0 cursor-pointer rounded-xl border border-[#D6E4FF] bg-[#EEF4FF] px-2 text-[10.5px] font-bold text-[#1C1C1C]"
+            >
+              📖 Book
+            </button>
+          )}
         </div>
-        {tableQrEntry && <button type="button" onClick={() => onCustomerScreenChange("menu")} style={{ minHeight: 40, padding: "0 9px", border: "1px solid #EADBCB", borderRadius: 12, background: "#FFFAF3", color: "#933916", fontSize: 11, fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer" }}>📖 Menu Book</button>}
-        <button onClick={() => setCartOpen(true)} aria-label={`Open cart with ${cartCount} items`} disabled={cartCount === 0} style={{ width: 44, height: 44, borderRadius: "50%", border: "1.5px solid #C2410C", background: "#fff", color: "#C2410C", position: "relative", fontSize: 18, cursor: cartCount === 0 ? "default" : "pointer", flexShrink: 0, opacity: cartCount === 0 ? 0.55 : 1 }}>🛒{cartCount > 0 && <span style={{ position: "absolute", top: -5, right: -5, minWidth: 18, height: 18, borderRadius: 9, display: "grid", placeItems: "center", background: "#C2410C", color: "#fff", fontSize: 10, fontWeight: 700 }}>{cartCount}</span>}</button>
-      </div>
 
-      <div style={{ padding: "14px 14px 12px", display: "flex", gap: 8 }}>
-        <div style={{ position: "relative", flex: 1 }}>
-          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search biryani, paneer, chai" className="keep-color" style={{ width: "100%", height: 48, boxSizing: "border-box", padding: "13px 40px 13px 42px", background: "#F4F4F5", border: "1px solid #EEEEEE", borderRadius: 14, color: "#1F1F1F", fontSize: 16, outline: "none" }} />
-          <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", fontSize: 16 }}>🔍</span>
-          {searchQuery && <button onClick={() => setSearchQuery("")} style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "#6B6B6B", fontSize: 16, cursor: "pointer", padding: 6 }}>✕</button>}
+        {/* Sticky rounded search bar */}
+        <div className="relative mt-2.5">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search biryani, paneer, chai..."
+            className="keep-color h-11 w-full rounded-2xl border border-gray-200 bg-[#F4F5F7] pl-10 pr-9 text-sm text-[#1C1C1C] outline-none"
+          />
+          <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#E23744]">🔍</span>
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="ep-z-compact absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-gray-200 text-xs text-[#1C1C1C]"
+            >
+              ✕
+            </button>
+          )}
         </div>
-        <button onClick={() => setVegOnly(!vegOnly)} style={{ minWidth: 64, height: 48, borderRadius: 14, border: "1.5px solid " + (vegOnly ? "#15803D" : "#EEEEEE"), background: vegOnly ? "#E8F5E9" : "#fff", color: vegOnly ? "#15803D" : "#6B6B6B", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer", whiteSpace: "nowrap" }}><VegDot veg={true} />{vegOnly ? "Veg" : "All"}</button>
+
+        {/* Menu sticky Veg / Non-veg pills + All dishes / Party combos tabs */}
+        {(searchQuery.trim() || !catPickerOpen) && (
+          <div className="mt-2.5 flex flex-col gap-2">
+            <div className="flex items-center gap-2 overflow-x-auto enp-hs">
+              <button
+                type="button"
+                onClick={() => { setVegOnly(false); setNonVegOnly(false); }}
+                className="ep-z-compact h-8 shrink-0 cursor-pointer rounded-full border px-3 text-xs font-bold"
+                style={{
+                  borderColor: !vegOnly && !nonVegOnly ? "#1C1C1C" : "#E5E7EB",
+                  background: !vegOnly && !nonVegOnly ? "#1C1C1C" : "#fff",
+                  color: !vegOnly && !nonVegOnly ? "#fff" : "#4B5563",
+                }}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                onClick={() => { setVegOnly((v) => !v); setNonVegOnly(false); }}
+                className="ep-z-compact flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-bold"
+                style={{
+                  borderColor: vegOnly ? "#1C9D49" : "#E5E7EB",
+                  background: vegOnly ? "#E6F6EC" : "#fff",
+                  color: vegOnly ? "#1C9D49" : "#4B5563",
+                }}
+              >
+                <span className="ep-z-veg-badge" />
+                Veg
+              </button>
+              <button
+                type="button"
+                onClick={() => { setNonVegOnly((v) => !v); setVegOnly(false); }}
+                className="ep-z-compact flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-bold"
+                style={{
+                  borderColor: nonVegOnly ? "#E23744" : "#E5E7EB",
+                  background: nonVegOnly ? "#FFF1F2" : "#fff",
+                  color: nonVegOnly ? "#E23744" : "#4B5563",
+                }}
+              >
+                <span className="ep-z-veg-badge is-nonveg" />
+                Non-veg
+              </button>
+              <button
+                type="button"
+                onClick={() => { setCatPickerOpen(true); setCustomerTab("home"); setMenuTabScope("dishes"); }}
+                className="ep-z-compact ml-auto h-8 shrink-0 cursor-pointer rounded-full border border-gray-200 bg-[#F4F5F7] px-3 text-xs font-semibold text-[#1C1C1C]"
+              >
+                Home
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F4F5F7] p-1">
+              <button
+                type="button"
+                onClick={() => setMenuTabScope("dishes")}
+                className="ep-z-compact h-8 cursor-pointer rounded-lg border-0 text-xs font-bold transition"
+                style={{
+                  background: menuTabScope === "dishes" ? "#fff" : "transparent",
+                  color: menuTabScope === "dishes" ? "#E23744" : "#6B7280",
+                  boxShadow: menuTabScope === "dishes" ? "0 1px 4px rgba(28,28,28,0.08)" : "none",
+                }}
+              >
+                All dishes
+              </button>
+              <button
+                type="button"
+                onClick={() => setMenuTabScope("combos")}
+                className="ep-z-compact h-8 cursor-pointer rounded-lg border-0 text-xs font-bold transition"
+                style={{
+                  background: menuTabScope === "combos" ? "#fff" : "transparent",
+                  color: menuTabScope === "combos" ? "#E23744" : "#6B7280",
+                  boxShadow: menuTabScope === "combos" ? "0 1px 4px rgba(28,28,28,0.08)" : "none",
+                }}
+              >
+                Party combos
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <CustomerHeroCard
@@ -4342,6 +4484,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         fulfillmentMode={fulfillmentMode}
         onOpenAi={() => setCustomerAssistantOpen(true)}
         onOpenOffers={() => setActiveModal("offers")}
+        onOpenWallet={() => setActiveModal("wallet")}
         onCallWaiter={async () => {
           const ok = await requestWaiter(table, "Waiter requested from menu");
           if (ok) showToast(`🛎️ Waiter ko Table ${table} par bula diya hai!`, "success");
@@ -4350,11 +4493,23 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       />
 
       {myActiveOrders.length > 0 && (
-        <div style={{ padding: "12px 14px 0", display: "flex", gap: 8 }}>
-          <button onClick={() => setActiveModal('track')} style={{ flex: 1, height: 56, minHeight: 56, background: "#FFF3EA", border: "1px solid #FED7AA", color: "#1F1F1F", borderRadius: 14, padding: "0 14px", fontWeight: 600, display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer", fontSize: 14 }}>
-            <span>{myActiveOrders.length} Active Order{myActiveOrders.length > 1 ? 's' : ''}</span><span style={{ color: "#C2410C", fontWeight: 600 }}>Track →</span>
+        <div className="flex gap-2 px-3.5 pt-3">
+          <button
+            type="button"
+            onClick={() => setActiveModal('track')}
+            className="flex h-12 flex-1 cursor-pointer items-center justify-between rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] px-3.5 text-[13.5px] font-bold text-[#1C1C1C] shadow-xs"
+          >
+            <span>{myActiveOrders.length} Active Order{myActiveOrders.length > 1 ? 's' : ''}</span>
+            <span className="font-bold text-[#E23744]">Track →</span>
           </button>
-          <button onClick={() => setRunningOrderId(myActiveOrders[0].id)} aria-label="Add items to active order" style={{ width: 44, height: 44, minHeight: 44, alignSelf: "center", background: "#fff", color: "#C2410C", border: "1.5px solid #C2410C", borderRadius: "50%", padding: 0, fontWeight: 600, cursor: "pointer", fontSize: 20 }}>+</button>
+          <button
+            type="button"
+            onClick={() => setRunningOrderId(myActiveOrders[0].id)}
+            aria-label="Add items to active order"
+            className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-2xl border border-[#E23744] bg-white text-xl font-bold text-[#E23744]"
+          >
+            +
+          </button>
         </div>
       )}
 
@@ -4394,20 +4549,20 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       )}
 
       {!searchQuery.trim() && comboOffers && comboOffers.filter((c) => c.active).length > 0 && (
-        <div style={{ paddingTop: 18 }}>
-          <div style={{ padding: "0 14px 10px", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 17, fontWeight: 600, color: "#1F1F1F" }}>🎯 Combo Offers</div>
+        <div style={{ paddingTop: 16 }}>
+          <div style={{ padding: "0 14px 10px", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, fontWeight: 700, color: "#1C1C1C" }}>Combo Offers</div>
           <div className="enp-hs" style={{ display: "flex", gap: 12, overflowX: "auto", padding: "0 14px 4px" }}>
             {comboOffers.filter((c) => c.active).map((combo) => (
-              <div key={combo.id} style={{ minWidth: 260, maxWidth: 260, flexShrink: 0, background: "#fff", color: "#1F1F1F", border: "1px solid #EEEEEE", borderRadius: 16, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div key={combo.id} style={{ minWidth: 260, maxWidth: 260, flexShrink: 0, background: "#EEF4FF", color: "#1C1C1C", border: "1px solid #D6E4FF", borderRadius: 16, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <span style={{ fontSize: 30 }}>{combo.image}</span>
-                  <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 14, color: "#1F1F1F" }}>{combo.name}</div>
-                  <span style={{ background: "#FFF3EA", color: "#C2410C", padding: "4px 9px", borderRadius: 20, fontSize: 11, fontWeight: 600 }}>{combo.discount}% OFF</span>
+                  <span style={{ fontSize: 28 }}>{combo.image}</span>
+                  <div style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14, color: "#1C1C1C" }}>{combo.name}</div>
+                  <span style={{ background: "#1C9D49", color: "#fff", padding: "3px 8px", borderRadius: 20, fontSize: 10.5, fontWeight: 700 }}>{combo.discount}% OFF</span>
                 </div>
-                <div style={{ fontSize: 12, color: "#6B6B6B", lineHeight: 1.5 }}>{(combo.items || []).map((i) => i.quantity + "× " + i.name).join(" · ")}</div>
+                <div style={{ fontSize: 12, color: "#4B5563", lineHeight: 1.5 }}>{(combo.items || []).map((i) => i.quantity + "× " + i.name).join(" · ")}</div>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "auto" }}>
-                  <div><span style={{ fontSize: 16, fontWeight: 700, color: "#C2410C" }}>₹{combo.finalPrice}</span> <span style={{ fontSize: 12, color: "#6B6B6B", textDecoration: "line-through" }}>₹{combo.totalPrice}</span></div>
-                  <button onClick={() => addComboToCart(combo)} style={{ height: 44, background: "#C2410C", color: "#fff", border: "none", borderRadius: 14, padding: "0 16px", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>Add</button>
+                  <div><span style={{ fontSize: 16, fontWeight: 700, color: "#1C1C1C" }}>₹{combo.finalPrice}</span> <span style={{ fontSize: 12, color: "#6B7280", textDecoration: "line-through" }}>₹{combo.totalPrice}</span></div>
+                  <button onClick={() => addComboToCart(combo)} className="ep-z-compact ep-cust-press" style={{ height: 34, background: "#E23744", color: "#fff", border: "none", borderRadius: 10, padding: "0 14px", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>ADD +</button>
                 </div>
               </div>
             ))}
@@ -4416,29 +4571,77 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       )}
 
       {!searchQuery.trim() && flashSaleItems && flashSaleItems.filter((f) => f.active && (f.stock == null || f.stock > 0)).length > 0 && (
-        <div style={{ paddingTop: 18 }}>
-          <div style={{ padding: "0 14px 10px", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 17, fontWeight: 600, color: "#C2410C" }}>⚡ Flash Sale</div>
+        <div style={{ paddingTop: 16 }}>
+          <div style={{ padding: "0 14px 10px", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, fontWeight: 700, color: "#E23744" }}>⚡ Flash Sale</div>
           <div className="enp-hs" style={{ display: "flex", gap: 12, overflowX: "auto", padding: "0 14px 4px" }}>
             {flashSaleItems.filter((f) => f.active && (f.stock == null || f.stock > 0)).map((item) => (
-              <div key={item.id} style={{ minWidth: 170, flexShrink: 0, background: "#fff", color: "#1F1F1F", border: "1px solid #EEEEEE", borderRadius: 16, padding: 12 }}>
-                <div style={{ fontWeight: 600, fontSize: 14, color: "#1F1F1F", marginBottom: 6 }}>🔥 {item.name}</div>
-                <div style={{ marginBottom: 6 }}><span style={{ fontSize: 16, fontWeight: 700, color: "#C2410C" }}>₹{item.discountPrice}</span> <span style={{ fontSize: 12, color: "#6B6B6B", textDecoration: "line-through" }}>₹{item.price}</span></div>
-                {item.stock != null && item.stock <= 5 && <div style={{ fontSize: 11, color: "#C2410C", fontWeight: 600, marginBottom: 6 }}>Sirf {item.stock} bache!</div>}
-                <button onClick={() => addFlashSaleToCart(item)} style={{ width: "100%", height: 44, background: "#C2410C", color: "#fff", border: "none", borderRadius: 14, padding: 8, fontWeight: 600, cursor: "pointer" }}>Add</button>
+              <div key={item.id} style={{ minWidth: 170, flexShrink: 0, background: "#fff", color: "#1C1C1C", border: "1px solid #ECEEF2", borderRadius: 16, padding: 12, boxShadow: "0 2px 8px rgba(28,28,28,0.04)" }}>
+                <div style={{ fontWeight: 700, fontSize: 13.5, color: "#1C1C1C", marginBottom: 6 }}>🔥 {item.name}</div>
+                <div style={{ marginBottom: 6 }}><span style={{ fontSize: 15, fontWeight: 700, color: "#1C1C1C" }}>₹{item.discountPrice}</span> <span style={{ fontSize: 12, color: "#6B7280", textDecoration: "line-through" }}>₹{item.price}</span></div>
+                {item.stock != null && item.stock <= 5 && <div style={{ fontSize: 11, color: "#E23744", fontWeight: 700, marginBottom: 6 }}>Only {item.stock} left!</div>}
+                <button onClick={() => addFlashSaleToCart(item)} className="ep-z-compact ep-cust-press" style={{ width: "100%", height: 34, background: "#E23744", color: "#fff", border: "none", borderRadius: 10, padding: "0 10px", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>ADD +</button>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {!searchQuery.trim() && !catPickerOpen && (
-        <div style={{ position: "sticky", top: 60, zIndex: 50, display: "flex", alignItems: "center", gap: 8, padding: "10px 14px", background: "#fff", borderBottom: "1px solid #EEEEEE" }}>
-          <button type="button" onClick={() => { setCatPickerOpen(true); setCustomerTab("home"); }} style={{ flexShrink: 0, minHeight: 44, padding: "0 14px", borderRadius: 14, border: "1.5px solid #C2410C", background: "#fff", color: "#C2410C", fontWeight: 600, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}>← Back to Categories</button>
-          <div className="enp-hs" style={{ display: "flex", gap: 8, overflowX: "auto", flex: 1 }}>
-            {visibleCategories.map((c) => {
-              const on = category === c;
+      {!searchQuery.trim() && !catPickerOpen && menuTabScope === "dishes" && (
+        <div className="enp-hs flex items-center gap-2 overflow-x-auto bg-white px-3.5 py-2.5 border-b border-gray-100">
+          {visibleCategories.map((c) => {
+            const on = category === c;
+            return (
+              <button
+                type="button"
+                key={c}
+                onClick={() => setCategory(c)}
+                aria-pressed={on}
+                className="ep-z-compact h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3.5 text-xs font-bold transition"
+                style={{
+                  background: on ? "#E23744" : "#F4F5F7",
+                  color: on ? "#fff" : "#1C1C1C",
+                  borderColor: on ? "#E23744" : "#E5E7EB",
+                }}
+              >
+                {c}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!searchQuery.trim() && catPickerOpen && visibleCategoryCards.length > 0 && (
+        <div className="pt-4">
+          <div className="mb-2.5 flex items-baseline justify-between px-3.5">
+            <div className="text-[15px] font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
+              What&apos;s on your mind?
+            </div>
+            <span className="text-[11px] font-semibold text-[#6B7280]">{visibleCategoryCards.length} categories</span>
+          </div>
+          <div className="enp-hs flex gap-3 overflow-x-auto px-3.5 pb-1">
+            {visibleCategoryCards.map((cat, idx) => {
+              const tint = ["#EEF4FF", "#E6F6EC", "#FFF1F2", "#FEF3C7"][idx % 4];
               return (
-                <button type="button" key={c} onClick={() => setCategory(c)} className="ep-chip" aria-pressed={on} style={{ minHeight: 44, background: on ? "#FFF3EA" : "#F4F4F5", color: on ? "#C2410C" : "#1F1F1F", borderColor: on ? "#C2410C" : "#EEEEEE", boxShadow: "none", fontWeight: 600 }}>{c}</button>
+                <button
+                  type="button"
+                  key={`strip-${cat.name}`}
+                  onClick={() => { setCategory(cat.name); setCatPickerOpen(false); setMenuTabScope("dishes"); setCustomerTab("menu"); }}
+                  className="ep-z-compact flex w-[72px] shrink-0 cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-0 text-center"
+                >
+                  <div
+                    className="grid h-16 w-16 place-items-center overflow-hidden rounded-full border border-white shadow-sm"
+                    style={{ background: tint }}
+                  >
+                    {cat.image ? (
+                      <img src={cat.image} alt="" loading="lazy" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                    ) : (
+                      <span className="text-2xl">🍽️</span>
+                    )}
+                  </div>
+                  <span className="line-clamp-2 w-full text-[11px] font-semibold leading-tight text-[#1C1C1C]">
+                    {cat.name}
+                  </span>
+                </button>
               );
             })}
           </div>
@@ -4447,44 +4650,98 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
       {!searchQuery.trim() && (() => {
         const specialItems = (menu || []).filter((m) => m.available !== false && (m.isBestseller === true || m.featured === true || m.special === true || (flashSaleItems || []).some((f) => f.active && f.id === m.id))).slice(0, 8);
-        if (specialItems.length === 0) return null;
+        if (specialItems.length === 0 || !catPickerOpen) return null;
         return (
-          <div style={{ padding: "18px 14px 0" }}>
-            <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 17, fontWeight: 700, color: "#1F1F1F", marginBottom: 12 }}>Today's Special</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+          <div className="px-3.5 pt-4">
+            <div className="mb-2.5 flex items-baseline justify-between">
+              <div className="text-[16px] font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
+                Recommended for you
+              </div>
+              <button
+                type="button"
+                onClick={() => { setCatPickerOpen(false); setMenuTabScope("dishes"); setCustomerTab("menu"); }}
+                className="ep-z-compact cursor-pointer border-0 bg-transparent p-0 text-xs font-bold text-[#E23744]"
+              >
+                See all →
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
               {specialItems.slice(0, 6).map((item) => {
                 const qty = getCartQty(cart[item.id]);
                 const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
                 const subtitle = [item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : null, item.portion].filter(Boolean).join(" · ");
                 return (
-                  <article key={item.id} style={{ minWidth: 0, border: "1px solid #EEEEEE", borderRadius: 16, background: "#fff", padding: 10, boxSizing: "border-box", boxShadow: "0 4px 14px rgba(31,31,31,0.04)" }}>
+                  <article key={item.id} className="flex min-w-0 flex-col rounded-2xl border border-gray-100 bg-white p-2.5 shadow-xs">
                     {showMenuImages && (
-                      <div role="button" tabIndex={0} aria-label={`View ${item.name} details`} onClick={() => setDetailDish(item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }} style={{ position: "relative", width: "100%", height: 116, borderRadius: 14, background: "#F4F4F5", overflow: "hidden", display: "grid", placeItems: "center", cursor: "pointer" }}>
-                        {itemImg ? (
-                          <img src={itemImg} alt={item.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
-                        ) : (
-                          <span style={{ fontSize: 34 }}>🍽️</span>
+                      <div className="relative mb-3">
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`View ${item.name} details`}
+                          onClick={() => setDetailDish(item)}
+                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }}
+                          className="grid h-28 w-full cursor-pointer place-items-center overflow-hidden rounded-xl bg-[#F4F5F7]"
+                        >
+                          {itemImg ? (
+                            <img src={itemImg} alt={item.name} loading="lazy" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                          ) : (
+                            <span className="text-3xl">🍽️</span>
+                          )}
+                        </div>
+                        {item.veg !== undefined && (
+                          <span className={`ep-z-veg-badge absolute left-2 top-2${item.veg ? "" : " is-nonveg"}`} />
                         )}
-                        {item.veg !== undefined && <span title={item.veg ? "Veg" : "Non-veg"} style={{ position: "absolute", top: 8, left: 8, width: 10, height: 10, borderRadius: "50%", background: item.veg ? "#15803D" : "#DC2626", border: "2px solid #fff", boxSizing: "border-box" }} />}
+                        <span className="absolute right-2 top-2 rounded-md bg-[#1C9D49] px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                          4.5 ★
+                        </span>
+                        {/* Overlapping coral red ADD / - 1 + button */}
+                        <div className="absolute -bottom-3 left-1/2 -translate-x-1/2">
+                          {qty === 0 ? (
+                            <button
+                              type="button"
+                              aria-label={`Add ${item.name}`}
+                              onClick={() => handleSetQty(item.id, 1)}
+                              className="ep-z-compact ep-cust-press flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#E23744] bg-[#FFF1F2] px-4 text-xs font-extrabold text-[#E23744] shadow-sm"
+                            >
+                              ADD <span className="text-[11px]">+</span>
+                            </button>
+                          ) : (
+                            <div className="flex h-8 items-center rounded-lg bg-[#E23744] text-white shadow-sm">
+                              <button type="button" aria-label={`Remove ${item.name}`} onClick={() => handleSetQty(item.id, qty - 1)} className="ep-z-compact h-full w-7 cursor-pointer border-0 bg-transparent text-base font-bold text-white">−</button>
+                              <strong className="min-w-[18px] text-center text-xs">{qty}</strong>
+                              <button type="button" aria-label={`Add ${item.name}`} onClick={() => handleSetQty(item.id, qty + 1)} className="ep-z-compact h-full w-7 cursor-pointer border-0 bg-transparent text-base font-bold text-white">+</button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
-                    <div style={{ marginTop: showMenuImages ? 8 : 0, minWidth: 0 }}>
-                      <div role="button" tabIndex={0} onClick={() => setDetailDish(item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }} style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer" }}>
-                        {!showMenuImages && item.veg !== undefined && <span style={{ marginTop: 3, flexShrink: 0 }}><VegDot veg={item.veg} /></span>}
-                        <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.25, minHeight: showMenuImages ? 35 : 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.name}</div>
-                      </div>
-                      {subtitle && <div style={{ marginTop: 3, fontSize: 11, color: "#6B6B6B", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{subtitle}</div>}
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, gap: 6 }}>
-                        <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 700, color: "#C2410C" }}>{inr(activeCustomerPrice(item.price))}</div>
-                        {qty === 0 ? (
-                          <button type="button" aria-label={`Add ${item.name}`} onClick={() => handleSetQty(item.id, 1)} style={{ width: 44, height: 44, borderRadius: "50%", border: "1.5px solid #C2410C", background: "#fff", color: "#C2410C", fontSize: 24, lineHeight: 1, cursor: "pointer", flexShrink: 0 }}>+</button>
-                        ) : (
-                          <div style={{ width: 132, height: 44, borderRadius: 22, background: "#C2410C", display: "flex", alignItems: "center", justifyContent: "space-between", color: "#fff", flexShrink: 0 }}>
-                            <button type="button" aria-label={`Remove ${item.name}`} onClick={() => handleSetQty(item.id, qty - 1)} style={{ width: 44, height: 44, border: 0, background: "transparent", color: "#fff", fontSize: 20, cursor: "pointer" }}>−</button>
-                            <strong style={{ fontSize: 13 }}>{qty}</strong>
-                            <button type="button" aria-label={`Add ${item.name}`} onClick={() => handleSetQty(item.id, qty + 1)} style={{ width: 44, height: 44, border: 0, background: "transparent", color: "#fff", fontSize: 20, cursor: "pointer" }}>+</button>
-                          </div>
+                    <div className="mt-1 min-w-0 flex-1">
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setDetailDish(item)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }}
+                        className="flex cursor-pointer items-start gap-1.5"
+                      >
+                        {!showMenuImages && item.veg !== undefined && (
+                          <span className={`ep-z-veg-badge mt-0.5${item.veg ? "" : " is-nonveg"}`} />
                         )}
+                        <div className="line-clamp-2 text-[13px] font-semibold leading-snug text-[#1C1C1C]">
+                          {item.name}
+                        </div>
+                      </div>
+                      {subtitle && <div className="mt-0.5 truncate text-[10.5px] text-[#6B7280]">{subtitle}</div>}
+                      <div className="mt-1.5 flex items-center justify-between gap-1">
+                        <div className="text-[13.5px] font-bold text-[#1C1C1C]">{inr(activeCustomerPrice(item.price))}</div>
+                        {!showMenuImages && (qty === 0 ? (
+                          <button type="button" aria-label={`Add ${item.name}`} onClick={() => handleSetQty(item.id, 1)} className="ep-z-compact h-7 cursor-pointer rounded-lg border border-[#E23744] bg-[#FFF1F2] px-2.5 text-[11px] font-extrabold text-[#E23744]">ADD +</button>
+                        ) : (
+                          <div className="flex h-7 items-center rounded-lg bg-[#E23744] text-white">
+                            <button type="button" aria-label={`Remove ${item.name}`} onClick={() => handleSetQty(item.id, qty - 1)} className="ep-z-compact h-full w-6 cursor-pointer border-0 bg-transparent text-sm font-bold text-white">−</button>
+                            <strong className="min-w-[14px] text-center text-[11px]">{qty}</strong>
+                            <button type="button" aria-label={`Add ${item.name}`} onClick={() => handleSetQty(item.id, qty + 1)} className="ep-z-compact h-full w-6 cursor-pointer border-0 bg-transparent text-sm font-bold text-white">+</button>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   </article>
@@ -4510,7 +4767,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
               {visibleCategoryCards.map((cat, idx) => {
-                const pastel = ["#FFF3EA", "#E8F5E9", "#EFE9FB", "#FFF6D6"][idx % 4];
+                const pastel = ["#EEF4FF", "#E6F6EC", "#FFF1F2", "#FEF3C7"][idx % 4];
                 return (
                   <button
                     type="button"
@@ -4539,7 +4796,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     )}
                     <div style={{ minWidth: 0, width: "100%" }}>
                       <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.25, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{cat.name}</div>
-                      <div style={{ marginTop: 3, fontSize: 11, fontWeight: 600, color: "#C2410C" }}>{cat.count} item{cat.count === 1 ? "" : "s"}</div>
+                      <div style={{ marginTop: 3, fontSize: 11, fontWeight: 700, color: "#E23744" }}>{cat.count} item{cat.count === 1 ? "" : "s"}</div>
                     </div>
                   </button>
                 );
@@ -4549,64 +4806,240 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       )}
 
-      {(searchQuery.trim() || !catPickerOpen) && (
-      <div style={{ padding: "14px 14px 0" }}>
+      {(searchQuery.trim() || !catPickerOpen) && menuTabScope === "combos" && (
+        <div className="px-3.5 pt-3.5">
+          <div className="mb-3 flex items-baseline justify-between">
+            <div className="text-base font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
+              Party Combos
+            </div>
+            <span className="text-xs font-medium text-[#6B7280]">
+              {(comboOffers || []).filter((c) => c.active).length} combos
+            </span>
+          </div>
+          {(comboOffers || []).filter((c) => c.active).length === 0 ? (
+            <div className="rounded-2xl border border-gray-100 bg-white px-5 py-9 text-center text-[#6B7280]">
+              <div className="mb-2 text-4xl">🎉</div>
+              <div className="text-sm font-bold text-[#1C1C1C]">No active party combos right now</div>
+              <div className="mt-1 text-xs">Switch to All dishes to explore the full menu.</div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {(comboOffers || []).filter((c) => c.active).map((combo) => (
+                <div key={combo.id} className="rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] p-3.5 shadow-xs">
+                  <div className="flex items-start gap-3">
+                    <span className="text-3xl">{combo.image}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="truncate text-sm font-bold text-[#1C1C1C]">{combo.name}</div>
+                        <span className="shrink-0 rounded-full bg-[#1C9D49] px-2 py-0.5 text-[10px] font-bold text-white">
+                          {combo.discount}% OFF
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs leading-relaxed text-[#4B5563]">
+                        {(combo.items || []).map((i) => `${i.quantity}× ${i.name}`).join(" · ")}
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between">
+                        <div>
+                          <span className="text-[15px] font-bold text-[#1C1C1C]">₹{combo.finalPrice}</span>{" "}
+                          <span className="text-xs text-[#6B7280] line-through">₹{combo.totalPrice}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => addComboToCart(combo)}
+                          className="ep-z-compact ep-cust-press h-9 cursor-pointer rounded-xl border-0 bg-[#E23744] px-4 text-xs font-extrabold text-white shadow-xs"
+                        >
+                          ADD +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {(searchQuery.trim() || !catPickerOpen) && menuTabScope === "dishes" && (
+      <div className="px-3.5 pt-3.5">
         {filteredItems.length > 0 && (
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-            <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 18, fontWeight: 600, color: "#1F1F1F" }}>
+          <div className="mb-2.5 flex items-baseline justify-between">
+            <div className="text-[17px] font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
               {searchQuery.trim() ? `Search: "${searchQuery.trim()}"` : category}
             </div>
-            <div style={{ fontSize: 12, color: "#6B6B6B", fontWeight: 500 }}>{filteredItems.length} item{filteredItems.length === 1 ? "" : "s"}</div>
+            <div className="text-xs font-medium text-[#6B7280]">{filteredItems.length} item{filteredItems.length === 1 ? "" : "s"}</div>
           </div>
         )}
         {filteredItems.length === 0 && (
-          <div style={{ textAlign: "center", padding: "36px 20px", color: "#6B6B6B", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16 }}>
-            <div style={{ fontSize: 40, marginBottom: 10 }}>{EMPTY_STATES[emptyReason].icon}</div>
-            <div style={{ fontWeight: 600, fontSize: 16, color: "#1F1F1F", marginBottom: 6 }}>{EMPTY_STATES[emptyReason].title}</div>
-            <div style={{ fontSize: 13, lineHeight: 1.5, color: "#6B6B6B" }}>{EMPTY_STATES[emptyReason].subtitle}</div>
+          <div className="rounded-2xl border border-gray-100 bg-white px-5 py-9 text-center text-[#6B7280]">
+            <div className="mb-2 text-4xl">{EMPTY_STATES[emptyReason].icon}</div>
+            <div className="mb-1 text-base font-bold text-[#1C1C1C]">{EMPTY_STATES[emptyReason].title}</div>
+            <div className="text-xs leading-relaxed text-[#6B7280]">{EMPTY_STATES[emptyReason].subtitle}</div>
           </div>
         )}
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignItems: "stretch", gap: 12 }}>
+        <div className="flex flex-col gap-3">
           {filteredItems.map((item) => {
             const qty = getCartQty(cart[item.id]);
             const fav = favorites.includes(item.id);
             const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
             return (
-              <article key={item.id} className="ep-card" style={{ position: "relative", display: "flex", width: "100%", minWidth: 0, gap: showMenuImages ? 12 : 8, padding: showMenuImages ? 12 : "10px 12px", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, opacity: item.available ? 1 : 0.62, alignItems: "center", color: "#1F1F1F", textAlign: "left", boxSizing: "border-box" }}>
-                {showMenuImages && (
-                  <div role="button" tabIndex={0} aria-label={`View ${item.name} details`} onClick={() => setDetailDish(item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }} style={{ position: "relative", width: 96, height: 96, flex: "0 0 96px", borderRadius: 14, overflow: "hidden", background: "#F4F4F5", display: "grid", placeItems: "center", fontSize: 32, cursor: "pointer" }}>
-                    {itemImg ? <img src={itemImg} alt={item.name} loading="lazy" className="keep-color" style={{ position: "absolute", inset: 0, width: 96, height: 96, objectFit: "cover", borderRadius: 14, filter: item.available ? "none" : "grayscale(1)" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
-                    {item.veg !== undefined && <div style={{ position: "absolute", top: 5, left: 5, padding: 4, borderRadius: 7, background: "#fff", display: "grid", placeItems: "center" }}><VegDot veg={item.veg} /></div>}
+              <article
+                key={item.id}
+                className="relative flex w-full min-w-0 items-start justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-3.5 text-left text-[#1C1C1C] shadow-xs"
+                style={{ opacity: item.available ? 1 : 0.62 }}
+              >
+                {/* Left info: veg badge, name, rating, price, portion, description */}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <div className="flex items-center gap-1.5">
+                    {item.veg !== undefined && (
+                      <span className={`ep-z-veg-badge${item.veg ? "" : " is-nonveg"}`} />
+                    )}
+                    {item.isBestseller && (
+                      <span className="rounded bg-[#EEF4FF] px-1.5 py-0.5 text-[10px] font-bold text-[#2563EB]">
+                        ★ Bestseller
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(item.id)}
+                      aria-label={`Favorite ${item.name}`}
+                      className="ep-z-compact ml-auto grid h-6 w-6 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-sm"
+                      style={{ color: fav ? "#E23744" : "#9CA3AF" }}
+                    >
+                      {fav ? "♥" : "♡"}
+                    </button>
                   </div>
-                )}
-                <div style={{ flex: 1, minWidth: 0, minHeight: showMenuImages ? 96 : 0, display: "flex", flexDirection: "column", justifyContent: "center", paddingRight: 28 }}>
-                  <div role="button" tabIndex={0} onClick={() => setDetailDish(item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }} style={{ display: "flex", alignItems: "flex-start", gap: 6, marginBottom: 4, cursor: "pointer" }}>
-                    {!showMenuImages && item.veg !== undefined && <span style={{ marginTop: 3, flexShrink: 0 }}><VegDot veg={item.veg} /></span>}
-                    <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.name}</div>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setDetailDish(item)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }}
+                    className="mt-1 cursor-pointer text-[14.5px] font-bold leading-snug text-[#1C1C1C]"
+                    style={{ fontFamily: "Poppins, system-ui, sans-serif" }}
+                  >
+                    {item.name}
                   </div>
-                  {item.isBestseller && <div style={{ fontSize: 10, color: "#C2410C", fontWeight: 700, marginBottom: 3 }}>★ Bestseller</div>}
-                  {item.portion && <div style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", minHeight: 24, padding: "2px 9px", borderRadius: 999, background: "#F4F4F5", color: "#1F1F1F", fontSize: 11, fontWeight: 600, marginBottom: 4 }}>{item.portion}</div>}
-                  {item.desc && <div style={{ fontSize: 12, color: "#6B6B6B", lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.desc}</div>}
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: "auto", paddingTop: 6 }}>
-                    <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#C2410C" }}>{inr(activeCustomerPrice(item.price))}</div>
-                    {!item.available ? (
-                      <span style={{ minHeight: 28, display: "inline-flex", alignItems: "center", padding: "0 10px", background: "#F4F4F5", color: "#6B6B6B", borderRadius: 10, fontSize: 11, fontWeight: 600 }}>Out of stock</span>
-                    ) : qty === 0 ? (
-                      <button type="button" onClick={() => handleSetQty(item.id, 1)} aria-label={`Add ${item.name} to cart`} style={{ width: 44, height: 44, minHeight: 44, flex: "0 0 44px", border: "1.5px solid #C2410C", borderRadius: "50%", background: "#fff", color: "#C2410C", fontSize: 22, cursor: "pointer" }}>+</button>
-                    ) : (
-                      <div role="group" aria-label={`${item.name} quantity`} style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                        <button type="button" onClick={() => handleSetQty(item.id, qty - 1)} aria-label={`Remove one ${item.name}`} style={{ width: 36, height: 36, minHeight: 36, border: "1.5px solid #C2410C", borderRadius: "50%", background: "#fff", color: "#C2410C", fontSize: 18, cursor: "pointer" }}>−</button>
-                        <span style={{ width: 20, textAlign: "center", color: "#1F1F1F", fontWeight: 600, fontSize: 13 }}>{qty}</span>
-                        <button type="button" onClick={() => handleSetQty(item.id, qty + 1)} aria-label={`Add one ${item.name}`} style={{ width: 44, height: 44, minHeight: 44, border: "1.5px solid #C2410C", borderRadius: "50%", background: "#fff", color: "#C2410C", fontSize: 20, cursor: "pointer" }}>+</button>
-                      </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <span className="text-[14px] font-bold text-[#1C1C1C]">{inr(activeCustomerPrice(item.price))}</span>
+                    <span className="inline-flex items-center gap-0.5 rounded bg-[#1C9D49] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      4.4 ★
+                    </span>
+                    {item.portion && (
+                      <span className="rounded-full bg-[#F4F5F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#4B5563]">
+                        {item.portion}
+                      </span>
                     )}
                   </div>
+                  {item.desc && (
+                    <div className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[#6B7280]">
+                      {item.desc}
+                    </div>
+                  )}
+                  {!showMenuImages && (
+                    <div className="mt-2.5">
+                      {!item.available ? (
+                        <span className="inline-flex rounded-lg bg-[#F4F5F7] px-2.5 py-1 text-[11px] font-semibold text-[#6B7280]">Out of stock</span>
+                      ) : qty === 0 ? (
+                        <button type="button" onClick={() => handleSetQty(item.id, 1)} aria-label={`Add ${item.name} to cart`} className="ep-z-compact ep-cust-press h-8 cursor-pointer rounded-lg border border-[#E23744] bg-[#FFF1F2] px-4 text-xs font-extrabold text-[#E23744]">ADD +</button>
+                      ) : (
+                        <div role="group" aria-label={`${item.name} quantity`} className="inline-flex h-8 items-center rounded-lg bg-[#E23744] text-white">
+                          <button type="button" onClick={() => handleSetQty(item.id, qty - 1)} aria-label={`Remove one ${item.name}`} className="ep-z-compact h-full w-7 cursor-pointer border-0 bg-transparent text-base font-bold text-white">−</button>
+                          <span className="min-w-[18px] text-center text-xs font-bold">{qty}</span>
+                          <button type="button" onClick={() => handleSetQty(item.id, qty + 1)} aria-label={`Add one ${item.name}`} className="ep-z-compact h-full w-7 cursor-pointer border-0 bg-transparent text-base font-bold text-white">+</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <button type="button" onClick={() => toggleFavorite(item.id)} aria-label={`Favorite ${item.name}`} style={{ position: "absolute", top: 8, right: 8, width: 30, height: 30, minHeight: 30, borderRadius: "50%", border: "1px solid #E5E5E5", background: "#fff", color: fav ? "#C2410C" : "#6B6B6B", fontSize: 15, lineHeight: 1, cursor: "pointer", padding: 0 }}>{fav ? "★" : "☆"}</button>
+
+                {/* Right square photo with overlapping coral red ADD +/- button */}
+                {showMenuImages && (
+                  <div className="relative mb-2.5 h-[104px] w-[104px] shrink-0">
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`View ${item.name} details`}
+                      onClick={() => setDetailDish(item)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }}
+                      className="grid h-[104px] w-[104px] cursor-pointer place-items-center overflow-hidden rounded-2xl bg-[#F4F5F7] text-3xl"
+                    >
+                      {itemImg ? (
+                        <img src={itemImg} alt={item.name} loading="lazy" className="keep-color h-full w-full object-cover" style={{ filter: item.available ? "none" : "grayscale(1)" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                      ) : (
+                        <span>🍽️</span>
+                      )}
+                    </div>
+                    <div className="absolute -bottom-3 left-1/2 -translate-x-1/2">
+                      {!item.available ? (
+                        <span className="whitespace-nowrap rounded-lg border border-gray-200 bg-white px-2 py-1 text-[10px] font-bold text-[#6B7280] shadow-xs">Sold out</span>
+                      ) : qty === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSetQty(item.id, 1)}
+                          aria-label={`Add ${item.name} to cart`}
+                          className="ep-z-compact ep-cust-press flex h-8 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#E23744] bg-[#FFF1F2] px-4 text-xs font-extrabold text-[#E23744] shadow-sm"
+                        >
+                          ADD <span>+</span>
+                        </button>
+                      ) : (
+                        <div role="group" aria-label={`${item.name} quantity`} className="flex h-8 items-center rounded-lg bg-[#E23744] text-white shadow-sm">
+                          <button type="button" onClick={() => handleSetQty(item.id, qty - 1)} aria-label={`Remove one ${item.name}`} className="ep-z-compact h-full w-7 cursor-pointer border-0 bg-transparent text-base font-bold text-white">−</button>
+                          <span className="min-w-[18px] text-center text-xs font-bold">{qty}</span>
+                          <button type="button" onClick={() => handleSetQty(item.id, qty + 1)} aria-label={`Add one ${item.name}`} className="ep-z-compact h-full w-7 cursor-pointer border-0 bg-transparent text-base font-bold text-white">+</button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </article>
             );
           })}
         </div>
+
+        {/* Horizontal "Pair with" strip inside Menu */}
+        {(() => {
+          const pairItems = getSmartSuggestionPool(menu, cart).slice(0, 8);
+          if (pairItems.length === 0) return null;
+          return (
+            <div className="mt-5">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-[14px] font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
+                  Pair with your meal
+                </div>
+                <span className="text-[11px] font-semibold text-[#6B7280]">Swipe →</span>
+              </div>
+              <div className="ep-cust-upsell-rail">
+                {pairItems.map((sug) => {
+                  const sQty = getCartQty(cart[sug.id]);
+                  const sugImg = optimizeImageUrl(sug.image || sug.imageUrl, 280);
+                  return (
+                    <div key={`pair-${sug.id}`} className="ep-cust-upsell-card">
+                      {showMenuImages && (
+                        <div className="relative grid h-20 w-full place-items-center overflow-hidden rounded-xl bg-[#F4F5F7]">
+                          {sugImg ? (
+                            <img src={sugImg} alt={sug.name} loading="lazy" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                          ) : (
+                            <span className="text-2xl">🍽️</span>
+                          )}
+                          {sug.veg !== undefined && <span className={`ep-z-veg-badge absolute left-1.5 top-1.5${sug.veg ? "" : " is-nonveg"}`} />}
+                        </div>
+                      )}
+                      <div className="truncate text-xs font-semibold text-[#1C1C1C]">{sug.name}</div>
+                      <div className="mt-auto flex items-center justify-between gap-1.5">
+                        <strong className="text-xs font-bold text-[#1C1C1C]">{inr(activeCustomerPrice(sug.price))}</strong>
+                        {sQty === 0 ? (
+                          <button type="button" onClick={() => handleSetQty(sug.id, 1)} className="ep-z-compact ep-cust-press h-7 cursor-pointer rounded-lg border border-[#E23744] bg-[#FFF1F2] px-2.5 text-[10.5px] font-extrabold text-[#E23744]">ADD +</button>
+                        ) : (
+                          <span className="rounded-lg bg-[#E23744] px-2 py-1 text-[10.5px] font-bold text-white">{sQty} added</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
       </div>
       )}
 
@@ -4672,9 +5105,29 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       )}
 
       {cartCount > 0 && !cartOpen && !activeModal && !customerAssistantOpen && (
-        <button onClick={() => setCartOpen(true)} className="ep-bottom-cart" style={{ bottom: "max(88px, calc(76px + env(safe-area-inset-bottom)))" }} aria-label={`Open cart with ${cartCount} items and total ${inr(finalTotal)}`}>
-          <span>🛒 {cartCount} item{cartCount > 1 ? "s" : ""}</span><span>{inr(finalTotal)} ➔</span>
-        </button>
+        <div
+          className="fixed left-1/2 z-[55] flex w-[min(410px,calc(100%-24px))] -translate-x-1/2 items-center gap-2"
+          style={{ bottom: "max(80px, calc(74px + env(safe-area-inset-bottom)))" }}
+        >
+          <button
+            type="button"
+            onClick={() => setCartOpen(true)}
+            aria-label={`Open cart with ${cartCount} items and total ${inr(finalTotal)}`}
+            className="ep-cust-press flex h-12 flex-1 cursor-pointer items-center justify-between rounded-full border-0 bg-[#E23744] px-5 text-sm font-bold text-white shadow-[0_8px_24px_rgba(226,55,68,0.38)]"
+          >
+            <span>{cartCount} item{cartCount > 1 ? "s" : ""} · {inr(finalTotal)}</span>
+            <span className="flex items-center gap-1">View Cart <span aria-hidden="true">›</span></span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setCatPickerOpen(false); setMenuTabScope("dishes"); setCustomerTab("menu"); }}
+            aria-label="Open menu"
+            className="ep-cust-press flex h-12 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-[#1C1C1C] px-4 text-xs font-bold text-white shadow-lg"
+          >
+            <span>☰</span>
+            <span>Menu</span>
+          </button>
+        </div>
       )}
 
       {showSidebar && (
@@ -4689,6 +5142,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               <SidebarBtn icon={viewMode === "desktop" ? "📱" : "🖥️"} text={viewMode === "desktop" ? "App Mode" : "Desktop Mode"} onClick={() => { setViewMode(viewMode === "desktop" ? "app" : "desktop"); setShowSidebar(false); }} highlight={viewMode === "desktop"} />
               <SidebarBtn icon="🖼️" text="Photo Gallery" onClick={() => { setShowSidebar(false); setActiveModal('gallery'); }} />
               <SidebarBtn icon="📜" text="Order History" onClick={() => { setShowSidebar(false); setActiveModal('orderHistory'); }} />
+              <SidebarBtn icon="💳" text="Wallet & Credits" onClick={() => { setShowSidebar(false); setActiveModal('wallet'); }} />
               <SidebarBtn icon="🪙" text="Coin History" onClick={() => { setShowSidebar(false); setActiveModal('coinHistory'); }} />
               <SidebarBtn icon="🎁" text="Today's Offers" onClick={() => { setShowSidebar(false); setActiveModal('offers'); }} />
               <SidebarBtn icon="🍽️" text="Table Booking" onClick={() => { setShowSidebar(false); setBookType("table"); setActiveModal('booking'); }} />
@@ -4733,75 +5187,140 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       </nav>
 
       {(cartOpen || activeModal) && (
-        <div className={cartOpen ? "ep-checkout-overlay" : undefined} style={{ position: "fixed", inset: cartOpen ? "0 0 76px" : 0, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: cartOpen ? "flex-end" : "flex-end", padding: cartOpen ? undefined : 0, zIndex: 70 }} onClick={() => { setCartOpen(false); setActiveModal(null); setConfirmedBooking(null); setCustomerTab((current) => current === "orders" ? "orders" : current === "menu" ? "menu" : "home"); }}>
-          <div onClick={(e) => e.stopPropagation()} className={cartOpen ? "ep-slide-drawer ep-checkout-drawer" : `ep-slide-drawer${activeModal === "orderSuccess" ? " ep-customer-order-success" : ""}`} style={{ background: cartOpen || activeModal ? "#fff" : "var(--ep-surface)", color: cartOpen || activeModal ? "#1F1F1F" : undefined, colorScheme: "light", width: cartOpen ? "min(430px, 100%)" : "100%", maxWidth: cartOpen ? 430 : 480, height: cartOpen ? "min(85dvh, calc(100dvh - 76px))" : undefined, margin: "0 auto", borderRadius: cartOpen ? "24px 24px 0 0" : 20, padding: cartOpen ? 0 : activeModal === "orderSuccess" ? 0 : 20, maxHeight: cartOpen ? "min(85dvh, calc(100dvh - 76px))" : "85vh", display: cartOpen ? "flex" : undefined, flexDirection: cartOpen ? "column" : undefined, overflow: cartOpen ? "hidden" : "auto", boxSizing: "border-box", boxShadow: "var(--ep-shadow-lg)" }}>
+        <div className={cartOpen ? "ep-checkout-overlay" : undefined} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "flex-end", padding: 0, zIndex: 80 }} onClick={() => { setCartOpen(false); setActiveModal(null); setConfirmedBooking(null); setCustomerTab((current) => current === "orders" ? "orders" : current === "menu" ? "menu" : "home"); }}>
+          <div onClick={(e) => e.stopPropagation()} className={cartOpen ? "ep-slide-drawer ep-checkout-drawer" : `ep-slide-drawer${activeModal === "orderSuccess" ? " ep-customer-order-success" : ""}`} style={{ background: cartOpen ? "#F4F5F7" : "#fff", color: "#1C1C1C", colorScheme: "light", width: cartOpen ? "min(430px, 100%)" : "100%", maxWidth: cartOpen ? 430 : 480, height: cartOpen ? "min(92dvh, 100dvh)" : undefined, margin: "0 auto", borderRadius: "24px 24px 0 0", padding: cartOpen ? 0 : activeModal === "orderSuccess" ? 0 : "18px 18px calc(18px + env(safe-area-inset-bottom))", maxHeight: cartOpen ? "min(92dvh, 100dvh)" : "88dvh", display: cartOpen ? "flex" : undefined, flexDirection: cartOpen ? "column" : undefined, overflow: cartOpen ? "hidden" : "auto", boxSizing: "border-box", boxShadow: "0 -12px 40px rgba(0,0,0,0.18)" }}>
 
             {cartOpen && (
               <>
-                <div style={{ flexShrink: 0, background: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 14px", borderBottom: "1px solid #EEEEEE" }}>
+                <div className="flex shrink-0 items-center justify-between gap-2.5 border-b border-gray-200 bg-white px-4 py-3">
                   <div>
-                    <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 18, fontWeight: 700, color: "#1F1F1F" }}>My Order</div>
-                    <div style={{ marginTop: 2, fontSize: 11, color: "#6B6B6B" }}>{fulfillmentMode === "takeaway" ? "Takeaway" : fulfillmentMode === "delivery" ? "Home Delivery" : `Table ${table} · Dine-in`}</div>
+                    <div className="text-[17px] font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>Your Cart</div>
+                    <div className="mt-0.5 text-[11px] font-medium text-[#6B7280]">{fulfillmentMode === "takeaway" ? "Takeaway" : fulfillmentMode === "delivery" ? "Home Delivery" : `Table ${table} · Dine-in`}</div>
                   </div>
-                  <button type="button" onClick={() => setCartOpen(false)} aria-label="Close cart" style={{ width: 44, height: 44, borderRadius: "50%", border: "1px solid #EEEEEE", background: "#F4F4F5", color: "#1F1F1F", fontSize: 18, cursor: "pointer" }}>×</button>
+                  <button type="button" onClick={() => setCartOpen(false)} aria-label="Close cart" className="ep-z-compact grid h-9 w-9 cursor-pointer place-items-center rounded-full border-0 bg-[#F4F5F7] text-lg text-[#1C1C1C]">×</button>
                 </div>
-                <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", colorScheme: "light", padding: "0 14px 12px" }}>
-                {cartItems.length === 0 ? (
-                  <div style={{ textAlign: "center", padding: "58px 16px", color: "#6B6B6B" }}>
-                    <div style={{ fontSize: 42, marginBottom: 10 }}>🛒</div>
-                    <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, fontWeight: 700, color: "#1F1F1F", marginBottom: 6 }}>Your cart is empty</div>
-                    <button type="button" onClick={() => { setCartOpen(false); setCatPickerOpen(true); setCustomerTab("menu"); }} style={{ height: 44, marginTop: 10, border: "1.5px solid #C2410C", borderRadius: 14, background: "#fff", color: "#C2410C", padding: "0 18px", fontWeight: 700, cursor: "pointer" }}>Browse Menu</button>
-                  </div>
-                ) : cartItems.map(([id, entry]) => {
-                  const item = menu.find((m) => m.id === id);
-                  if (!item) return null;
-                  const qty = getCartQty(entry);
-                  const hasOverride = entry.priceOverride != null && entry.priceOverride !== item.price;
-                  const subtitle = [item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : null, item.portion].filter(Boolean).join(" · ");
-                  return (
-                    <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, padding: 12, background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, boxSizing: "border-box" }}>
-                      {showMenuImages && (
-                        <div style={{ width: 56, height: 56, borderRadius: 14, background: "#F4F4F5", overflow: "hidden", flex: "0 0 56px", display: "grid", placeItems: "center" }}>
-                          {(item.image || item.imageUrl) ? <img src={item.image || item.imageUrl} alt={item.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 22 }}>🍽️</span>}
-                        </div>
-                      )}
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                          {item.veg !== undefined && <span style={{ width: 8, height: 8, borderRadius: "50%", background: item.veg ? "#15803D" : "#DC2626", flexShrink: 0 }} />}
-                          <div style={{ minWidth: 0, fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", lineHeight: 1.35 }}>{item.name}</div>
-                        </div>
-                        {subtitle && <div style={{ marginTop: 3, fontSize: 11, color: "#6B6B6B", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{subtitle}</div>}
-                        <div style={{ marginTop: 5, fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 700, color: "#C2410C" }}>{inr(activeCustomerPrice(hasOverride ? entry.priceOverride : item.price))}</div>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-                        <button type="button" onClick={() => handleSetQty(id, qty - 1)} aria-label={`Remove ${item.name}`} style={{ width: 40, height: 40, minHeight: 40, flex: "0 0 40px", border: "1.5px solid #C2410C", borderRadius: "50%", background: "#fff", color: "#C2410C", fontSize: 20, cursor: "pointer" }}>−</button>
-                        <strong style={{ width: 20, textAlign: "center", color: "#1F1F1F", fontSize: 14, fontWeight: 600 }}>{qty}</strong>
-                        <button type="button" onClick={() => handleSetQty(id, qty + 1)} aria-label={`Add ${item.name}`} style={{ width: 40, height: 40, minHeight: 40, flex: "0 0 40px", border: "1.5px solid #C2410C", borderRadius: "50%", background: "#fff", color: "#C2410C", fontSize: 20, cursor: "pointer" }}>+</button>
-                      </div>
+                <div className="flex-1 min-h-0 overflow-y-auto bg-[#F4F5F7] px-3.5 pb-4 pt-3" style={{ colorScheme: "light" }}>
+                {/* Loyalty / Wallet balance summary card */}
+                <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">EatCoins & Wallet</div>
+                    <div className="text-[13px] font-bold text-[#1C1C1C]">
+                      {currentCoins} Coins <span className="font-medium text-[#4B5563]">· {loyaltyTier.name}</span>
                     </div>
-                  );
-                })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setCartOpen(false); setActiveModal("wallet"); }}
+                    className="ep-z-compact h-8 shrink-0 cursor-pointer rounded-xl border border-[#D6E4FF] bg-white px-3 text-[11.5px] font-bold text-[#E23744]"
+                  >
+                    Wallet ›
+                  </button>
+                </div>
 
-                <div style={{ display: "flex", gap: 8, marginTop: 14, marginBottom: 14 }}>
-                  <button type="button" onClick={() => { setFulfillmentMode("dine_in"); setOrderType("dine_in"); setCustAddress(""); setCustExactAddress(""); setCustPinCode(""); }} style={{ flex: 1, minHeight: 44, padding: "10px 8px", border: `1.5px solid ${fulfillmentMode === "dine_in" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "dine_in" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>🍽️ Dine-in</button>
-                  <button type="button" onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("takeaway"); setOrderType("parcel"); setCustAddress(""); setCustExactAddress(""); setCustPinCode(""); }} style={{ flex: 1, minHeight: 44, padding: "10px 8px", border: `1.5px solid ${fulfillmentMode === "takeaway" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "takeaway" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>🛍️ Takeaway</button>
-                  <button type="button" onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("delivery"); setOrderType("parcel"); }} style={{ flex: 1, minHeight: 44, padding: "10px 8px", border: `1.5px solid ${fulfillmentMode === "delivery" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "delivery" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>🛵 Delivery</button>
+                {/* Items card */}
+                {cartItems.length === 0 ? (
+                  <div className="rounded-2xl border border-gray-100 bg-white px-4 py-12 text-center text-[#6B7280] shadow-xs">
+                    <div className="mb-2 text-[42px]">🛒</div>
+                    <div className="mb-1.5 text-base font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>Your cart is empty</div>
+                    <button type="button" onClick={() => { setCartOpen(false); setCatPickerOpen(false); setCustomerTab("menu"); }} className="mt-2 h-11 cursor-pointer rounded-xl border border-[#E23744] bg-[#FFF1F2] px-5 font-bold text-[#E23744]">Browse Menu</button>
+                  </div>
+                ) : (
+                  <div className="mb-3 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-xs">
+                    {cartItems.map(([id, entry], idx) => {
+                      const item = menu.find((m) => m.id === id);
+                      if (!item) return null;
+                      const qty = getCartQty(entry);
+                      const hasOverride = entry.priceOverride != null && entry.priceOverride !== item.price;
+                      const subtitle = [item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : null, item.portion].filter(Boolean).join(" · ");
+                      return (
+                        <div key={id} className={`flex items-start gap-2.5 p-3${idx > 0 ? " border-t border-gray-100" : ""}`}>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start gap-2">
+                              {item.veg !== undefined && (
+                                <span className={`ep-z-veg-badge mt-1${item.veg ? "" : " is-nonveg"}`} />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="line-clamp-2 text-[13.5px] font-semibold leading-snug text-[#1C1C1C]">{item.name}</div>
+                                {subtitle && <div className="mt-0.5 truncate text-[11px] text-[#6B7280]">{subtitle}</div>}
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailDish(item)}
+                                  className="ep-z-compact mt-1 cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold text-[#E23744]"
+                                >
+                                  Edit ›
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-1.5">
+                            <div className="flex h-8 items-center rounded-lg border border-[#E23744] bg-[#FFF1F2] text-[#E23744]">
+                              <button type="button" onClick={() => handleSetQty(id, qty - 1)} aria-label={`Remove ${item.name}`} className="ep-z-compact h-full w-7 cursor-pointer border-0 bg-transparent text-base font-bold text-[#E23744]">−</button>
+                              <strong className="min-w-[18px] text-center text-xs font-bold text-[#1C1C1C]">{qty}</strong>
+                              <button type="button" onClick={() => handleSetQty(id, qty + 1)} aria-label={`Add ${item.name}`} className="ep-z-compact h-full w-7 cursor-pointer border-0 bg-transparent text-base font-bold text-[#E23744]">+</button>
+                            </div>
+                            <div className="text-[13px] font-bold text-[#1C1C1C]">{inr(activeCustomerPrice(hasOverride ? entry.priceOverride : item.price) * qty)}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-gray-200 px-3 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => { setCartOpen(false); setCatPickerOpen(false); setMenuTabScope("dishes"); setCustomerTab("menu"); }}
+                        className="ep-z-compact flex h-8 cursor-pointer items-center gap-1 rounded-full border border-gray-200 bg-[#F4F5F7] px-3 text-[11.5px] font-bold text-[#1C1C1C]"
+                      >
+                        + Add more items
+                      </button>
+                      <span className="text-[11px] font-medium text-[#6B7280]">Add a note below ↓</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-2.5 shadow-xs">
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => { setFulfillmentMode("dine_in"); setOrderType("dine_in"); setCustAddress(""); setCustExactAddress(""); setCustPinCode(""); }} className="ep-z-compact h-10 flex-1 cursor-pointer rounded-xl text-xs font-bold" style={{ border: `1.5px solid ${fulfillmentMode === "dine_in" ? "#E23744" : "#E5E7EB"}`, background: fulfillmentMode === "dine_in" ? "#FFF1F2" : "#F4F5F7", color: fulfillmentMode === "dine_in" ? "#E23744" : "#1C1C1C" }}>🍽️ Dine-in</button>
+                    <button type="button" onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("takeaway"); setOrderType("parcel"); setCustAddress(""); setCustExactAddress(""); setCustPinCode(""); }} className="ep-z-compact h-10 flex-1 cursor-pointer rounded-xl text-xs font-bold" style={{ border: `1.5px solid ${fulfillmentMode === "takeaway" ? "#E23744" : "#E5E7EB"}`, background: fulfillmentMode === "takeaway" ? "#FFF1F2" : "#F4F5F7", color: fulfillmentMode === "takeaway" ? "#E23744" : "#1C1C1C" }}>🛍️ Takeaway</button>
+                    <button type="button" onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("delivery"); setOrderType("parcel"); }} className="ep-z-compact h-10 flex-1 cursor-pointer rounded-xl text-xs font-bold" style={{ border: `1.5px solid ${fulfillmentMode === "delivery" ? "#E23744" : "#E5E7EB"}`, background: fulfillmentMode === "delivery" ? "#FFF1F2" : "#F4F5F7", color: fulfillmentMode === "delivery" ? "#E23744" : "#1C1C1C" }}>🛵 Delivery</button>
+                  </div>
                 </div>
                 {cartItems.length > 0 && (() => {
                   const suggestions = getSmartSuggestionPool(menu, cart).slice(0, 6);
                   if (suggestions.length === 0) return null;
                   return (
-                    <div style={{ marginBottom: 14 }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1F1F1F", marginBottom: 6 }}>✨ Complete your meal</div>
+                    <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-xs">
+                      <div className="mb-2 flex items-center justify-between">
+                        <div className="text-[12.5px] font-bold text-[#1C1C1C]">✨ Complete your meal</div>
+                        <button
+                          type="button"
+                          onClick={() => setUpsellSheetOpen(true)}
+                          className="ep-z-compact cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold text-[#E23744]"
+                        >
+                          See all ›
+                        </button>
+                      </div>
                       <div className="ep-cust-upsell-rail">
                         {suggestions.map((sug) => (
-                          <div key={sug.id} className="ep-cust-upsell-card">
-                            <div style={{ fontSize: 12.5, fontWeight: 600, color: "#1F1F1F", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                              {sug.veg === true ? "🟢 " : sug.veg === false ? "🔴 " : ""}{sug.name}
+                          <div
+                            key={sug.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setUpsellSheetOpen(true)}
+                            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setUpsellSheetOpen(true); } }}
+                            className="ep-cust-upsell-card cursor-pointer"
+                          >
+                            <div className="flex items-center gap-1.5 truncate text-[12px] font-semibold text-[#1C1C1C]">
+                              {sug.veg !== undefined && <span className={`ep-z-veg-badge${sug.veg ? "" : " is-nonveg"}`} />}
+                              <span className="truncate">{sug.name}</span>
                             </div>
-                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: "auto" }}>
-                              <strong style={{ fontSize: 13, color: "#C2410C" }}>{inr(activeCustomerPrice(sug.price))}</strong>
-                              <button type="button" onClick={() => handleSetQty(sug.id, 1)} className="ep-cust-press" style={{ height: 30, padding: "0 10px", border: "1.5px solid #C2410C", borderRadius: 9, background: "#fff", color: "#C2410C", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>+ Add</button>
+                            <div className="mt-auto flex items-center justify-between gap-1.5">
+                              <strong className="text-[12.5px] text-[#1C1C1C]">{inr(activeCustomerPrice(sug.price))}</strong>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleSetQty(sug.id, 1); }}
+                                className="ep-z-compact ep-cust-press h-7 cursor-pointer rounded-lg border border-[#E23744] bg-[#FFF1F2] px-2.5 text-[11px] font-extrabold text-[#E23744]"
+                              >
+                                + ADD
+                              </button>
                             </div>
                           </div>
                         ))}
@@ -4809,39 +5328,39 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     </div>
                   );
                 })()}
-                {cabinPricingActive && <div style={{ display: "inline-flex", alignSelf: "flex-start", margin: "0 0 12px", padding: "5px 9px", borderRadius: 999, border: "1px solid #F97316", background: "#FFF3EA", color: "#C2410C", fontSize: 11, fontWeight: 700 }}>{getCabinRateLabel(cabinPricing)} · rounded to ₹5</div>}
+                {cabinPricingActive && <div className="mb-3 inline-flex self-start rounded-full border border-[#D6E4FF] bg-[#EEF4FF] px-2.5 py-1 text-[11px] font-bold text-[#2563EB]">{getCabinRateLabel(cabinPricing)} · rounded to ₹5</div>}
 
-                <div style={{ marginBottom: 16, padding: 12, background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16 }}>
+                <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-xs">
                   <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={isScheduled} onChange={(e) => setIsScheduled(e.target.checked)} style={{ accentColor: "#C2410C" }} />
-                    <span style={{ fontWeight: 700, fontSize: 14 }}>📅 Schedule Order</span>
+                    <input type="checkbox" checked={isScheduled} onChange={(e) => setIsScheduled(e.target.checked)} style={{ accentColor: "#E23744" }} />
+                    <span className="text-[13.5px] font-bold text-[#1C1C1C]">📅 Schedule Order</span>
                   </label>
-                  {isScheduled && (<div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
-                    <input type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} style={{ ...cartFieldStyle, height: 48, flex: 1 }} />
-                    <input type="time" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} style={{ ...cartFieldStyle, height: 48, flex: 1 }} />
+                  {isScheduled && (<div className="mt-2.5 flex gap-2.5">
+                    <input type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} style={{ ...cartFieldStyle, height: 44, flex: 1 }} />
+                    <input type="time" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} style={{ ...cartFieldStyle, height: 44, flex: 1 }} />
                   </div>)}
                 </div>
 
-                <div style={{ display: guestMode ? "none" : "block", background: "#F4F4F5", border: "1px solid #EEEEEE", color: "#1F1F1F", padding: 16, borderRadius: 16, marginBottom: 16 }}>
-                  <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>🔐 Quick OTP</div>
+                <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3.5 text-[#1C1C1C] shadow-xs" style={{ display: guestMode ? "none" : "block" }}>
+                  <div className="mb-2 text-[13.5px] font-bold">🔐 Quick OTP</div>
                   {!isLoggedIn ? (
                     <div>
                       {otpStep === "phone" ? (
-                        <div style={{ display: "flex", gap: 8 }}>
+                        <div className="flex gap-2">
                           <input type="tel" placeholder="10-digit Phone" value={custPhone} onChange={(e) => { setCustPhone(e.target.value); checkExistingCustomer(e.target.value); }} style={{ ...cartFieldStyle, flex: 1 }} />
-                          <button onClick={handleSendOtp} disabled={otpSending || resendIn > 0} style={{ background: "#C2410C", color: "#fff", border: "none", borderRadius: 14, padding: "0 16px", fontWeight: 700, cursor: "pointer", opacity: (otpSending || resendIn > 0) ? 0.6 : 1 }}>{otpSending ? "⏳" : resendIn > 0 ? resendIn + "s" : "Send"}</button>
+                          <button onClick={handleSendOtp} disabled={otpSending || resendIn > 0} className="cursor-pointer rounded-xl border-0 bg-[#E23744] px-4 font-bold text-white" style={{ opacity: (otpSending || resendIn > 0) ? 0.6 : 1 }}>{otpSending ? "⏳" : resendIn > 0 ? resendIn + "s" : "Send"}</button>
                         </div>
                       ) : (
-                        <div style={{ display: "flex", gap: 8 }}>
+                        <div className="flex gap-2">
                           <input type="text" inputMode="numeric" maxLength={6} placeholder="Enter OTP" value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))} style={{ ...cartFieldStyle, flex: 1 }} />
-                          <button onClick={handleVerifyOtp} disabled={otpCode.length !== 6} style={{ background: "#15803D", color: "#fff", border: "none", borderRadius: 14, padding: "0 16px", fontWeight: 700, cursor: otpCode.length === 6 ? "pointer" : "not-allowed" }}>Verify</button>
+                          <button onClick={handleVerifyOtp} disabled={otpCode.length !== 6} className="rounded-xl border-0 bg-[#1C9D49] px-4 font-bold text-white" style={{ cursor: otpCode.length === 6 ? "pointer" : "not-allowed" }}>Verify</button>
                         </div>
                       )}
                     </div>
-                  ) : (<div style={{ color: COLORS.success, fontWeight: 800, fontSize: 14 }}>✓ Verified ({custPhone})</div>)}
+                  ) : (<div className="text-[13.5px] font-bold text-[#1C9D49]">✓ Verified ({custPhone})</div>)}
                 </div>
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 16, borderBottom: `1px solid ${COLORS.line}`, paddingBottom: 20 }}>
+                <div className="mb-3 flex flex-col gap-2.5 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
                   <input type="text" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Your Name (optional)" : "Your Name *"} value={custName} onChange={(e) => setCustName(e.target.value)} style={cartFieldStyle} />
                   <input type="tel" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Phone (optional)" : "Phone *"} value={custPhone} onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} style={cartFieldStyle} />
                   {custPhone.length >= 10 && (
@@ -4859,9 +5378,9 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     />
                   )}
                   {fulfillmentMode === "delivery" && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div className="flex flex-col gap-2">
                       {/* Auto GPS Box */}
-                      <div style={{ display: "flex", gap: 8 }}>
+                      <div className="flex gap-2">
                         <input 
                           type="text" 
                           placeholder="📍 Click button to fetch GPS Location" 
@@ -4871,9 +5390,9 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                         />
                         <button 
                           onClick={handleGetLocation} 
-                          style={{ background: "#15803D", color: "#fff", border: "none", borderRadius: 14, padding: "0 16px", fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
+                          className="cursor-pointer whitespace-nowrap rounded-xl border-0 bg-[#1C9D49] px-3.5 text-xs font-bold text-white"
                         >
-                          📍 Get Location
+                          📍 GPS
                         </button>
                       </div>
                       
@@ -4903,10 +5422,10 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   const todayKey = toLocalISODate(new Date());
                   const couponCards = getActiveCouponCandidates(coupons, subtotal, currentCoins, myOrderIds.length, todayKey);
                   return (
-                    <div style={{ marginBottom: 16 }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1F1F1F", marginBottom: 6 }}>🏷️ Coupons & Offers</div>
+                    <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
+                      <div className="mb-2 text-[12.5px] font-bold text-[#1C1C1C]">🏷️ Coupons & Offers</div>
                       {couponCards.length > 0 && (
-                        <div className="ep-cust-coupon-rail" style={{ marginBottom: 8 }}>
+                        <div className="ep-cust-coupon-rail mb-2">
                           {couponCards.map((c) => {
                             const isApplied = appliedDiscount > 0 && couponCode.toUpperCase().trim() === c.code;
                             return (
@@ -4924,79 +5443,117 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                                   }
                                 }}
                               >
-                                <div style={{ minWidth: 0 }}>
-                                  <div style={{ fontSize: 12.5, fontWeight: 800, color: isApplied ? "#15803D" : "#9A3412" }}>{c.code}</div>
-                                  <div style={{ fontSize: 11, color: "#52525B", marginTop: 2 }}>{c.eligible ? c.title : c.reason}</div>
+                                <div className="min-w-0">
+                                  <div className="text-[12.5px] font-extrabold" style={{ color: isApplied ? "#1C9D49" : "#1C1C1C" }}>{c.code}</div>
+                                  <div className="mt-0.5 text-[11px] text-[#4B5563]">{c.eligible ? c.title : c.reason}</div>
                                 </div>
-                                <span style={{ fontSize: 11.5, fontWeight: 800, color: isApplied ? "#15803D" : c.eligible ? "#C2410C" : "#71717A", flexShrink: 0 }}>
-                                  {isApplied ? "✓ Applied" : c.eligible ? "Apply" : "Info"}
+                                <span className="shrink-0 text-[11.5px] font-extrabold" style={{ color: isApplied ? "#1C9D49" : c.eligible ? "#E23744" : "#6B7280" }}>
+                                  {isApplied ? "✓ APPLIED" : c.eligible ? "APPLY" : "INFO"}
                                 </span>
                               </button>
                             );
                           })}
                         </div>
                       )}
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <input type="text" placeholder="Enter coupon code" value={couponCode} onChange={(e) => setCouponCode(e.target.value)} style={{ ...cartFieldStyle, flex: 1, minWidth: 0, height: 48 }} />
-                        <button type="button" onClick={() => handleApplyCoupon()} style={{ height: 48, background: "#C2410C", color: "#fff", border: "none", borderRadius: 14, padding: "0 16px", fontWeight: 700, cursor: "pointer" }}>Apply</button>
+                      <div className="flex gap-2">
+                        <input type="text" placeholder="Enter coupon code" value={couponCode} onChange={(e) => setCouponCode(e.target.value)} style={{ ...cartFieldStyle, flex: 1, minWidth: 0, height: 44 }} />
+                        <button type="button" onClick={() => handleApplyCoupon()} className="h-11 cursor-pointer rounded-xl border-0 bg-[#E23744] px-4 text-xs font-extrabold tracking-wide text-white">APPLY</button>
                       </div>
                     </div>
                   );
                 })()}
 
                 {custPhone.length >= 10 && (
-                  <div style={{ background: "#FFF3EA", borderRadius: 16, padding: 16, marginBottom: 20, border: "1px solid #EEEEEE", color: "#1F1F1F" }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-                      <div style={{ fontWeight: 800, fontSize: 16 }}>🪙 EatCoins</div>
-                      <div><div style={{ fontSize: 14, fontWeight: 800, color: COLORS.sageDark }}>Bal: {currentCoins}</div><div style={{ fontSize: 11, color: COLORS.gold, fontWeight: 700 }}>{loyaltyTier.name}</div></div>
+                  <div className="mb-3 rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] p-3.5 text-[#1C1C1C]">
+                    <div className="mb-2.5 flex justify-between">
+                      <div className="text-[15px] font-bold">🪙 EatCoins</div>
+                      <div className="text-right"><div className="text-[13px] font-bold text-[#1C9D49]">Bal: {currentCoins}</div><div className="text-[10.5px] font-semibold text-[#4B5563]">{loyaltyTier.name}</div></div>
                     </div>
                     <LoyaltyProgress currentPoints={currentCoins} nextTier={LOYALTY_TIERS.find((t) => t.points > currentCoins) || null} loyaltyRules={loyaltyRules} />
                     {loyaltyRules.rewards.map(r => {
                       const canAfford = currentCoins >= r.cost;
                       const isClaimed = claimedReward?.id === r.id;
                       return (
-                        <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff', padding: 12, borderRadius: 10, marginTop: 8, border: `1px solid ${isClaimed ? COLORS.success : COLORS.line}` }}>
-                          <div><div style={{ fontWeight: 700, fontSize: 14 }}>{r.item}</div><div style={{ fontSize: 12, color: COLORS.gold, fontWeight: 800 }}>{r.cost} Coins</div></div>
+                        <div key={r.id} className="mt-2 flex items-center justify-between rounded-xl border bg-white px-3 py-2.5" style={{ borderColor: isClaimed ? "#1C9D49" : "#E5E7EB" }}>
+                          <div><div className="text-[13px] font-bold">{r.item}</div><div className="text-[11px] font-bold text-[#2563EB]">{r.cost} Coins</div></div>
                           <button onClick={() => { setClaimedReward(isClaimed ? null : r); if (!isClaimed) showToast(`🎁 ${r.item} claimed!`, 'reward'); }} disabled={!canAfford && !isClaimed}
-                            style={{ padding: '6px 16px', borderRadius: 8, border: 'none', background: isClaimed ? "#15803D" : (canAfford ? "#C2410C" : "#EEEEEE"), color: isClaimed || canAfford ? '#fff' : "#6B6B6B", fontWeight: 700, cursor: canAfford ? 'pointer' : 'not-allowed', fontSize: 13 }}>
+                            className="ep-z-compact rounded-lg border-0 px-3 py-1.5 text-xs font-bold"
+                            style={{ background: isClaimed ? "#1C9D49" : (canAfford ? "#E23744" : "#E5E7EB"), color: isClaimed || canAfford ? '#fff' : "#6B7280", cursor: canAfford ? 'pointer' : 'not-allowed' }}>
                             {isClaimed ? "✓ Claimed" : (canAfford ? "Claim 🎁" : `${r.cost - currentCoins} more`)}
                           </button>
                         </div>
                       );
                     })}
-                    <div style={{ fontSize: 12, color: COLORS.copper, fontWeight: 700, textAlign: 'center', marginTop: 8 }}>🎁 You'll earn +{newEarnedCoins} coins!</div>
+                    <div className="mt-2 text-center text-[11.5px] font-bold text-[#1C9D49]">🎁 You&apos;ll earn +{newEarnedCoins} coins!</div>
                   </div>
                 )}
 
-                <div style={{ marginBottom: 16 }}>
-                  <label style={{ display: "block", marginBottom: 8, fontFamily: "Poppins, system-ui, sans-serif", fontSize: 13, fontWeight: 700, color: "#1F1F1F" }}>Special instructions</label>
-                  <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="less spicy, no onion..." style={{ width: "100%", minHeight: 48, height: 48, boxSizing: "border-box", padding: "12px 14px", border: "1px solid #EEEEEE", borderRadius: 14, background: "#F4F4F5", color: "#1F1F1F", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, resize: "none", outline: "none" }} rows={1} />
+                <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
+                  <label className="mb-2 block text-[12.5px] font-bold text-[#1C1C1C]">Add a note / cooking instructions</label>
+                  <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="less spicy, no onion..." className="w-full rounded-xl border border-gray-200 bg-[#F4F5F7] px-3 py-2.5 text-sm text-[#1C1C1C] outline-none" rows={1} />
                 </div>
 
-                <div style={{ marginBottom: 20 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: COLORS.textLight, textTransform: 'uppercase', marginBottom: 10 }}>Payment</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                    <button onClick={() => setPaymentMethod('cash')} style={{ height: 48, minHeight: 48, padding: "0 10px", borderRadius: 14, border: `1.5px solid ${paymentMethod === "cash" ? "#C2410C" : "#E5E5E5"}`, background: paymentMethod === "cash" ? "#FFF3EA" : "#fff", color: paymentMethod === "cash" ? "#C2410C" : "#1F1F1F", fontWeight: 600, cursor: "pointer" }}>💵 Cash</button>
-                    <button onClick={() => setPaymentMethod('upi')} style={{ height: 48, minHeight: 48, padding: "0 10px", borderRadius: 14, border: `1.5px solid ${paymentMethod === "upi" ? "#C2410C" : "#E5E5E5"}`, background: paymentMethod === "upi" ? "#FFF3EA" : "#fff", color: paymentMethod === "upi" ? "#C2410C" : "#1F1F1F", fontWeight: 600, cursor: "pointer" }}>📱 UPI (PhonePe / GPay)</button>
+                {/* Quick tip pills (UI helper only; does not change checkout total) */}
+                <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[12.5px] font-bold text-[#1C1C1C]">💛 Tip your server / rider</div>
+                    {selectedTip > 0 && (
+                      <button type="button" onClick={() => setSelectedTip(0)} className="ep-z-compact cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-[#E23744]">Clear</button>
+                    )}
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    {[10, 20, 30, 50].map((tip) => {
+                      const active = selectedTip === tip;
+                      return (
+                        <button
+                          key={tip}
+                          type="button"
+                          onClick={() => setSelectedTip(active ? 0 : tip)}
+                          className="ep-z-compact h-9 flex-1 cursor-pointer rounded-xl text-xs font-bold transition"
+                          style={{
+                            border: active ? "1.5px solid #E23744" : "1px solid #E5E7EB",
+                            background: active ? "#FFF1F2" : "#F4F5F7",
+                            color: active ? "#E23744" : "#1C1C1C",
+                          }}
+                        >
+                          ₹{tip}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {selectedTip > 0 && (
+                    <div className="mt-2 text-[10.5px] text-[#6B7280]">
+                      Selected ₹{selectedTip} tip is payable separately at the table / on delivery (not added to online bill).
+                    </div>
+                  )}
+                </div>
+
+                <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
+                  <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">Payment Method</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button onClick={() => setPaymentMethod('cash')} className="h-11 cursor-pointer rounded-xl px-2.5 text-xs font-bold" style={{ border: `1.5px solid ${paymentMethod === "cash" ? "#E23744" : "#E5E7EB"}`, background: paymentMethod === "cash" ? "#FFF1F2" : "#F4F5F7", color: paymentMethod === "cash" ? "#E23744" : "#1C1C1C" }}>💵 Cash</button>
+                    <button onClick={() => setPaymentMethod('upi')} className="h-11 cursor-pointer rounded-xl px-2.5 text-xs font-bold" style={{ border: `1.5px solid ${paymentMethod === "upi" ? "#E23744" : "#E5E7EB"}`, background: paymentMethod === "upi" ? "#FFF1F2" : "#F4F5F7", color: paymentMethod === "upi" ? "#E23744" : "#1C1C1C" }}>📱 UPI (PhonePe / GPay)</button>
                   </div>
                 </div>
 
-                <div style={{ marginBottom: 12, borderTop: "1px dashed #D4D4D8", paddingTop: 12 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#6B6B6B", padding: "4px 0" }}><span>Subtotal</span><strong style={{ color: "#1F1F1F", fontFamily: "Poppins, system-ui, sans-serif" }}>{inr(subtotal)}</strong></div>
-                  {cabinPricingActive && <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, color: "#C2410C", padding: "4px 0" }}><span>{getCabinRateLabel(cabinPricing)} · nearest ₹5</span><span>Active</span></div>}
-                  {appliedDiscount > 0 && (<div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#15803D", padding: "4px 0" }}><span>Coupon ({appliedDiscount}%)</span><strong>-{inr(discountAmount)}</strong></div>)}
-                  {loyaltyDiscount > 0 && (<div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#C2410C", padding: "4px 0" }}><span>Loyalty</span><strong>-{inr(loyaltyDiscount)}</strong></div>)}
-                  {vipDiscount > 0 && (<div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#C2410C", padding: "4px 0" }}><span>VIP Elite (20%)</span><strong>-{inr(vipDiscount)}</strong></div>)}
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#6B6B6B", padding: "4px 0" }}><span>GST</span><strong style={{ color: "#1F1F1F", fontFamily: "Poppins, system-ui, sans-serif" }}>₹0</strong></div>
-                  {orderType === "parcel" && (!table || table === 0) && (<div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#C2410C", padding: "4px 0" }}><span>Delivery</span><strong>+{inr(deliveryFee)}</strong></div>)}
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 700, fontSize: 16, borderTop: "1px solid #EEEEEE", paddingTop: 10, marginTop: 6 }}>
-                    <span style={{ color: "#1F1F1F" }}>Total</span><strong style={{ color: "#C2410C", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16 }}>{inr(finalTotal)}</strong>
+                {/* Bill summary card */}
+                <div className="mb-2 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
+                  <div className="mb-2 text-[12.5px] font-bold text-[#1C1C1C]">Bill Summary</div>
+                  <div className="flex justify-between py-1 text-[13px] text-[#4B5563]"><span>Item total</span><strong className="text-[#1C1C1C]">{inr(subtotal)}</strong></div>
+                  {cabinPricingActive && <div className="flex justify-between gap-2 py-1 text-xs text-[#2563EB]"><span>{getCabinRateLabel(cabinPricing)} · nearest ₹5</span><span>Active</span></div>}
+                  {appliedDiscount > 0 && (<div className="flex justify-between py-1 text-[13px] text-[#1C9D49]"><span>Coupon ({appliedDiscount}%)</span><strong>-{inr(discountAmount)}</strong></div>)}
+                  {loyaltyDiscount > 0 && (<div className="flex justify-between py-1 text-[13px] text-[#1C9D49]"><span>Loyalty</span><strong>-{inr(loyaltyDiscount)}</strong></div>)}
+                  {vipDiscount > 0 && (<div className="flex justify-between py-1 text-[13px] text-[#1C9D49]"><span>VIP Elite (20%)</span><strong>-{inr(vipDiscount)}</strong></div>)}
+                  <div className="flex justify-between py-1 text-[13px] text-[#4B5563]"><span>GST & charges</span><strong className="text-[#1C1C1C]">₹0</strong></div>
+                  {orderType === "parcel" && (!table || table === 0) && (<div className="flex justify-between py-1 text-[13px] text-[#E23744]"><span>Delivery</span><strong>+{inr(deliveryFee)}</strong></div>)}
+                  <div className="mt-2 flex items-center justify-between border-t border-dashed border-gray-200 pt-2.5 text-[15px] font-bold">
+                    <span className="text-[#1C1C1C]">Grand Total</span><strong className="text-[16px] text-[#E23744]">{inr(finalTotal)}</strong>
                   </div>
                 </div>
 
                 </div>
-                <div style={{ flexShrink: 0, padding: "12px 16px calc(12px + env(safe-area-inset-bottom))", background: "#fff", borderTop: "1px solid #EEEEEE" }}>
-                  <button onClick={handlePlaceOrder} disabled={isProcessingPayment} style={{ height: 56, background: "#C2410C", color: "#fff", border: "none", borderRadius: 14, fontWeight: 700, fontSize: 16, cursor: isProcessingPayment ? "not-allowed" : "pointer", width: "100%", opacity: isProcessingPayment ? 0.6 : 1 }}>
+                <div className="shrink-0 border-t border-gray-200 bg-white px-4 pt-3" style={{ paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
+                  <button onClick={handlePlaceOrder} disabled={isProcessingPayment} className="ep-cust-press h-13 w-full rounded-xl border-0 bg-[#E23744] text-[15px] font-bold text-white shadow-md" style={{ cursor: isProcessingPayment ? "not-allowed" : "pointer", opacity: isProcessingPayment ? 0.6 : 1 }}>
                     {isProcessingPayment ? "Processing..." : `Place Order · ${inr(finalTotal)}`}
                   </button>
                 </div>
@@ -5037,6 +5594,18 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   </div>
                 )}
               </>
+            )}
+
+            {activeModal === 'wallet' && (
+              <WalletCreditsView
+                balanceCoins={currentCoins}
+                tierName={loyaltyTier.name}
+                coinLogs={myCoinLogs}
+                coupons={coupons}
+                onApplyCoupon={(code) => { setCouponCode(code); handleApplyCoupon(code); }}
+                onShowToast={showToast}
+                onClose={() => setActiveModal(null)}
+              />
             )}
 
             {activeModal === 'coinHistory' && (<><CustomerModalHeader title="🪙 Coin History" onClose={() => setActiveModal(null)} />{myCoinLogs.length === 0 ? <div style={{ textAlign: 'center', padding: 40, color: "#6B6B6B" }}>No transactions</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{[...myCoinLogs].reverse().map((log, idx) => (<div key={idx} style={{ background: "#fff", border: "1px solid #EEEEEE", color: "#1F1F1F", padding: 12, borderRadius: 16, display: 'flex', justifyContent: 'space-between' }}><div><div style={{ fontWeight: 600, fontSize: 14 }}>{log.reason}</div><div style={{ fontSize: 11, color: "#6B6B6B" }}>{new Date(log.timestamp).toLocaleString('en-IN')}</div></div><div style={{ fontWeight: 600, color: log.coins > 0 ? "#15803D" : "#B91C1C" }}>{log.coins > 0 ? `+${log.coins}` : log.coins} 🪙</div></div>))}</div>}</>)}
@@ -5135,6 +5704,19 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             {runningOrderId && orders.find(o => o.id === runningOrderId) && (
               <RunningOrderModal order={orders.find(o => o.id === runningOrderId)} menu={menu} onConfirm={(items) => addRunningItems(runningOrderId, items)} onClose={() => setRunningOrderId(null)} customerTheme />
       )}
+            {upsellSheetOpen && (
+              <UpsellPairSheet
+                open={upsellSheetOpen}
+                items={getSmartSuggestionPool(menu, cart).slice(0, 8)}
+                cart={cart}
+                getQty={getCartQty}
+                getPrice={activeCustomerPrice}
+                formatPrice={inr}
+                showImage={showMenuImages}
+                onSetQty={handleSetQty}
+                onClose={() => setUpsellSheetOpen(false)}
+              />
+            )}
             {detailDish && (
               <DishDetailSheet
                 item={detailDish}

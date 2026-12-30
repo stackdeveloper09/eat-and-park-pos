@@ -13,12 +13,12 @@ const StampPunchCard = memo(function StampPunchCard({
 
   return (
     <div className={`ep-cust-punch-card${rewardAvailable ? " is-ready" : ""}`}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div>
-          <div style={{ fontSize: 13, fontWeight: 800, color: "#7c2d12" }}>
+          <div className="text-[13px] font-bold text-[#1C1C1C]">
             {rewardAvailable ? "🎉 Free Stamp Reward Unlocked!" : "✨ Stamp Loyalty Card"}
           </div>
-          <div style={{ fontSize: 11.5, color: "#9a3412", marginTop: 2, fontWeight: 600 }}>
+          <div className="mt-0.5 text-[11.5px] font-medium text-[#4B5563]">
             {rewardAvailable
               ? `${filled}/${safeThreshold} stamps complete — tap to redeem on this order`
               : `${filled}/${safeThreshold} stamps · ${remaining} more order${remaining === 1 ? "" : "s"} for a reward`}
@@ -29,20 +29,14 @@ const StampPunchCard = memo(function StampPunchCard({
           aria-pressed={noteAdded}
           disabled={!rewardAvailable}
           onClick={onToggleRedeem}
-          className="ep-cust-press"
+          className="ep-cust-press ep-z-compact h-9 rounded-xl border-0 px-3 text-xs font-bold"
           style={{
-            minHeight: 36,
-            padding: "0 12px",
-            border: 0,
-            borderRadius: 10,
-            background: noteAdded ? "#15803d" : rewardAvailable ? "#c2410c" : "#e7e5e4",
-            color: rewardAvailable || noteAdded ? "#fff" : "#78716c",
-            fontWeight: 700,
-            fontSize: 12,
+            background: noteAdded ? "#1C9D49" : rewardAvailable ? "#E23744" : "#E5E7EB",
+            color: rewardAvailable || noteAdded ? "#fff" : "#6B7280",
             cursor: rewardAvailable ? "pointer" : "not-allowed",
           }}
         >
-          {noteAdded ? "✓ Reward added" : rewardAvailable ? "Redeem Now" : "Locked"}
+          {noteAdded ? "✓ Added" : rewardAvailable ? "Redeem" : "Locked"}
         </button>
       </div>
 
