@@ -3797,26 +3797,13 @@ const handleWaiterPinSubmit = async () => {
     try {
       try { await setPersistence(auth, browserLocalPersistence); } catch (e) {}
       const u = auth.currentUser;
-      if (u && u.phoneNumber) {
-        if (u.phoneNumber === "+91" + p) {
-          setIsLoggedIn(true);
-          showToast("✅ Phone pehle se verified hai", 'success');
-          return;
-        }
-        const msg = "Is browser par doosra phone number login hai (" + u.phoneNumber + "). Logout karke sahi number se login karo.";
-        setOtpError(msg);
-        setOtpNeedsLogout(true);
-        showToast("❌ " + msg, "error");
+      if (u && u.phoneNumber && u.phoneNumber === "+91" + p) {
+        setIsLoggedIn(true);
+        showToast("✅ Phone pehle se verified hai", 'success');
         return;
       }
-      if (u && !u.isAnonymous) {
-        const msg = "Is browser par Staff/Admin account login hai. Neeche button se session reset karke customer login karo.";
-        setOtpError(msg);
-        setOtpNeedsLogout(true);
-        showToast("ℹ️ " + msg, 'info');
-        return;
-      }
-      // Match VendorPortal/Admin OTP flow using signInWithPhoneNumber (reliable for both new & returning users).
+      // Match VendorPortal/Admin OTP flow using signInWithPhoneNumber (reliable for both new & returning users,
+      // and works cleanly even if another account or Staff/Admin session was active in this browser).
       // Only try linkWithPhoneNumber first when preserving existing anonymous orders in this session.
       const verifier = createOtpRecaptcha();
       const shouldLinkAnon = Boolean(u && u.isAnonymous && myOrderIds.length > 0);
@@ -3856,6 +3843,9 @@ const handleWaiterPinSubmit = async () => {
       const code = e?.code ? ` (${e.code})` : "";
       const friendly = m[e?.code] || (e?.message || "OTP send fail hua");
       setOtpError(`${friendly}${code}`);
+      if (["auth/invalid-user-token", "auth/user-token-expired"].includes(e?.code)) {
+        setOtpNeedsLogout(true);
+      }
       showToast("❌ " + friendly, 'error');
     } finally {
       setOtpSending(false);
