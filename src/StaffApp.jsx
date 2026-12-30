@@ -4286,6 +4286,7 @@ function TableQrPrintModal({ tables, cabinTables, onClose }) {
 function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, onMerge, onSplit, onMove, onFeedback, search, setSearch, todayRevenue, isOwner, tableLayout, tableOptions, onSaveLayout, onGuestChange, cabinTables = [] }) {
   const toast = useToast();
   const [tick, setTick] = useState(0);
+  const debouncedSearch = useDebounce(search);
   const [selectedTable, setSelectedTable] = useState(null);
   const [selectedFloor, setSelectedFloor] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -4342,7 +4343,7 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
     return counts;
   }, { available: 0, occupied: 0 });
   const filteredTables = tableData.filter(table => {
-    const matchesSearch = !search.trim() || String(table.table).includes(search.trim()) || String(table.name || "").toLowerCase().includes(search.trim().toLowerCase());
+    const matchesSearch = !debouncedSearch.trim() || String(table.table).includes(debouncedSearch.trim()) || String(table.name || "").toLowerCase().includes(debouncedSearch.trim().toLowerCase());
     const matchesFloor = selectedFloor === "all" || String(table.floor) === selectedFloor;
     const matchesStatus = statusFilter === "all" || table.status === statusFilter;
     return matchesSearch && matchesFloor && matchesStatus;
@@ -4993,6 +4994,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
   const [openId, setOpenId] = useState(null);
   const [typeFilter, setTypeFilter] = useState("all");
   const [searchText, setSearchText] = useState("");
+  const debouncedSearchText = useDebounce(searchText);
   const [page, setPage] = useState(1);
   const payLockRef = useRef(false);
   const [payFor, setPayFor] = useState(null);
@@ -5019,7 +5021,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
     : filter === "served" ? rangeAll.filter(o => o.status === "served")
     : filter === "cancelled" ? rangeAll
     : rangeAll.filter(o => o.status === filter);
-  const searchNeedle = searchText.trim().toLowerCase();
+  const searchNeedle = debouncedSearchText.trim().toLowerCase();
   const filtered = statusFiltered.filter(order => {
     const isParcel = order.orderType === "parcel";
     const matchesType = typeFilter === "all"
@@ -6844,7 +6846,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       try {
         const [profileSnapshot, historySnapshot] = await Promise.all([
           getDoc(doc(db, "customers", customerPhone)),
-          getDocs(query(collection(db, "orders"), where("customer.phone", "==", customerPhone))),
+          getDocs(query(collection(db, "orders"), where("customer.phone", "==", customerPhone), limit(100))),
         ]);
         if (!active) return;
         const profile = profileSnapshot.exists() ? profileSnapshot.data() : null;
@@ -14636,6 +14638,7 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
   const [flt, setFlt] = useState("all");
   const [stampThreshold, setStampThreshold] = useState(DEFAULT_STAMP_REWARD_THRESHOLD);
   const [stampThresholdInput, setStampThresholdInput] = useState(String(DEFAULT_STAMP_REWARD_THRESHOLD));
+  const stampActionLockRef = useRef(new Set());
   const [offer, setOffer] = useState(() => safeStorageGet("staff_bday_offer", "Flat 20% OFF + free dessert"));
   const [tpl, setTpl] = useState(() => safeStorageGet("staff_bday_tpl", defaultBdayTpl()));
 
@@ -14735,6 +14738,8 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
       const nextStamps = Math.max(0, stamps + (redeemed ? stampThreshold : -stampThreshold));
       const customerDocId = String(customer.id).startsWith("due-") ? customer.phone : customer.id;
       const nextRedeemed = !redeemed;
+      if (stampActionLockRef.current.has(customerDocId)) return;
+      stampActionLockRef.current.add(customerDocId);
       try {
         await setDoc(doc(db, "customers", customerDocId), {
           phone: customer.phone,
@@ -14749,6 +14754,8 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
         toast(nextRedeemed ? "Stamp reward redeem ho gaya" : "Reward redemption undo ho gayi", "success");
       } catch (error) {
         toast("Reward status save nahi hua: " + error.message, "error");
+      } finally {
+        stampActionLockRef.current.delete(customerDocId);
       }
     };
 

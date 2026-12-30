@@ -92,10 +92,24 @@ export default async function handler(req, res) {
   // ───── END AUTH CHECK ─────
 
   try {
-    const { text, menu } = req.body || {};
-    if (!text) {
-      return res.status(400).json({ error: "Order text nahi mila" });
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (!text || text.length > 2000) {
+      return res.status(400).json({ error: "Order text is missing or too long." });
     }
+    if (body.menu != null && (!Array.isArray(body.menu) || body.menu.length > 500)) {
+      return res.status(400).json({ error: "Menu input is invalid" });
+    }
+    const menu = (body.menu || []).flatMap((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+      const id = typeof item.id === "string" ? item.id.trim().slice(0, 100) : "";
+      const name = typeof item.name === "string" ? item.name.trim().slice(0, 120) : "";
+      return id && name
+        ? [{ id, name, portion: typeof item.portion === "string" ? item.portion.trim().slice(0, 60) : "" }]
+        : [];
+    });
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
@@ -131,23 +145,25 @@ Output MUST be strict JSON in this exact structure without markdown or backticks
     const response = await fetch(geminiUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(25_000),
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
       }),
     });
 
-    const data = await response.json();
     if (!response.ok) {
-      throw new Error(data.error?.message || "Gemini API error");
+      console.error("[parse-order] Gemini request failed:", response.status);
+      return res.status(502).json({ error: "Order parsing is temporarily unavailable. Please try again." });
     }
 
+    const data = await response.json();
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
     const cleanJson = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
     const parsed = JSON.parse(cleanJson);
 
     return res.status(200).json(parsed);
   } catch (err) {
-    console.error("AI order error:", err);
-    return res.status(500).json({ error: err.message || "Order parsing fail ho gaya" });
+    console.error("[parse-order] AI order request failed:", err?.name || "request error");
+    return res.status(502).json({ error: "Order parsing is temporarily unavailable. Please try again." });
   }
 }
