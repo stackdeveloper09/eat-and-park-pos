@@ -76,6 +76,7 @@ beforeAll(async () => {
     await setDoc(doc(db, "settings/privatePins"), { pin: "x" });
     await setDoc(doc(db, "settings/menu"), { items: [] });
     await setDoc(doc(db, "settings/customerLoyalty"), { stampRewardThreshold: 6 });
+    await setDoc(doc(db, "settings/featuredEvent"), { enabled: true, title: "New Year Eve Party", pricePerGuest: 499 });
     await setDoc(doc(db, "orders/paid1"), { paid: true, status: "served", finalTotal: 100, createdBy: "c1" });
     await setDoc(doc(db, "orders/open1"), { paid: false, status: "new", finalTotal: 100, createdBy: "c1" });
     await setDoc(doc(db, "expenses/e1"), { amount: 10, date: "2026-10-30" });
@@ -99,6 +100,11 @@ describe("settings", () => {
     await assertSucceeds(getDoc(doc(anon(), "settings/customerLoyalty")));
     await assertFails(setDoc(doc(anon(), "settings/customerLoyalty"), { stampRewardThreshold: 1 }));
     await assertFails(setDoc(doc(as("w1"), "settings/customerLoyalty"), { stampRewardThreshold: 1 }));
+  });
+  test("anon can read featuredEvent but cannot write it", async () => {
+    await assertSucceeds(getDoc(doc(anon(), "settings/featuredEvent")));
+    await assertFails(setDoc(doc(anon(), "settings/featuredEvent"), { enabled: true }));
+    await assertFails(setDoc(doc(as("w1"), "settings/featuredEvent"), { enabled: true }));
   });
   test("admins can save Happy Hour settings but waiters cannot", async () => {
     const config = { enabled: true, percent: 10, categories: ["Combos"], startTime: "12:00", endTime: "16:00", updatedAt: Date.now(), updatedBy: "a1" };

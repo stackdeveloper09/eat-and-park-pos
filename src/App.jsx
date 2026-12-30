@@ -65,6 +65,9 @@ import WalletCreditsView from "./customer/WalletCreditsView";
 import UpsellPairSheet from "./customer/UpsellPairSheet";
 import CustomerSidebarDrawer from "./customer/CustomerSidebarDrawer";
 import InstallAppPrompt from "./customer/InstallAppPrompt";
+import EventFlashBanner from "./customer/EventFlashBanner";
+import EventBookingModal from "./customer/EventBookingModal";
+import { DEFAULT_FEATURED_EVENT, normalizeFeaturedEvent } from "./lib/eventBooking";
 import { DEFAULT_CUSTOMER_APP_CONFIG, normalizeCustomerAppConfig } from "./lib/customerAppConfig";
 import { buildCustomerDiscountReason, getCustomerOrderFeatures } from "./lib/customerOrderSync";
 import {
@@ -3280,6 +3283,17 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
   const cartTotal = Math.max(0, subtotal - discountAmount) + deliveryFee;
   const [myLoyalty, setMyLoyalty] = useState(null);
   const [stampRewardThreshold, setStampRewardThreshold] = useState(DEFAULT_STAMP_REWARD_THRESHOLD);
+  const [featuredEvent, setFeaturedEvent] = useState(DEFAULT_FEATURED_EVENT);
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, "settings", "featuredEvent"),
+      (snap) => {
+        setFeaturedEvent(snap.exists() ? normalizeFeaturedEvent(snap.data()) : DEFAULT_FEATURED_EVENT);
+      },
+      () => {},
+    );
+    return () => unsub();
+  }, []);
   useEffect(() => {
     const unsub = onSnapshot(
       doc(db, "settings", "customerLoyalty"),
@@ -4997,6 +5011,13 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       />
       )}
 
+      {!searchQuery.trim() && featuredEvent.enabled && (
+        <EventFlashBanner
+          event={featuredEvent}
+          onBookNow={() => setActiveModal("eventBooking")}
+        />
+      )}
+
       {myActiveOrders.length > 0 && (() => {
         const activeBillTotal = myActiveOrders.reduce((s, o) => s + calcCustomerOrderBill(o, CUSTOMER_GST_PCT).finalTotal, 0);
         return (
@@ -6555,6 +6576,21 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             })()}
 
             {activeModal === 'booking' && (<><ModalHeader title={bookType === "party" ? "Party Booking 🎉" : "Table Booking 🍽️"} onClose={() => { setActiveModal(null); setConfirmedBooking(null); }} />{confirmedBooking ? (<div style={{ textAlign: "center", padding: "30px 0" }}><div style={{ fontSize: 56, marginBottom: 16 }}>✅</div><h3 style={{ fontSize: 28, fontWeight: 800, marginBottom: 10 }}>Request Sent!</h3><button onClick={() => { setActiveModal(null); setConfirmedBooking(null); }} style={{ background: COLORS.paper2, border: 'none', padding: '12px', borderRadius: 12, width: '100%', fontWeight: 800, cursor: 'pointer' }}>Close</button></div>) : (<div style={{ display: "flex", flexDirection: "column", gap: 14 }}><input type="text" placeholder="Name" value={bookData.name} onChange={(e) => setBookData({ ...bookData, name: e.target.value })} style={inputStyle} /><input type="tel" placeholder="Phone" value={bookData.phone} onChange={(e) => setBookData({ ...bookData, phone: e.target.value })} style={inputStyle} /><div style={{ display: "flex", gap: 14 }}><input type="date" value={bookData.date} onChange={(e) => setBookData({ ...bookData, date: e.target.value })} style={inputStyle} /><input type="time" value={bookData.time} onChange={(e) => setBookData({ ...bookData, time: e.target.value })} style={inputStyle} /></div>{bookType === "table" && <select value={bookData.table} onChange={(e) => setBookData({ ...bookData, table: e.target.value })} style={inputStyle}><option value="">Table select karo</option>{Array.from({ length: 20 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Table {n}</option>)}</select>}<input type="number" placeholder="Guests" value={bookData.guests} onChange={(e) => setBookData({ ...bookData, guests: e.target.value })} style={inputStyle} /><button onClick={handleBooking} style={{ background: COLORS.copper, color: '#fff', border: 'none', borderRadius: 14, padding: '13px 20px', fontWeight: 800, cursor: 'pointer' }}>Send Request</button></div>)}</>)}
+
+            {activeModal === 'eventBooking' && (
+              <EventBookingModal
+                event={featuredEvent}
+                defaultName={custName}
+                defaultPhone={custPhone}
+                restaurant={RESTAURANT}
+                table={table}
+                onSaveBooking={bookEvent}
+                onAlertStaff={requestWaiter}
+                onOpenUpi={openUpiApp}
+                onToast={showToast}
+                onClose={() => setActiveModal(null)}
+              />
+            )}
 
             {activeModal === "orderSuccess" && lastPlacedOrderRef.current && (
               <div style={{ padding: "24px 20px 12px", background: "#fff", color: "#1F1F1F", textAlign: "center" }}>

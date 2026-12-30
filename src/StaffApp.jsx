@@ -8,6 +8,7 @@ import DailyTargetWidget from "./DailyTargetWidget";
 import WhatsAppBillModal from "./components/WhatsAppBillModal";
 import SyncStatusBadge from "./components/SyncStatusBadge";
 import StaffPasswordChange from "./StaffPasswordChange";
+import StaffEventBookingsPanel from "./features/StaffEventBookingsPanel";
 const StaffPayroll = lazy(() => import("./Staff"));
 const ProfitLossView = lazy(() => import("./ProfitLossView"));
 const ManagementAgent = lazy(() => import("./ManagementAgent"));
@@ -3656,28 +3657,14 @@ function StaffAppInner() {
         )}
         
 {activeTab === "bookings" && (
-  <div>
-    <h2 style={{ margin: "0 0 16px", fontSize: isMobile ? 18 : 22, fontWeight: 800, color: C.ink }}>Bookings ({bookings?.length || 0})</h2>
-    {(!bookings || bookings.length === 0) && <div style={{ textAlign: "center", padding: 40, color: C.gray }}><div style={{ fontSize: 40, marginBottom: 8 }}>📅</div><div style={{ fontSize: 13, fontWeight: 700 }}>Koi booking nahi</div></div>}
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {[...(bookings || [])].sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0)).map(b => (
-        <div key={b.id} style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14, textAlign: "left" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, gap: 8, flexWrap: "wrap" }}>
-            <div style={{ fontWeight: 800, fontSize: 14, color: C.ink }}>
-              {b.type === "party" ? "🎉 Party" : `🍽️ Table${b.table ? ` ${b.table}` : ""}`}
-            </div>
-            <span style={{ background: b.status === "confirmed" ? C.greenLight : C.amberLight, color: b.status === "confirmed" ? C.green : C.amber, padding: "2px 10px", borderRadius: 10, fontSize: 11, fontWeight: 800 }}>{(b.status || "pending").toUpperCase()}</span>
-          </div>
-          <div style={{ fontSize: 12, color: C.ink, fontWeight: 700 }}>{b.name} · {b.phone}</div>
-          <div style={{ fontSize: 11, color: C.gray, marginTop: 4 }}>{b.date} at {b.time}{b.table ? ` · Table ${b.table}` : ""} · {b.guests} guests</div>
-          <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-            <a href={`https://wa.me/91${b.phone}`} target="_blank" rel="noopener noreferrer" onClick={() => { updateDoc(doc(db, "bookings", b.id), { status: "confirmed", confirmedAt: Date.now() }).catch(() => {}); }} style={{ background: "#25D366", color: "#fff", padding: "7px 14px", borderRadius: 8, textDecoration: "none", fontWeight: 800, fontSize: 12 }}>✅ Confirm</a>
-            <button onClick={async () => { if (window.confirm("Delete booking?")) { try { await deleteDoc(doc(db, "bookings", b.id)); toast("Deleted", "success"); } catch (e) { toast(e.message, "error"); } } }} style={{ background: "transparent", color: C.red, border: `1.5px solid ${C.red}`, padding: "7px 14px", borderRadius: 8, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Delete</button>
-          </div>
-        </div>
-      ))}
-    </div>
-  </div>
+  <StaffEventBookingsPanel
+    db={db}
+    bookings={bookings || []}
+    isOwner={isOwner}
+    isMobile={isMobile}
+    C={C}
+    toast={toast}
+  />
 )}
 
 {(activeTab === "orders" || activeTab === "parcel") && (

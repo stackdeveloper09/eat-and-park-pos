@@ -558,7 +558,7 @@ service cloud.firestore {
     }
 
     match /settings/{docId} {
-      allow read: if docId == 'menu' || docId == 'customerLoyalty' || isStaff();
+      allow read: if docId == 'menu' || docId == 'customerLoyalty' || docId == 'featuredEvent' || isStaff();
       allow write: if (docId == 'shifts'
                       && isAdminOrOwner()
                       && request.resource.data.keys().hasOnly(['shifts'])
@@ -1027,7 +1027,7 @@ service cloud.firestore {
     match /bookings/{id} {
       allow create: if signedIn()
         && request.resource.data.status == 'pending'
-        && request.resource.data.keys().size() <= 12
+        && request.resource.data.keys().size() <= 20
         && request.resource.data.name is string && request.resource.data.name.size() <= 80;
       allow read, update, delete: if isStaff();
     }
