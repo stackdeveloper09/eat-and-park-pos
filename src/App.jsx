@@ -4425,14 +4425,25 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
   }
   if (bookType === "table") {
     try {
-      const conflict = await getDocs(query(collection(db, "bookings"), where("date", "==", bookData.date), where("time", "==", bookData.time), where("table", "==", Number(bookData.table)), limit(1)));
+      const conflict = await getDocs(
+        query(
+          collection(db, "bookings"),
+          where("date", "==", bookData.date),
+          where("time", "==", bookData.time),
+          where("table", "==", Number(bookData.table)),
+        ),
+      );
       if (conflict.docs.some((d) => d.data().status !== "cancelled")) {
         showToast("⚠️ Ye table is date/time par already booked hai", 'error');
         return;
       }
     } catch (e) {
-      showToast("⚠️ Booking availability check nahi hui", 'error');
-      return;
+      // Customers cannot read /bookings (contains other guests' PII); submit as a pending request for staff confirmation.
+      if (e?.code !== "permission-denied") {
+        console.error("Booking availability check failed:", e);
+        showToast("⚠️ Booking availability check nahi hui", 'error');
+        return;
+      }
     }
   }
 
