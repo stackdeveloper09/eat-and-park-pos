@@ -3,6 +3,7 @@ import {
   adjustFoodBreakdownOption,
   aggregateFoodPreferenceTotals,
   buildBookingReceiptPdf,
+  buildEventShareMessage,
   buildEventUpiUrl,
   buildEventWhatsAppText,
   computeEventBill,
@@ -12,6 +13,8 @@ import {
   EVENT_BOOKINGS_STORAGE_KEY,
   formatFoodPreferenceBreakdown,
   getBookingPaymentAmounts,
+  getEventBookingShareUrl,
+  isDirectEventBookingUrl,
   loadSavedBookings,
   normalizeEventGuests,
   normalizeFeaturedEvent,
@@ -313,5 +316,29 @@ describe("eventBooking helpers", () => {
     expect(pdfText).toContain("Rs. 200");
     expect(pdfText).toContain("BALANCE AT VENUE");
     expect(pdfText).toContain("Rs. 1796");
+  });
+
+  test("detects direct event booking URLs and builds share link message", () => {
+    expect(isDirectEventBookingUrl({ pathname: "/event", search: "" })).toBe(true);
+    expect(isDirectEventBookingUrl({ pathname: "/event/", search: "" })).toBe(true);
+    expect(isDirectEventBookingUrl({ pathname: "/book-event", search: "" })).toBe(true);
+    expect(isDirectEventBookingUrl({ pathname: "/", search: "?event=book" })).toBe(true);
+    expect(isDirectEventBookingUrl({ pathname: "/", search: "?view=event" })).toBe(true);
+    expect(isDirectEventBookingUrl({ pathname: "/", search: "" })).toBe(false);
+    expect(isDirectEventBookingUrl({ pathname: "/menu", search: "" })).toBe(false);
+
+    const url = getEventBookingShareUrl("https://eatndpark.vercel.app/");
+    expect(url).toBe("https://eatndpark.vercel.app/event");
+
+    const msg = buildEventShareMessage({
+      title: "New Year Eve Party",
+      subtitle: "Live DJ · Gala Dinner",
+      date: "2026-12-31",
+      time: "08:00 PM",
+      pricePerGuest: 499,
+    }, url);
+    expect(msg).toContain("New Year Eve Party");
+    expect(msg).toContain("₹499/guest");
+    expect(msg).toContain("https://eatndpark.vercel.app/event");
   });
 });

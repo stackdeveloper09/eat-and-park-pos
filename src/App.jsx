@@ -72,6 +72,7 @@ import {
   buildEventWhatsAppText,
   downloadBookingReceipt,
   getBookingPaymentAmounts,
+  isDirectEventBookingUrl,
   loadSavedBookings,
   normalizeFeaturedEvent,
   saveLocalBooking,
@@ -3117,7 +3118,11 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const [otpNeedsLogout, setOtpNeedsLogout] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   const [showGuestChoice, setShowGuestChoice] = useState(false);
-  const [guestMode, setGuestMode] = useState(false);
+  const directEventLinkRef = useRef(
+    typeof window !== "undefined" && isDirectEventBookingUrl(window.location),
+  );
+  const directEventOpenedRef = useRef(false);
+  const [guestMode, setGuestMode] = useState(() => directEventLinkRef.current);
   const [showLoginMenuBook, setShowLoginMenuBook] = useState(false);
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -3293,13 +3298,17 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
   const [myLoyalty, setMyLoyalty] = useState(null);
   const [stampRewardThreshold, setStampRewardThreshold] = useState(DEFAULT_STAMP_REWARD_THRESHOLD);
   const [featuredEvent, setFeaturedEvent] = useState(DEFAULT_FEATURED_EVENT);
+  const [featuredEventLoaded, setFeaturedEventLoaded] = useState(false);
   useEffect(() => {
     const unsub = onSnapshot(
       doc(db, "settings", "featuredEvent"),
       (snap) => {
         setFeaturedEvent(snap.exists() ? normalizeFeaturedEvent(snap.data()) : DEFAULT_FEATURED_EVENT);
+        setFeaturedEventLoaded(true);
       },
-      () => {},
+      () => {
+        setFeaturedEventLoaded(true);
+      },
     );
     return () => unsub();
   }, []);
@@ -3411,6 +3420,17 @@ const showToast = useCallback((msg, type = 'info') => {
 useEffect(() => {
   return () => clearTimeout(toastTimerRef.current);
 }, []);
+
+useEffect(() => {
+  if (!directEventLinkRef.current || directEventOpenedRef.current || !featuredEventLoaded) return;
+  directEventOpenedRef.current = true;
+  if (featuredEvent.enabled) {
+    setGuestMode(true);
+    setActiveModal("eventBooking");
+  } else {
+    showToast("ℹ️ Abhi koi live event booking active nahi hai", "info");
+  }
+}, [featuredEventLoaded, featuredEvent.enabled, showToast]);
 
   useEffect(() => {
     const _g = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -4642,6 +4662,12 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       `}</style>
       <InstallAppPrompt onShowToast={showToast} />
       {toast && <Toast message={toast} type={toastType} />}
+      {directEventLinkRef.current && !featuredEventLoaded && (
+        <div role="status" style={{ position: "fixed", inset: 0, zIndex: 140, background: "rgba(255,255,255,0.92)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, color: "#1C1C1C", fontFamily: "Poppins, system-ui, sans-serif" }}>
+          <div style={{ fontSize: 34 }}>🎉</div>
+          <div style={{ fontSize: 15, fontWeight: 800 }}>Event booking khul raha hai...</div>
+        </div>
+      )}
 
       {/* ENP-DARK-LOGIN */}
       {!isLoggedIn && !waiterUnlocked && !guestMode && (

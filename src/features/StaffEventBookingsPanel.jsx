@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { deleteDoc, doc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
 import {
   aggregateFoodPreferenceTotals,
+  buildEventShareMessage,
   DEFAULT_FEATURED_EVENT,
   DEFAULT_FOOD_PREFERENCE_PRESETS,
   formatFoodPreferenceBreakdown,
   getBookingPaymentAmounts,
+  getEventBookingShareUrl,
   normalizeFeaturedEvent,
   parseFoodPreferenceOptions,
 } from "../lib/eventBooking";
@@ -15,6 +17,19 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
   const [eventCfg, setEventCfg] = useState(DEFAULT_FEATURED_EVENT);
   const [editorOpen, setEditorOpen] = useState(true);
   const [saving, setSaving] = useState(false);
+  const shareUrl = getEventBookingShareUrl(typeof window !== "undefined" ? window.location.origin : "");
+  const copyShareLink = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        toast?.("🔗 Direct booking link copied!", "success");
+      } else {
+        window.prompt("Copy event booking link:", shareUrl);
+      }
+    } catch {
+      window.prompt("Copy event booking link:", shareUrl);
+    }
+  };
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -199,6 +214,43 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
             >
               {editorOpen ? "Hide" : "Edit"}
             </button>
+          </div>
+        </div>
+
+        {/* Direct Shareable Booking Link */}
+        <div style={{ marginTop: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", background: C.bg, border: `1px dashed ${eventCfg.enabled ? "#F59E0B" : C.line}`, borderRadius: 10, padding: "8px 10px" }}>
+          <div style={{ minWidth: 0, flex: "1 1 200px" }}>
+            <div style={{ fontSize: 10, fontWeight: 800, color: C.gray, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              🔗 Direct Event Booking Link {eventCfg.enabled ? "(Live)" : "(Banner ON karne par khulega)"}
+            </div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: C.ink, wordBreak: "break-all", marginTop: 1 }}>
+              {shareUrl}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={copyShareLink}
+              style={{ padding: "6px 11px", borderRadius: 8, border: `1px solid ${C.line}`, background: C.card, color: C.ink, fontWeight: 800, fontSize: 11.5, cursor: "pointer", fontFamily: "inherit" }}
+            >
+              📋 Copy Link
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(buildEventShareMessage(eventCfg, shareUrl))}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ padding: "6px 11px", borderRadius: 8, background: "#25D366", color: "#fff", textDecoration: "none", fontWeight: 800, fontSize: 11.5, display: "inline-flex", alignItems: "center" }}
+            >
+              📲 WhatsApp Share
+            </a>
+            <a
+              href={shareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ padding: "6px 11px", borderRadius: 8, border: `1px solid #F59E0B`, background: "#FFF7ED", color: "#C2410C", textDecoration: "none", fontWeight: 800, fontSize: 11.5, display: "inline-flex", alignItems: "center" }}
+            >
+              Open ↗
+            </a>
           </div>
         </div>
 

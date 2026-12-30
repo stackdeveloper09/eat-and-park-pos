@@ -286,6 +286,40 @@ export function buildEventUpiUrl({ upiId, restaurantName, amount, bookingId }) {
   return `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(restaurantName || "Eat & Park")}&am=${am}&cu=INR&tn=${encodeURIComponent(note)}`;
 }
 
+export function isDirectEventBookingUrl(loc) {
+  if (!loc) return false;
+  const path = String(loc.pathname || "").replace(/\/+$/, "").toLowerCase();
+  if (path === "/event" || path === "/book-event") return true;
+  try {
+    const params = new URLSearchParams(loc.search || "");
+    const evParam = String(params.get("event") || "").toLowerCase();
+    const viewParam = String(params.get("view") || "").toLowerCase();
+    return evParam === "book" || evParam === "1" || evParam === "true" || viewParam === "event";
+  } catch {
+    return false;
+  }
+}
+
+export function getEventBookingShareUrl(origin) {
+  const base = String(origin || "").replace(/\/+$/, "");
+  return base ? `${base}/event` : "/event";
+}
+
+export function buildEventShareMessage(event = {}, shareUrl = "") {
+  const price = Number(event?.pricePerGuest) || 0;
+  const lines = [
+    `🎉 *${event?.title || "Special Event"}*`,
+  ];
+  if (event?.subtitle) lines.push(event.subtitle);
+  const when = [event?.date, event?.time].filter(Boolean).join(" · ");
+  if (when) lines.push(`📅 ${when}`);
+  lines.push(price > 0 ? `🎟️ Entry: ₹${price}/guest` : "🎟️ Free Entry Pass");
+  if (shareUrl) {
+    lines.push("", `👉 Direct Book Now:`, shareUrl);
+  }
+  return lines.join("\n");
+}
+
 export function buildEventWhatsAppText(booking, utr = "") {
   const isEvent = booking?.type === "event"
     || (!booking?.type && Boolean(booking?.eventTitle || booking?.totalAmount != null));

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   adjustFoodBreakdownOption,
+  buildEventShareMessage,
   buildEventUpiUrl,
   buildEventWhatsAppText,
   computeEventBill,
@@ -10,6 +11,7 @@ import {
   downloadBookingReceipt,
   formatFoodPreferenceBreakdown,
   getBookingPaymentAmounts,
+  getEventBookingShareUrl,
   normalizeEventGuests,
   parseFoodPreferenceOptions,
   reconcileFoodBreakdown,
@@ -239,6 +241,29 @@ export default function EventBookingModal({
     );
   };
 
+  const handleShareEventLink = async () => {
+    const shareUrl = getEventBookingShareUrl(typeof window !== "undefined" ? window.location.origin : "");
+    const shareText = buildEventShareMessage(event, shareUrl);
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: event?.title || "Event Booking",
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(shareUrl);
+      onToast?.("🔗 Booking link copy ho gaya! WhatsApp par share karein.", "success");
+    } catch {
+      onToast?.(shareUrl, "info");
+    }
+  };
+
   return (
     <div style={{ fontFamily: "Poppins, system-ui, -apple-system, sans-serif", color: "#111827" }}>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: 12 }}>
@@ -253,14 +278,25 @@ export default function EventBookingModal({
             📅 {event?.date} · {event?.time}
           </div>
         </div>
-        <button
-          type="button"
-          aria-label="Close"
-          onClick={onClose}
-          style={{ width: 34, height: 34, borderRadius: "50%", border: "1px solid #E5E7EB", background: "#F9FAFB", fontSize: 18, fontWeight: 700, cursor: "pointer", color: "#374151" }}
-        >
-          ×
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <button
+            type="button"
+            aria-label="Share booking link"
+            title="Share direct booking link"
+            onClick={handleShareEventLink}
+            style={{ width: 34, height: 34, borderRadius: "50%", border: "1px solid #FED7AA", background: "#FFF7ED", fontSize: 15, fontWeight: 700, cursor: "pointer", color: "#C2410C" }}
+          >
+            🔗
+          </button>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            style={{ width: 34, height: 34, borderRadius: "50%", border: "1px solid #E5E7EB", background: "#F9FAFB", fontSize: 18, fontWeight: 700, cursor: "pointer", color: "#374151" }}
+          >
+            ×
+          </button>
+        </div>
       </div>
 
       {step === "details" && (
