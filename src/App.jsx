@@ -69,8 +69,10 @@ import {
   CUSTOMER_GST_PCT,
   calcCustomerBillBreakdown,
   calcCustomerOrderBill,
+  formatItemRating,
   formatOrderShortId,
   getActiveCouponCandidates,
+  isVegMenuItem,
   optimizeImageUrl,
 } from "./customer/orderTracking";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
@@ -577,7 +579,8 @@ const TOAST_CONFIG = {
 };
 
 const EMPTY_STATES = {
-  veg_filtered: { icon: "🥬", title: "No vegetarian options here", subtitle: "Try 'All Items' or check our Paneer & Mushroom section!" },
+  veg_filtered: { icon: "🥬", title: "No vegetarian options here", subtitle: "Try 'All' or check our Paneer & Mushroom section!" },
+  nonveg_filtered: { icon: "🍗", title: "No non-veg options here", subtitle: "Try 'All' or check our Chicken, Mutton & Biryani section!" },
   search_no_results: { icon: "🔍", title: "Dish not found", subtitle: "Try searching 'paneer', 'chicken', 'biryani', or 'tandoori'" },
   category_empty: { icon: "📂", title: "This category is empty", subtitle: "Check out our bestsellers in Fun Food or Tandoori!" }
 };
@@ -3103,12 +3106,16 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const baseVisibleMenu = useMemo(() => {
     const hidden = settings?.hiddenCategories || [];
     const vegMode = !!settings?.vegMode;
-    return menu.filter((m) => (
-      (!vegMode || m.veg)
-      && (!vegOnly || m.veg)
-      && [m.category, ...(m.alsoIn || [])].some((c) => !hidden.includes(c))
-    ));
-  }, [menu, settings?.hiddenCategories, settings?.vegMode, vegOnly]);
+    return menu.filter((m) => {
+      const veg = isVegMenuItem(m);
+      return (
+        (!vegMode || veg)
+        && (!vegOnly || veg)
+        && (!nonVegOnly || !veg)
+        && [m.category, ...(m.alsoIn || [])].some((c) => !hidden.includes(c))
+      );
+    });
+  }, [menu, settings?.hiddenCategories, settings?.vegMode, vegOnly, nonVegOnly]);
   const visibleCategoryCards = useMemo(() => {
     const grouped = new Map();
     baseVisibleMenu.forEach((m) => {
@@ -3217,13 +3224,13 @@ useEffect(() => {
     let items = q
       ? baseVisibleMenu.filter((m) => smartSearchScore(m, q) > 0)
       : baseVisibleMenu.filter((m) => resolveDisplayCategory(m) === category);
-    if (nonVegOnly) items = items.filter((m) => m.veg === false);
     if (q) items = [...items].sort((a, b) => smartSearchScore(b, q) - smartSearchScore(a, q));
     return items;
-  }, [baseVisibleMenu, category, deferredSearchQuery, nonVegOnly]);
+  }, [baseVisibleMenu, category, deferredSearchQuery]);
 
   let emptyReason = 'category_empty';
   if (vegOnly) emptyReason = 'veg_filtered';
+  else if (nonVegOnly) emptyReason = 'nonveg_filtered';
   else if (searchQuery && searchQuery.trim() !== '') emptyReason = 'search_no_results';
 
   const cabinPricingActive = fulfillmentMode === "dine_in"
@@ -4777,8 +4784,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           )}
         </div>
 
-        {/* Menu sticky Veg / Non-veg pills + All dishes / Party combos tabs */}
-        {(searchQuery.trim() || !catPickerOpen) && (
+        {/* Veg / Non-veg pills visible on Home & Menu + All dishes / Party combos tabs on Menu */}
+        {(appCfg.showVegToggle || searchQuery.trim() || !catPickerOpen) && (
           <div className="mt-2.5 flex flex-col gap-2">
             {appCfg.showVegToggle && (
             <div className="flex items-center gap-2 overflow-x-auto enp-hs">
@@ -4820,16 +4827,18 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 <span className="ep-z-veg-badge is-nonveg" />
                 Non-veg
               </button>
-              <button
-                type="button"
-                onClick={() => { setCatPickerOpen(true); setCustomerTab("home"); setMenuTabScope("dishes"); }}
-                className="ep-z-compact ml-auto h-8 shrink-0 cursor-pointer rounded-full border border-gray-200 bg-[#F4F5F7] px-3 text-xs font-semibold text-[#1C1C1C]"
-              >
-                Home
-              </button>
+              {(searchQuery.trim() || !catPickerOpen) && (
+                <button
+                  type="button"
+                  onClick={() => { setCatPickerOpen(true); setCustomerTab("home"); setMenuTabScope("dishes"); }}
+                  className="ep-z-compact ml-auto h-8 shrink-0 cursor-pointer rounded-full border border-gray-200 bg-[#F4F5F7] px-3 text-xs font-semibold text-[#1C1C1C]"
+                >
+                  Home
+                </button>
+              )}
             </div>
             )}
-            {appCfg.showCombos && (
+            {appCfg.showCombos && (searchQuery.trim() || !catPickerOpen) && (
             <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F4F5F7] p-1">
               <button
                 type="button"
@@ -4946,11 +4955,21 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       )}
 
-      {appCfg.showCombos && !searchQuery.trim() && comboOffers && comboOffers.filter((c) => c.active).length > 0 && (
+      {appCfg.showCombos && !searchQuery.trim() && (() => {
+        const visibleCombos = (comboOffers || []).filter((c) => {
+          if (!c.active) return false;
+          if (!vegOnly && !nonVegOnly) return true;
+          const lines = (c.items || []).map((it) => menu.find((m) => m.id === it.id)).filter(Boolean);
+          if (lines.length === 0) return false;
+          if (vegOnly) return lines.every(isVegMenuItem);
+          return lines.some((m) => !isVegMenuItem(m));
+        });
+        if (visibleCombos.length === 0) return null;
+        return (
         <div style={{ paddingTop: 16 }}>
           <div style={{ padding: "0 14px 10px", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, fontWeight: 700, color: "#1C1C1C" }}>Combo Offers</div>
           <div className="enp-hs" style={{ display: "flex", gap: 12, overflowX: "auto", padding: "0 14px 4px" }}>
-            {comboOffers.filter((c) => c.active).map((combo) => (
+            {visibleCombos.map((combo) => (
               <div key={combo.id} style={{ minWidth: 260, maxWidth: 260, flexShrink: 0, background: "#EEF4FF", color: "#1C1C1C", border: "1px solid #D6E4FF", borderRadius: 16, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <span style={{ fontSize: 28 }}>{combo.image}</span>
@@ -4966,13 +4985,21 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             ))}
           </div>
         </div>
-      )}
+        );
+      })()}
 
-      {appCfg.showFlashSale && !searchQuery.trim() && flashSaleItems && flashSaleItems.filter((f) => f.active && (f.stock == null || f.stock > 0)).length > 0 && (
+      {appCfg.showFlashSale && !searchQuery.trim() && (() => {
+        const visibleFlash = (flashSaleItems || []).filter((f) => {
+          if (!f.active || (f.stock != null && f.stock <= 0)) return false;
+          if (!vegOnly && !nonVegOnly) return true;
+          return baseVisibleMenu.some((m) => m.id === f.id);
+        });
+        if (visibleFlash.length === 0) return null;
+        return (
         <div style={{ paddingTop: 16 }}>
           <div style={{ padding: "0 14px 10px", fontFamily: "Poppins, system-ui, sans-serif", fontSize: 16, fontWeight: 700, color: "#E23744" }}>⚡ Flash Sale</div>
           <div className="enp-hs" style={{ display: "flex", gap: 12, overflowX: "auto", padding: "0 14px 4px" }}>
-            {flashSaleItems.filter((f) => f.active && (f.stock == null || f.stock > 0)).map((item) => (
+            {visibleFlash.map((item) => (
               <div key={item.id} style={{ minWidth: 170, flexShrink: 0, background: "#fff", color: "#1C1C1C", border: "1px solid #ECEEF2", borderRadius: 16, padding: 12, boxShadow: "0 2px 8px rgba(28,28,28,0.04)" }}>
                 <div style={{ fontWeight: 700, fontSize: 13.5, color: "#1C1C1C", marginBottom: 6 }}>🔥 {item.name}</div>
                 <div style={{ marginBottom: 6 }}><span style={{ fontSize: 15, fontWeight: 700, color: "#1C1C1C" }}>₹{item.discountPrice}</span> <span style={{ fontSize: 12, color: "#6B7280", textDecoration: "line-through" }}>₹{item.price}</span></div>
@@ -4982,7 +5009,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             ))}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {!searchQuery.trim() && !catPickerOpen && menuTabScope === "dishes" && (
         <div className="enp-hs flex items-center gap-2 overflow-x-auto bg-white px-3.5 py-2.5 border-b border-gray-100">
@@ -5047,7 +5075,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       )}
 
       {!searchQuery.trim() && (() => {
-        const specialItems = (menu || []).filter((m) => m.available !== false && (m.isBestseller === true || m.featured === true || m.special === true || (flashSaleItems || []).some((f) => f.active && f.id === m.id))).slice(0, 8);
+        const specialItems = baseVisibleMenu.filter((m) => m.available !== false && (m.isBestseller === true || m.featured === true || m.special === true || (flashSaleItems || []).some((f) => f.active && f.id === m.id))).slice(0, 8);
         if (specialItems.length === 0 || !catPickerOpen || !appCfg.showRecommended) return null;
         return (
           <div className="px-3.5 pt-4">
@@ -5067,7 +5095,9 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               {specialItems.slice(0, 6).map((item) => {
                 const qty = getCartQty(cart[item.id]);
                 const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
-                const subtitle = [item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : null, item.portion].filter(Boolean).join(" · ");
+                const vegFlag = isVegMenuItem(item);
+                const ratingBadge = formatItemRating(item);
+                const subtitle = [vegFlag ? "Veg" : "Non-veg", item.portion].filter(Boolean).join(" · ");
                 return (
                   <article key={item.id} className="flex min-w-0 flex-col rounded-2xl border border-gray-100 bg-white p-2.5 shadow-xs">
                     {showMenuImages && (
@@ -5086,12 +5116,12 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                             <span className="text-3xl">🍽️</span>
                           )}
                         </div>
-                        {item.veg !== undefined && (
-                          <span className={`ep-z-veg-badge absolute left-2 top-2${item.veg ? "" : " is-nonveg"}`} />
+                        <span className={`ep-z-veg-badge absolute left-2 top-2${vegFlag ? "" : " is-nonveg"}`} />
+                        {ratingBadge && (
+                          <span className="absolute right-2 top-2 rounded-md bg-[#1C9D49] px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            {ratingBadge}
+                          </span>
                         )}
-                        <span className="absolute right-2 top-2 rounded-md bg-[#1C9D49] px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                          4.5 ★
-                        </span>
                         {/* Overlapping coral red ADD / - 1 + button */}
                         <div className="absolute -bottom-3 left-1/2 -translate-x-1/2">
                           {qty === 0 ? (
@@ -5280,6 +5310,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             const qty = getCartQty(cart[item.id]);
             const fav = favorites.includes(item.id);
             const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
+            const vegFlag = isVegMenuItem(item);
+            const ratingBadge = formatItemRating(item);
             return (
               <article
                 key={item.id}
@@ -5289,9 +5321,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 {/* Left info: veg badge, name, rating, price, portion, description */}
                 <div className="flex min-w-0 flex-1 flex-col">
                   <div className="flex items-center gap-1.5">
-                    {item.veg !== undefined && (
-                      <span className={`ep-z-veg-badge${item.veg ? "" : " is-nonveg"}`} />
-                    )}
+                    <span className={`ep-z-veg-badge${vegFlag ? "" : " is-nonveg"}`} />
                     {item.isBestseller && (
                       <span className="rounded bg-[#EEF4FF] px-1.5 py-0.5 text-[10px] font-bold text-[#2563EB]">
                         ★ Bestseller
@@ -5319,9 +5349,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <span className="text-[14px] font-bold text-[#1C1C1C]">{inr(activeCustomerPrice(item.price))}</span>
-                    <span className="inline-flex items-center gap-0.5 rounded bg-[#1C9D49] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      4.4 ★
-                    </span>
+                    {ratingBadge && (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-[#1C9D49] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        {ratingBadge}
+                      </span>
+                    )}
                     {item.portion && (
                       <span className="rounded-full bg-[#F4F5F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#4B5563]">
                         {item.portion}
@@ -5396,7 +5428,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
         {/* Horizontal "Pair with" strip inside Menu */}
         {appCfg.showPairWith && (() => {
-          const pairItems = getSmartSuggestionPool(menu, cart).slice(0, 8);
+          const pairItems = getSmartSuggestionPool(baseVisibleMenu, cart).slice(0, 8);
           if (pairItems.length === 0) return null;
           return (
             <div className="mt-5">
@@ -5419,7 +5451,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                           ) : (
                             <span className="text-2xl">🍽️</span>
                           )}
-                          {sug.veg !== undefined && <span className={`ep-z-veg-badge absolute left-1.5 top-1.5${sug.veg ? "" : " is-nonveg"}`} />}
+                          <span className={`ep-z-veg-badge absolute left-1.5 top-1.5${isVegMenuItem(sug) ? "" : " is-nonveg"}`} />
                         </div>
                       )}
                       <div className="truncate text-xs font-semibold text-[#1C1C1C]">{sug.name}</div>

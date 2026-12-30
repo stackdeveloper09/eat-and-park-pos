@@ -80,6 +80,24 @@ export function calcCustomerOrderBill(order, gstFallback = CUSTOMER_GST_PCT) {
   return computed;
 }
 
+export function isVegMenuItem(item) {
+  if (!item) return true;
+  const raw = item.veg !== undefined ? item.veg : item.isVeg;
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const clean = raw.trim().toLowerCase().replace(/[\s_]+/g, "-");
+    if (["non-veg", "nonveg", "false", "0", "egg", "chicken", "mutton", "fish"].includes(clean)) return false;
+    if (["veg", "vegetarian", "true", "1"].includes(clean)) return true;
+  }
+  return item.veg !== false && item.isVeg !== false;
+}
+
+export function formatItemRating(item) {
+  const value = Number(item?.rating);
+  if (!Number.isFinite(value) || value <= 0 || value > 5) return null;
+  return `${value.toFixed(1)} ★`;
+}
+
 export const DISH_PREFERENCE_CHIPS = [
   "Less spicy",
   "No onion",

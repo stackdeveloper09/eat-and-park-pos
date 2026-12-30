@@ -3,12 +3,14 @@ import {
   CUSTOMER_GST_PCT,
   calcCustomerBillBreakdown,
   calcCustomerOrderBill,
+  formatItemRating,
   formatOrderShortId,
   getActiveCouponCandidates,
   getOrderMode,
   getRestaurantOpenStatus,
   getTrackingSteps,
   hasInstructionChip,
+  isVegMenuItem,
   optimizeImageUrl,
   toggleInstructionChip,
 } from "./orderTracking";
@@ -150,5 +152,22 @@ describe("customer orderTracking helpers", () => {
     expect(bill.sgst).toBe(7.5);
     expect(bill.gstAmount).toBe(15);
     expect(bill.finalTotal).toBe(315);
+  });
+
+  test("isVegMenuItem handles boolean, legacy isVeg, and string food types", () => {
+    expect(isVegMenuItem({ veg: true })).toBe(true);
+    expect(isVegMenuItem({ veg: false })).toBe(false);
+    expect(isVegMenuItem({ isVeg: false })).toBe(false);
+    expect(isVegMenuItem({ veg: "non-veg" })).toBe(false);
+    expect(isVegMenuItem({ veg: "veg" })).toBe(true);
+    expect(isVegMenuItem({ name: "Plain Rice" })).toBe(true);
+  });
+
+  test("formatItemRating returns formatted real rating or null instead of fake default", () => {
+    expect(formatItemRating({ rating: 4.7 })).toBe("4.7 ★");
+    expect(formatItemRating({ rating: 5 })).toBe("5.0 ★");
+    expect(formatItemRating({ rating: 0 })).toBeNull();
+    expect(formatItemRating({ rating: 6 })).toBeNull();
+    expect(formatItemRating({})).toBeNull();
   });
 });
