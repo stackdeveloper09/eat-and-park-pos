@@ -1,16 +1,24 @@
 import { describe, expect, test } from "vitest";
 import {
+  adjustFoodBreakdownOption,
+  aggregateFoodPreferenceTotals,
   buildBookingReceiptPdf,
   buildEventUpiUrl,
   buildEventWhatsAppText,
   computeEventBill,
+  computeVenueAdvance,
+  createDefaultFoodBreakdown,
   DEFAULT_FEATURED_EVENT,
   EVENT_BOOKINGS_STORAGE_KEY,
+  formatFoodPreferenceBreakdown,
+  getBookingPaymentAmounts,
   loadSavedBookings,
   normalizeEventGuests,
   normalizeFeaturedEvent,
   parseFoodPreferenceOptions,
+  reconcileFoodBreakdown,
   saveLocalBooking,
+  sumFoodBreakdown,
 } from "./eventBooking";
 
 describe("eventBooking helpers", () => {
@@ -171,5 +179,139 @@ describe("eventBooking helpers", () => {
     } finally {
       globalThis.localStorage = prev;
     }
+  });
+
+  test("manages per-guest food preference split accurately", () => {
+    const options = ["Veg", "Non-Veg", "Both"];
+    expect(createDefaultFoodBreakdown(options, 4)).toEqual({ Veg: 4 });
+
+    let split = { Veg: 4 };
+    split = adjustFoodBreakdownOption(split, options, "Veg", 1, 4);
+    split = adjustFoodBreakdownOption(split, options, "Non-Veg", 3, 4);
+    expect(split).toEqual({ Veg: 1, "Non-Veg": 3 });
+    expect(sumFoodBreakdown(split)).toBe(4);
+    expect(formatFoodPreferenceBreakdown(split, options)).toBe("1 Veg, 3 Non-Veg");
+
+    // Cannot exceed total guest count
+    expect(adjustFoodBreakdownOption(split, options, "Both", 2, 4)).toEqual({ Veg: 1, "Non-Veg": 3 });
+
+    // Reconciles cleanly when guests drop from 4 to 2
+    expect(reconcileFoodBreakdown(split, options, 2)).toEqual({ Veg: 1, "Non-Veg": 1 });
+
+    // Single guest formatting stays clean
+    expect(formatFoodPreferenceBreakdown({ "Non-Veg": 1 }, options)).toBe("Non-Veg");
+
+    // WhatsApp + PDF fallback from breakdown when foodPreference string is omitted
+    const booking = {
+      id: "ev_split_4",
+      type: "event",
+      eventTitle: "New Year Eve Party",
+      name: "Ravi",
+      phone: "9876543210",
+      date: "2026-12-31",
+      time: "08:00 PM",
+      guests: 4,
+      pricePerGuest: 499,
+      totalAmount: 1996,
+      foodPreferenceBreakdown: { "Non-Veg": 3, Veg: 1 },
+      paymentStatus: "pay_at_venue",
+      createdAt: 1700000000000,
+    };
+    expect(buildEventWhatsAppText(booking)).toContain("Food Preference: 3 Non-Veg, 1 Veg");
+
+    // Staff aggregation sums across split & legacy bookings
+    expect(aggregateFoodPreferenceTotals([
+      booking,
+      { guests: 2, foodPreference: "Veg" },
+    ])).toEqual({ "Non-Veg": 3, Veg: 3 });
+  });
+
+  test("computes Pay at Venue minimal advance and includes it in WhatsApp/PDF", async () => {
+    expect(computeVenueAdvance({
+      event: { venueAdvanceEnabled: true, venueAdvanceType: "flat", venueAdvanceAmount: 200 },
+      totalAmount: 1996,
+      guests: 4,
+    })).toEqual({
+      required: true,
+      advanceAmount: 200,
+      balanceAmount: 1796,
+      type: "flat",
+    });
+
+    expect(computeVenueAdvance({
+      event: { venueAdvanceEnabled: true, venueAdvanceType: "per_guest", venueAdvanceAmount: 100 },
+      totalAmount: 1996,
+      guests: 4,
+    })).toEqual({
+      required: true,
+      advanceAmount: 400,
+      balanceAmount: 1596,
+      type: "per_guest",
+    });
+
+    // Clamps to totalAmount and disables for free events or when turned off
+    expect(computeVenueAdvance({
+      event: { venueAdvanceEnabled: true, venueAdvanceType: "flat", venueAdvanceAmount: 5000 },
+      totalAmount: 499,
+      guests: 1,
+    })).toEqual({
+      required: true,
+      advanceAmount: 499,
+      balanceAmount: 0,
+      type: "flat",
+    });
+    expect(computeVenueAdvance({
+      event: { venueAdvanceEnabled: false, venueAdvanceAmount: 200 },
+      totalAmount: 1000,
+      guests: 2,
+    }).required).toBe(false);
+    expect(computeVenueAdvance({
+      event: { venueAdvanceEnabled: true, venueAdvanceAmount: 200 },
+      totalAmount: 0,
+      guests: 2,
+    }).required).toBe(false);
+
+    const normalized = normalizeFeaturedEvent({
+      venueAdvanceEnabled: true,
+      venueAdvanceType: "per_guest",
+      venueAdvanceAmount: "150",
+    });
+    expect(normalized.venueAdvanceType).toBe("per_guest");
+    expect(normalized.venueAdvanceAmount).toBe(150);
+
+    const advBooking = {
+      id: "ev_adv_1",
+      type: "event",
+      eventTitle: "New Year Eve Party",
+      name: "Karan",
+      phone: "9876543210",
+      date: "2026-12-31",
+      time: "08:00 PM",
+      guests: 4,
+      pricePerGuest: 499,
+      totalAmount: 1996,
+      advanceAmount: 200,
+      paymentMethod: "venue_advance",
+      paymentStatus: "advance_pending",
+      createdAt: 1700000000000,
+    };
+    expect(getBookingPaymentAmounts(advBooking)).toEqual({
+      isVenueAdvance: true,
+      totalAmount: 1996,
+      payNowAmount: 200,
+      advanceAmount: 200,
+      balanceAmount: 1796,
+    });
+    expect(getBookingPaymentAmounts({ ...advBooking, paymentStatus: "paid" }).balanceAmount).toBe(0);
+
+    const waText = buildEventWhatsAppText(advBooking, "UTR5566");
+    expect(waText).toContain("₹200");
+    expect(waText).toContain("₹1796");
+
+    const pdfText = await buildBookingReceiptPdf(advBooking).text();
+    expect(pdfText).toContain("MIN. ADVANCE DUE NOW");
+    expect(pdfText).toContain("Rs. 200");
+    expect(pdfText).toContain("BALANCE AT VENUE");
+    expect(pdfText).toContain("Rs. 1796");
   });
 });

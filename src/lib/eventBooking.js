@@ -22,6 +22,9 @@ export const DEFAULT_FEATURED_EVENT = {
   foodPreferenceEnabled: true,
   foodPreferenceOptions: "Veg, Non-Veg, Both",
   foodPreferenceNote: "",
+  venueAdvanceEnabled: true,
+  venueAdvanceType: "flat", // "flat" | "per_guest"
+  venueAdvanceAmount: 100,
   updatedAt: 0,
 };
 
@@ -61,6 +64,12 @@ export function normalizeFeaturedEvent(raw) {
   const foodPreferenceOptions = rawOptions
     ? parseFoodPreferenceOptions(rawOptions).join(", ")
     : "";
+  const venueAdvanceEnabled = raw.venueAdvanceEnabled !== false;
+  const venueAdvanceType = raw.venueAdvanceType === "per_guest" ? "per_guest" : "flat";
+  const parsedAdvance = Number(raw.venueAdvanceAmount);
+  const venueAdvanceAmount = raw.venueAdvanceAmount !== undefined && Number.isFinite(parsedAdvance) && parsedAdvance >= 0
+    ? Math.min(100000, Math.round(parsedAdvance))
+    : DEFAULT_FEATURED_EVENT.venueAdvanceAmount;
   return {
     enabled: raw.enabled === true,
     id: cleanText(raw.id, DEFAULT_FEATURED_EVENT.id, 60),
@@ -75,6 +84,9 @@ export function normalizeFeaturedEvent(raw) {
     foodPreferenceEnabled,
     foodPreferenceOptions: foodPreferenceOptions || (foodPreferenceEnabled ? DEFAULT_FEATURED_EVENT.foodPreferenceOptions : ""),
     foodPreferenceNote: String(raw.foodPreferenceNote ?? "").trim().slice(0, 140),
+    venueAdvanceEnabled,
+    venueAdvanceType,
+    venueAdvanceAmount,
     updatedAt: Number(raw.updatedAt) || 0,
   };
 }
@@ -85,6 +97,122 @@ export function normalizeEventGuests(value) {
   return Math.min(200, n);
 }
 
+export function sumFoodBreakdown(breakdown) {
+  if (!breakdown || typeof breakdown !== "object") return 0;
+  let total = 0;
+  for (const val of Object.values(breakdown)) {
+    const n = Math.floor(Number(val));
+    if (Number.isFinite(n) && n > 0) total += n;
+  }
+  return total;
+}
+
+export function sanitizeFoodBreakdown(breakdown, options = []) {
+  if (!breakdown || typeof breakdown !== "object") return {};
+  const allowedKeys = Array.isArray(options) && options.length > 0
+    ? new Map(options.map((opt) => [String(opt).toLowerCase(), opt]))
+    : null;
+  const out = {};
+  for (const [rawKey, rawVal] of Object.entries(breakdown)) {
+    const n = Math.floor(Number(rawVal));
+    if (!Number.isFinite(n) || n <= 0) continue;
+    const key = allowedKeys
+      ? allowedKeys.get(String(rawKey).trim().toLowerCase())
+      : String(rawKey).trim().slice(0, 32);
+    if (!key) continue;
+    out[key] = (out[key] || 0) + n;
+  }
+  return out;
+}
+
+export function createDefaultFoodBreakdown(options = [], guests = 1) {
+  const cleanOpts = parseFoodPreferenceOptions(options);
+  if (cleanOpts.length === 0) return {};
+  return { [cleanOpts[0]]: normalizeEventGuests(guests) };
+}
+
+export function reconcileFoodBreakdown(breakdown, options = [], guests = 1) {
+  const cleanOpts = parseFoodPreferenceOptions(options);
+  const maxGuests = normalizeEventGuests(guests);
+  const clean = sanitizeFoodBreakdown(breakdown, cleanOpts);
+  let total = sumFoodBreakdown(clean);
+  if (total <= maxGuests) return clean;
+
+  let excess = total - maxGuests;
+  const next = { ...clean };
+  const orderedKeys = [
+    ...cleanOpts.filter((opt) => next[opt] > 0),
+    ...Object.keys(next).filter((k) => !cleanOpts.includes(k)),
+  ];
+  for (let i = orderedKeys.length - 1; i >= 0 && excess > 0; i -= 1) {
+    const key = orderedKeys[i];
+    const take = Math.min(next[key], excess);
+    next[key] -= take;
+    excess -= take;
+    if (next[key] <= 0) delete next[key];
+  }
+  return next;
+}
+
+export function adjustFoodBreakdownOption(breakdown, options = [], option = "", nextCount = 0, guests = 1) {
+  const cleanOpts = parseFoodPreferenceOptions(options);
+  const maxGuests = normalizeEventGuests(guests);
+  const clean = reconcileFoodBreakdown(breakdown, cleanOpts, maxGuests);
+  const target = cleanOpts.find((o) => o.toLowerCase() === String(option).trim().toLowerCase());
+  if (!target) return clean;
+
+  const otherTotal = sumFoodBreakdown(clean) - (clean[target] || 0);
+  const maxForTarget = Math.max(0, maxGuests - otherTotal);
+  const desired = Math.floor(Number(nextCount));
+  const clamped = Number.isFinite(desired) ? Math.min(maxForTarget, Math.max(0, desired)) : 0;
+
+  const next = { ...clean };
+  if (clamped > 0) next[target] = clamped;
+  else delete next[target];
+  return next;
+}
+
+export function formatFoodPreferenceBreakdown(breakdown, options = []) {
+  const clean = sanitizeFoodBreakdown(breakdown, options);
+  const entries = [];
+  const seen = new Set();
+  const cleanOpts = parseFoodPreferenceOptions(options);
+  for (const opt of cleanOpts) {
+    if (clean[opt] > 0) {
+      entries.push([opt, clean[opt]]);
+      seen.add(opt);
+    }
+  }
+  for (const [k, v] of Object.entries(clean)) {
+    if (!seen.has(k) && v > 0) entries.push([k, v]);
+  }
+  if (entries.length === 0) return "";
+  if (entries.length === 1 && entries[0][1] === 1) return entries[0][0];
+  return entries.map(([label, count]) => `${count} ${label}`).join(", ");
+}
+
+export function aggregateFoodPreferenceTotals(bookings = []) {
+  const totals = {};
+  for (const b of bookings) {
+    if (!b || typeof b !== "object") continue;
+    const breakdown = b.foodPreferenceBreakdown;
+    if (breakdown && typeof breakdown === "object" && sumFoodBreakdown(breakdown) > 0) {
+      for (const [label, rawCount] of Object.entries(breakdown)) {
+        const count = Math.floor(Number(rawCount));
+        if (!Number.isFinite(count) || count <= 0) continue;
+        const cleanLabel = String(label).trim().slice(0, 32);
+        if (!cleanLabel) continue;
+        totals[cleanLabel] = (totals[cleanLabel] || 0) + count;
+      }
+    } else if (b.foodPreference) {
+      const label = String(b.foodPreference).trim().slice(0, 32);
+      const count = normalizeEventGuests(b.guests || 1);
+      if (label) totals[label] = (totals[label] || 0) + count;
+    }
+  }
+  return totals;
+}
+
 export function computeEventBill({ pricePerGuest, guests }) {
   const rate = Math.max(0, Math.round(Number(pricePerGuest) || 0));
   const count = normalizeEventGuests(guests);
@@ -93,6 +221,60 @@ export function computeEventBill({ pricePerGuest, guests }) {
     pricePerGuest: rate,
     guests: count,
     totalAmount,
+  };
+}
+
+export function computeVenueAdvance({ event, totalAmount, guests }) {
+  const total = Math.max(0, Math.round(Number(totalAmount) || 0));
+  if (total <= 0) {
+    return { required: false, advanceAmount: 0, balanceAmount: 0, type: "flat" };
+  }
+  if (event?.venueAdvanceEnabled === false) {
+    return { required: false, advanceAmount: 0, balanceAmount: total, type: "flat" };
+  }
+  const type = event?.venueAdvanceType === "per_guest" ? "per_guest" : "flat";
+  const rawAmt = event?.venueAdvanceAmount !== undefined
+    ? Number(event.venueAdvanceAmount)
+    : DEFAULT_FEATURED_EVENT.venueAdvanceAmount;
+  const baseAmt = Number.isFinite(rawAmt) && rawAmt > 0 ? Math.round(rawAmt) : 0;
+  if (baseAmt <= 0) {
+    return { required: false, advanceAmount: 0, balanceAmount: total, type };
+  }
+  const desired = type === "per_guest" ? baseAmt * normalizeEventGuests(guests) : baseAmt;
+  const advanceAmount = Math.min(total, desired);
+  const balanceAmount = Math.max(0, total - advanceAmount);
+  return {
+    required: advanceAmount > 0,
+    advanceAmount,
+    balanceAmount,
+    type,
+  };
+}
+
+export function getBookingPaymentAmounts(booking = {}) {
+  const totalAmount = Math.max(0, Math.round(Number(booking?.totalAmount) || 0));
+  const isVenueAdvance = booking?.paymentMethod === "venue_advance"
+    || booking?.paymentStatus === "advance_pending"
+    || booking?.paymentStatus === "advance_paid"
+    || (Number(booking?.advanceAmount) > 0 && Number(booking?.advanceAmount) < totalAmount);
+  if (!isVenueAdvance) {
+    return {
+      isVenueAdvance: false,
+      totalAmount,
+      payNowAmount: totalAmount,
+      advanceAmount: 0,
+      balanceAmount: booking?.paymentStatus === "paid" ? 0 : totalAmount,
+    };
+  }
+  const rawAdv = Math.max(0, Math.round(Number(booking?.advanceAmount) || 0));
+  const advanceAmount = Math.min(totalAmount, rawAdv);
+  const balanceAmount = Math.max(0, totalAmount - advanceAmount);
+  return {
+    isVenueAdvance: advanceAmount > 0,
+    totalAmount,
+    payNowAmount: advanceAmount,
+    advanceAmount,
+    balanceAmount: booking?.paymentStatus === "paid" ? 0 : balanceAmount,
   };
 }
 
@@ -107,11 +289,16 @@ export function buildEventUpiUrl({ upiId, restaurantName, amount, bookingId }) {
 export function buildEventWhatsAppText(booking, utr = "") {
   const isEvent = booking?.type === "event"
     || (!booking?.type && Boolean(booking?.eventTitle || booking?.totalAmount != null));
+  const payAmounts = getBookingPaymentAmounts(booking);
   const payLabel = booking.paymentStatus === "paid"
     ? "PAID"
-    : booking.paymentStatus === "payment_initiated"
-      ? "UPI PAYMENT SENT (Verify)"
-      : "PAY AT VENUE";
+    : booking.paymentStatus === "advance_paid"
+      ? `ADVANCE PAID (₹${payAmounts.advanceAmount} paid, ₹${payAmounts.balanceAmount} due at venue)`
+      : booking.paymentStatus === "advance_pending"
+        ? `MIN. ADVANCE SENT (₹${payAmounts.advanceAmount} now, ₹${payAmounts.balanceAmount} due at venue)`
+        : booking.paymentStatus === "payment_initiated"
+          ? "UPI PAYMENT SENT (Verify)"
+          : "PAY AT VENUE";
   const lines = [
     isEvent
       ? `🎉 *EVENT BOOKING REQUEST*`
@@ -128,12 +315,16 @@ export function buildEventWhatsAppText(booking, utr = "") {
     `Date & Time: ${booking.date} at ${booking.time}`,
     `Guests: ${booking.guests}`,
   );
-  if (booking.foodPreference) lines.push(`Food Preference: ${booking.foodPreference}`);
+  const foodPrefLabel = booking.foodPreference || formatFoodPreferenceBreakdown(booking.foodPreferenceBreakdown);
+  if (foodPrefLabel) lines.push(`Food Preference: ${foodPrefLabel}`);
   if (isEvent) {
     lines.push(
       `Bill: ₹${Number(booking.pricePerGuest) || 0} x ${booking.guests} = *₹${Number(booking.totalAmount) || 0}*`,
       `Payment: ${payLabel}`,
     );
+    if (payAmounts.isVenueAdvance && payAmounts.balanceAmount > 0) {
+      lines.push(`Advance Now: ₹${payAmounts.advanceAmount} | Balance at Venue: ₹${payAmounts.balanceAmount}`);
+    }
   }
   const refUtr = utr || booking.utr || "";
   if (refUtr) lines.push(`UTR / Ref: ${refUtr}`);
@@ -185,13 +376,18 @@ export function buildBookingReceiptPdf(booking = {}, restaurant = {}, opts = {})
   const restPhones = Array.isArray(restaurant?.phones) ? restaurant.phones.join(" / ") : (restaurant?.phone || "");
   const utr = String(opts.utr ?? booking?.utr ?? "").trim();
 
+  const payAmounts = getBookingPaymentAmounts(booking);
   const statusLabel = booking?.paymentStatus === "paid"
     ? "PAID & CONFIRMED"
-    : booking?.paymentStatus === "payment_initiated"
-      ? "UPI PAYMENT SENT (VERIFICATION PENDING)"
-      : isEvent
-        ? (Number(booking?.totalAmount) > 0 ? "PAY AT VENUE (PENDING)" : "FREE PASS (PENDING)")
-        : String(booking?.status || "PENDING").toUpperCase();
+    : booking?.paymentStatus === "advance_paid"
+      ? "ADVANCE PAID (BALANCE AT VENUE)"
+      : booking?.paymentStatus === "advance_pending"
+        ? "MIN. ADVANCE PENDING (VERIFICATION)"
+        : booking?.paymentStatus === "payment_initiated"
+          ? "UPI PAYMENT SENT (VERIFICATION PENDING)"
+          : isEvent
+            ? (Number(booking?.totalAmount) > 0 ? "PAY AT VENUE (PENDING)" : "FREE PASS (PENDING)")
+            : String(booking?.status || "PENDING").toUpperCase();
 
   const heading = isEvent
     ? "EVENT BOOKING RECEIPT"
@@ -264,8 +460,9 @@ export function buildBookingReceiptPdf(booking = {}, restaurant = {}, opts = {})
   addRow("Date", booking?.date || "-");
   addRow("Arrival Time", booking?.time || "-");
   addRow("Guests / Passes", String(booking?.guests || 1), true);
-  if (booking?.foodPreference) {
-    addRow("Food Preference", booking.foodPreference, true);
+  const foodPrefLabel = booking?.foodPreference || formatFoodPreferenceBreakdown(booking?.foodPreferenceBreakdown);
+  if (foodPrefLabel) {
+    addRow("Food Preference", foodPrefLabel, true);
   }
   if (booking?.notes) {
     addRow("Special Notes", booking.notes);
@@ -279,11 +476,16 @@ export function buildBookingReceiptPdf(booking = {}, restaurant = {}, opts = {})
     const pricePerGuest = Number(booking?.pricePerGuest) || 0;
     const guests = Number(booking?.guests) || 1;
     const totalAmount = Number(booking?.totalAmount) || 0;
-    const payMode = booking?.paymentMethod === "upi" ? "UPI Payment" : "Pay at Venue";
+    const hasAdvance = payAmounts.isVenueAdvance && payAmounts.advanceAmount > 0 && payAmounts.advanceAmount < totalAmount;
+    const payMode = booking?.paymentMethod === "venue_advance"
+      ? "Pay at Venue (Min. Advance Paid/Due Now)"
+      : booking?.paymentMethod === "upi"
+        ? "UPI Payment"
+        : "Pay at Venue";
 
     y -= 10;
     const boxTop = y;
-    const boxHeight = 104;
+    const boxHeight = hasAdvance ? 138 : 104;
     rectFill(56, boxTop - boxHeight, 484, boxHeight, 1, 0.97, 0.93);
     rectStroke(56, boxTop - boxHeight, 484, boxHeight, 0.99, 0.84, 0.67, 1.0);
 
@@ -302,9 +504,30 @@ export function buildBookingReceiptPdf(booking = {}, restaurant = {}, opts = {})
     );
     textRight(`Rs. ${totalAmount}`, 524, boxTop - 44, 11, true, 0.08, 0.09, 0.12);
     line(72, boxTop - 58, 524, boxTop - 58, 0.94, 0.78, 0.58, 0.8);
-    text("TOTAL PAYABLE", 72, boxTop - 80, 13, true, 0.08, 0.09, 0.12);
-    textRight(`Rs. ${totalAmount}`, 524, boxTop - 80, 16, true, 0.88, 0.22, 0.27);
-    text(`Payment Method: ${payMode}`, 72, boxTop - 96, 9.5, false, 0.42, 0.45, 0.5);
+    if (hasAdvance) {
+      text("TOTAL BILL", 72, boxTop - 78, 11.5, true, 0.08, 0.09, 0.12);
+      textRight(`Rs. ${totalAmount}`, 524, boxTop - 78, 12.5, true, 0.08, 0.09, 0.12);
+      text(
+        booking?.paymentStatus === "paid" || booking?.paymentStatus === "advance_paid"
+          ? "ADVANCE PAID"
+          : "MIN. ADVANCE DUE NOW",
+        72,
+        boxTop - 97,
+        10.5,
+        true,
+        0.08,
+        0.5,
+        0.24,
+      );
+      textRight(`Rs. ${payAmounts.advanceAmount}`, 524, boxTop - 97, 11.5, true, 0.08, 0.5, 0.24);
+      text("BALANCE AT VENUE", 72, boxTop - 115, 10.5, true, 0.76, 0.25, 0.05);
+      textRight(`Rs. ${payAmounts.balanceAmount}`, 524, boxTop - 115, 11.5, true, 0.76, 0.25, 0.05);
+      text(`Payment Method: ${payMode}`, 72, boxTop - 130, 9.5, false, 0.42, 0.45, 0.5);
+    } else {
+      text("TOTAL PAYABLE", 72, boxTop - 80, 13, true, 0.08, 0.09, 0.12);
+      textRight(`Rs. ${totalAmount}`, 524, boxTop - 80, 16, true, 0.88, 0.22, 0.27);
+      text(`Payment Method: ${payMode}`, 72, boxTop - 96, 9.5, false, 0.42, 0.45, 0.5);
+    }
 
     y = boxTop - boxHeight - 24;
   } else {

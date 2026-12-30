@@ -1,12 +1,20 @@
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
+  adjustFoodBreakdownOption,
   buildEventUpiUrl,
   buildEventWhatsAppText,
   computeEventBill,
+  computeVenueAdvance,
+  createDefaultFoodBreakdown,
   downloadBookingReceipt,
+  formatFoodPreferenceBreakdown,
+  getBookingPaymentAmounts,
   normalizeEventGuests,
   parseFoodPreferenceOptions,
+  reconcileFoodBreakdown,
+  sanitizeFoodBreakdown,
+  sumFoodBreakdown,
 } from "../lib/eventBooking";
 
 const fieldStyle = {
@@ -51,23 +59,70 @@ export default function EventBookingModal({
   const [phone, setPhone] = useState(defaultPhone);
   const [guests, setGuests] = useState(2);
   const [time, setTime] = useState(event?.time || "08:00 PM");
-  const [foodPreference, setFoodPreference] = useState(() => foodOptions[0] || "");
+  const [foodBreakdown, setFoodBreakdown] = useState(() => createDefaultFoodBreakdown(foodOptions, 2));
   const [notes, setNotes] = useState("");
   const [utr, setUtr] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [savedBooking, setSavedBooking] = useState(null);
 
-  const selectedFoodPreference = foodOptions.includes(foodPreference)
-    ? foodPreference
-    : (foodOptions[0] || "");
+  const guestCount = normalizeEventGuests(guests);
+  const activeFoodBreakdown = foodOptions.length > 0
+    ? reconcileFoodBreakdown(foodBreakdown, foodOptions, guestCount)
+    : {};
+  const assignedFoodGuests = sumFoodBreakdown(activeFoodBreakdown);
+  const remainingFoodGuests = Math.max(0, guestCount - assignedFoodGuests);
+  const foodSummaryText = foodOptions.length > 0
+    ? formatFoodPreferenceBreakdown(activeFoodBreakdown, foodOptions)
+    : "";
+
+  const updateGuestsAndFood = (rawNext, commitNormalized = false) => {
+    const prevCount = normalizeEventGuests(guests);
+    if (!commitNormalized && String(rawNext ?? "").trim() === "") {
+      setGuests(rawNext);
+      return;
+    }
+    const nextVal = commitNormalized ? normalizeEventGuests(rawNext) : rawNext;
+    const nextCount = normalizeEventGuests(nextVal);
+    setGuests(nextVal);
+    if (foodOptions.length === 0) return;
+
+    setFoodBreakdown((prev) => {
+      const clean = sanitizeFoodBreakdown(prev, foodOptions);
+      const entries = Object.entries(clean);
+      if (entries.length === 0) {
+        return createDefaultFoodBreakdown(foodOptions, nextCount);
+      }
+      if (entries.length === 1 && entries[0][1] === prevCount) {
+        return { [entries[0][0]]: nextCount };
+      }
+      return reconcileFoodBreakdown(clean, foodOptions, nextCount);
+    });
+  };
+
+  const getFoodAccent = (opt) => {
+    const low = String(opt).toLowerCase();
+    const isNonVeg = low.includes("non");
+    const isVeg = !isNonVeg && (low.includes("veg") || low.includes("jain"));
+    return {
+      isNonVeg,
+      isVeg,
+      accent: isNonVeg ? "#DC2626" : isVeg ? "#15803D" : "#C2410C",
+      tint: isNonVeg ? "#FEF2F2" : isVeg ? "#F0FDF4" : "#FFF7ED",
+    };
+  };
 
   const bill = computeEventBill({ pricePerGuest: event?.pricePerGuest, guests });
+  const venueAdvance = computeVenueAdvance({ event, totalAmount: bill.totalAmount, guests: bill.guests });
   const upiId = restaurant?.upiId || "";
+  const requiresVenueAdvance = Boolean(upiId) && venueAdvance.required && venueAdvance.advanceAmount < bill.totalAmount;
+  const fullPaymentRequired = Boolean(upiId) && venueAdvance.required && venueAdvance.advanceAmount >= bill.totalAmount;
+  const savedPayAmounts = savedBooking ? getBookingPaymentAmounts(savedBooking) : null;
+  const upiPayAmount = savedPayAmounts ? savedPayAmounts.payNowAmount : 0;
   const upiUrl = savedBooking
     ? buildEventUpiUrl({
         upiId,
         restaurantName: restaurant?.name,
-        amount: savedBooking.totalAmount,
+        amount: upiPayAmount,
         bookingId: savedBooking.id,
       })
     : "";
@@ -83,9 +138,15 @@ export default function EventBookingModal({
       onToast?.("⚠️ Valid 10-digit phone number enter karein", "error");
       return;
     }
+    if (foodOptions.length > 0 && assignedFoodGuests !== bill.guests) {
+      onToast?.(`⚠️ Sabhi ${bill.guests} guests ki food preference select karein (${assignedFoodGuests}/${bill.guests} selected)`, "error");
+      return;
+    }
 
-    const wantUpi = mode === "upi" && bill.totalAmount > 0;
+    const wantFullUpi = mode === "upi" && bill.totalAmount > 0;
+    const wantVenueAdvance = mode === "venue" && requiresVenueAdvance;
     const bookingId = `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    // Note: Keep Firestore booking create payload <= 20 keys (matches firestore.rules)
     const payload = {
       id: bookingId,
       type: "event",
@@ -99,21 +160,30 @@ export default function EventBookingModal({
       table: null,
       pricePerGuest: bill.pricePerGuest,
       totalAmount: bill.totalAmount,
-      paymentMethod: wantUpi ? "upi" : "venue",
-      paymentStatus: wantUpi ? "payment_initiated" : "pay_at_venue",
+      paymentMethod: wantVenueAdvance ? "venue_advance" : (wantFullUpi ? "upi" : "venue"),
+      paymentStatus: wantVenueAdvance
+        ? "advance_pending"
+        : (wantFullUpi ? "payment_initiated" : "pay_at_venue"),
       notes: String(notes || "").trim().slice(0, 200),
       status: "pending",
       createdAt: Date.now(),
     };
-    if (foodOptions.length > 0 && selectedFoodPreference) {
-      payload.foodPreference = selectedFoodPreference.slice(0, 40);
+    if (wantVenueAdvance) {
+      payload.advanceAmount = venueAdvance.advanceAmount;
+    }
+    if (foodOptions.length > 0 && foodSummaryText) {
+      payload.foodPreference = foodSummaryText.slice(0, 120);
+      payload.foodPreferenceBreakdown = sanitizeFoodBreakdown(activeFoodBreakdown, foodOptions);
     }
 
     setSubmitting(true);
     try {
       await onSaveBooking(payload);
       setSavedBooking(payload);
-      if (wantUpi) {
+      if (wantVenueAdvance) {
+        setStep("pay");
+        onToast?.(`✅ Booking save ho gayi! Ab ₹${venueAdvance.advanceAmount} minimal advance pay karein.`, "success");
+      } else if (wantFullUpi) {
         setStep("pay");
         onToast?.("✅ Booking save ho gayi! Ab UPI se pay karein.", "success");
       } else {
@@ -132,7 +202,10 @@ export default function EventBookingModal({
     if (!savedBooking) return;
     const safeTable = Number(table) >= 1 && Number(table) <= 20 ? Number(table) : 1;
     const utrPart = utr.trim() ? ` UTR:${utr.trim().slice(0, 24)}` : "";
-    const msg = `Event Paid ₹${savedBooking.totalAmount} (${savedBooking.phone} · ${savedBooking.guests}G)${utrPart}`.slice(0, 80);
+    const amounts = getBookingPaymentAmounts(savedBooking);
+    const msg = amounts.isVenueAdvance
+      ? `Event Adv ₹${amounts.advanceAmount}/₹${amounts.totalAmount} (${savedBooking.phone} · ${savedBooking.guests}G)${utrPart}`.slice(0, 80)
+      : `Event Paid ₹${savedBooking.totalAmount} (${savedBooking.phone} · ${savedBooking.guests}G)${utrPart}`.slice(0, 80);
     const ok = await onAlertStaff?.(safeTable, msg);
     if (ok) {
       const updated = utr.trim() ? { ...savedBooking, utr: utr.trim().slice(0, 40) } : savedBooking;
@@ -220,7 +293,7 @@ export default function EventBookingModal({
               <div style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
                 <button
                   type="button"
-                  onClick={() => setGuests((g) => normalizeEventGuests(g - 1))}
+                  onClick={() => updateGuestsAndFood(Number(guests) - 1, true)}
                   style={{ width: 38, height: 42, border: 0, background: "#F3F4F6", fontSize: 18, fontWeight: 800, cursor: "pointer", color: "#111827" }}
                 >
                   −
@@ -230,13 +303,13 @@ export default function EventBookingModal({
                   min={1}
                   max={200}
                   value={guests}
-                  onChange={(e) => setGuests(e.target.value)}
-                  onBlur={() => setGuests((g) => normalizeEventGuests(g))}
+                  onChange={(e) => updateGuestsAndFood(e.target.value, false)}
+                  onBlur={() => updateGuestsAndFood(guests, true)}
                   style={{ width: "100%", textAlign: "center", border: 0, outline: "none", fontSize: 15, fontWeight: 800, color: "#111827" }}
                 />
                 <button
                   type="button"
-                  onClick={() => setGuests((g) => normalizeEventGuests(Number(g) + 1))}
+                  onClick={() => updateGuestsAndFood(Number(guests) + 1, true)}
                   style={{ width: 38, height: 42, border: 0, background: "#F3F4F6", fontSize: 18, fontWeight: 800, cursor: "pointer", color: "#111827" }}
                 >
                   +
@@ -257,37 +330,175 @@ export default function EventBookingModal({
 
           {foodOptions.length > 0 && (
             <div>
-              <label style={labelStyle}>🍽️ Food Preference</label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-                {foodOptions.map((opt) => {
-                  const active = selectedFoodPreference === opt;
-                  const low = opt.toLowerCase();
-                  const isNonVeg = low.includes("non");
-                  const isVeg = !isNonVeg && (low.includes("veg") || low.includes("jain"));
-                  const accent = isNonVeg ? "#DC2626" : isVeg ? "#15803D" : "#C2410C";
-                  const tint = isNonVeg ? "#FEF2F2" : isVeg ? "#F0FDF4" : "#FFF7ED";
-                  return (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => setFoodPreference(opt)}
-                      style={{
-                        padding: "8px 13px",
-                        borderRadius: 999,
-                        border: `1.5px solid ${active ? accent : "#D1D5DB"}`,
-                        background: active ? tint : "#FFFFFF",
-                        color: active ? accent : "#374151",
-                        fontSize: 12.5,
-                        fontWeight: 800,
-                        cursor: "pointer",
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      {active ? "✓ " : ""}{opt}
-                    </button>
-                  );
-                })}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                <label style={{ ...labelStyle, marginBottom: 0 }}>
+                  🍽️ Food Preference {guestCount > 1 ? "(per guest)" : ""}
+                </label>
+                {guestCount > 1 && foodOptions.length > 1 && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 800,
+                      padding: "2px 8px",
+                      borderRadius: 999,
+                      background: remainingFoodGuests === 0 ? "#DCFCE7" : "#FEF3C7",
+                      color: remainingFoodGuests === 0 ? "#15803D" : "#B45309",
+                    }}
+                  >
+                    {remainingFoodGuests === 0
+                      ? `✓ ${assignedFoodGuests}/${guestCount} selected`
+                      : `${remainingFoodGuests} baaki (${assignedFoodGuests}/${guestCount})`}
+                  </span>
+                )}
               </div>
+
+              {guestCount === 1 || foodOptions.length === 1 ? (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+                  {foodOptions.map((opt) => {
+                    const active = (activeFoodBreakdown[opt] || 0) > 0;
+                    const { accent, tint } = getFoodAccent(opt);
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setFoodBreakdown({ [opt]: guestCount })}
+                        style={{
+                          padding: "8px 13px",
+                          borderRadius: 999,
+                          border: `1.5px solid ${active ? accent : "#D1D5DB"}`,
+                          background: active ? tint : "#FFFFFF",
+                          color: active ? accent : "#374151",
+                          fontSize: 12.5,
+                          fontWeight: 800,
+                          cursor: "pointer",
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        {active ? "✓ " : ""}{opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 7, background: "#F9FAFB", border: "1px solid #E5E7EB", borderRadius: 12, padding: 9 }}>
+                  {foodOptions.map((opt) => {
+                    const count = activeFoodBreakdown[opt] || 0;
+                    const maxForOpt = count + remainingFoodGuests;
+                    const { accent, tint } = getFoodAccent(opt);
+                    return (
+                      <div
+                        key={opt}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          background: count > 0 ? tint : "#FFFFFF",
+                          border: `1.5px solid ${count > 0 ? accent : "#E5E7EB"}`,
+                          borderRadius: 10,
+                          padding: "7px 9px",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                          <span
+                            style={{
+                              width: 11,
+                              height: 11,
+                              borderRadius: 3,
+                              border: `1.5px solid ${accent}`,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                              background: "#fff",
+                            }}
+                          >
+                            <span style={{ width: 5, height: 5, borderRadius: "50%", background: accent }} />
+                          </span>
+                          <span style={{ fontSize: 13, fontWeight: 800, color: count > 0 ? accent : "#1F2937" }}>
+                            {opt}
+                          </span>
+                          {count !== guestCount && (
+                            <button
+                              type="button"
+                              onClick={() => setFoodBreakdown({ [opt]: guestCount })}
+                              style={{
+                                padding: "2px 7px",
+                                borderRadius: 999,
+                                border: "1px solid #D1D5DB",
+                                background: "#FFFFFF",
+                                color: "#4B5563",
+                                fontSize: 10,
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                fontFamily: "inherit",
+                              }}
+                            >
+                              All {guestCount}
+                            </button>
+                          )}
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 9, overflow: "hidden", background: "#FFFFFF", flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            aria-label={`Decrease ${opt}`}
+                            disabled={count <= 0}
+                            onClick={() => setFoodBreakdown((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, count - 1, guestCount))}
+                            style={{
+                              width: 32,
+                              height: 32,
+                              border: 0,
+                              background: count <= 0 ? "#F3F4F6" : "#FFF",
+                              color: count <= 0 ? "#9CA3AF" : "#111827",
+                              fontSize: 17,
+                              fontWeight: 800,
+                              cursor: count <= 0 ? "not-allowed" : "pointer",
+                            }}
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            aria-label={`${opt} guest count`}
+                            min={0}
+                            max={maxForOpt}
+                            value={count}
+                            onChange={(e) => {
+                              const raw = e.target.value === "" ? 0 : Number(e.target.value);
+                              setFoodBreakdown((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, raw, guestCount));
+                            }}
+                            style={{ width: 38, height: 32, textAlign: "center", border: 0, outline: "none", fontSize: 13.5, fontWeight: 800, color: "#111827", background: "#fff" }}
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Increase ${opt}`}
+                            disabled={remainingFoodGuests <= 0}
+                            onClick={() => setFoodBreakdown((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, count + 1, guestCount))}
+                            style={{
+                              width: 32,
+                              height: 32,
+                              border: 0,
+                              background: remainingFoodGuests <= 0 ? "#F3F4F6" : "#FFF",
+                              color: remainingFoodGuests <= 0 ? "#9CA3AF" : "#111827",
+                              fontSize: 17,
+                              fontWeight: 800,
+                              cursor: remainingFoodGuests <= 0 ? "not-allowed" : "pointer",
+                            }}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {foodSummaryText && (
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: remainingFoodGuests === 0 ? "#15803D" : "#4B5563", padding: "2px 4px 0" }}>
+                      Selected: {foodSummaryText}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {event?.foodPreferenceNote && (
                 <div style={{ marginTop: 4, fontSize: 11, color: "#6B7280" }}>
                   {event.foodPreferenceNote}
@@ -337,42 +548,65 @@ export default function EventBookingModal({
             </button>
           )}
 
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => submitBooking("venue")}
-            style={{
-              width: "100%",
-              height: 44,
-              borderRadius: 13,
-              border: bill.totalAmount > 0 && upiId ? "1.5px solid #C2410C" : "none",
-              background: bill.totalAmount > 0 && upiId ? "#FFF7ED" : "#C2410C",
-              color: bill.totalAmount > 0 && upiId ? "#C2410C" : "#FFFFFF",
-              fontSize: 13.5,
-              fontWeight: 800,
-              cursor: submitting ? "wait" : "pointer",
-            }}
-          >
-            {submitting
-              ? "Saving..."
-              : bill.totalAmount > 0
-                ? "Reserve Now · Pay at Venue"
-                : "Confirm Free Event Pass"}
-          </button>
+          {!fullPaymentRequired && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => submitBooking("venue")}
+              style={{
+                width: "100%",
+                height: requiresVenueAdvance ? 50 : 44,
+                borderRadius: 13,
+                border: bill.totalAmount > 0 && upiId ? "1.5px solid #C2410C" : "none",
+                background: bill.totalAmount > 0 && upiId ? "#FFF7ED" : "#C2410C",
+                color: bill.totalAmount > 0 && upiId ? "#C2410C" : "#FFFFFF",
+                fontSize: 13.5,
+                fontWeight: 800,
+                cursor: submitting ? "wait" : "pointer",
+                lineHeight: 1.25,
+              }}
+            >
+              {submitting
+                ? "Saving..."
+                : bill.totalAmount > 0
+                  ? requiresVenueAdvance
+                    ? `Pay at Venue · Pay ₹${venueAdvance.advanceAmount} Advance Now`
+                    : "Reserve Now · Pay at Venue"
+                  : "Confirm Free Event Pass"}
+            </button>
+          )}
+          {fullPaymentRequired && (
+            <div style={{ fontSize: 11.5, color: "#9A3412", background: "#FFF7ED", border: "1px solid #FED7AA", borderRadius: 10, padding: "7px 10px", lineHeight: 1.4 }}>
+              🛡️ <strong>Minimum Advance Rule:</strong> Is booking ke liye minimum <strong>₹{venueAdvance.advanceAmount}</strong> abhi pay karna zaroori hai, isliye full payment upfront lag raha hai.
+            </div>
+          )}
+          {requiresVenueAdvance && (
+            <div style={{ fontSize: 11.5, color: "#9A3412", background: "#FFF7ED", border: "1px solid #FED7AA", borderRadius: 10, padding: "7px 10px", lineHeight: 1.4 }}>
+              🛡️ <strong>Pay at Venue Rule:</strong> Fake booking rokne ke liye <strong>₹{venueAdvance.advanceAmount}</strong> minimal advance abhi pay karna zaroori hai
+              {event?.venueAdvanceType === "per_guest" ? ` (₹${event?.venueAdvanceAmount} × ${bill.guests} guests)` : ""}. Baaki <strong>₹{venueAdvance.balanceAmount}</strong> venue par dena hoga.
+            </div>
+          )}
         </div>
       )}
 
-      {step === "pay" && savedBooking && (
+      {step === "pay" && savedBooking && savedPayAmounts && (
         <div style={{ background: "#F0FDF4", border: "1.5px solid #86EFAC", borderRadius: 18, padding: 16, textAlign: "center" }}>
           <div style={{ fontSize: 12, fontWeight: 800, color: "#15803D" }}>
             Booking Saved · ID: {savedBooking.id}
           </div>
           <div style={{ fontSize: 22, fontWeight: 900, color: "#111827", marginTop: 4 }}>
-            Pay ₹{savedBooking.totalAmount}
+            {savedPayAmounts.isVenueAdvance
+              ? `Pay Advance ₹${savedPayAmounts.payNowAmount}`
+              : `Pay ₹${savedPayAmounts.payNowAmount}`}
           </div>
-          <div style={{ fontSize: 12, color: "#4B5563", marginBottom: 12 }}>
+          <div style={{ fontSize: 12, color: "#4B5563", marginBottom: savedPayAmounts.isVenueAdvance ? 6 : 12 }}>
             {savedBooking.name} · {savedBooking.guests} guests · {savedBooking.date}
           </div>
+          {savedPayAmounts.isVenueAdvance && (
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: "#9A3412", background: "#FFF7ED", border: "1px solid #FED7AA", borderRadius: 10, padding: "5px 10px", marginBottom: 12, display: "inline-block" }}>
+              Total ₹{savedPayAmounts.totalAmount} · Balance at Venue: ₹{savedPayAmounts.balanceAmount}
+            </div>
+          )}
 
           <div style={{ display: "inline-block", padding: 10, borderRadius: 14, border: "1px solid #D1D5DB", background: "#fff" }}>
             <QRCodeSVG value={upiUrl} size={156} />
@@ -394,10 +628,12 @@ export default function EventBookingModal({
 
           <button
             type="button"
-            onClick={() => onOpenUpi?.(savedBooking.totalAmount, `EVT${savedBooking.id.slice(-4)}`)}
+            onClick={() => onOpenUpi?.(savedPayAmounts.payNowAmount, `EVT${savedBooking.id.slice(-4)}`)}
             style={{ marginTop: 12, width: "100%", height: 48, border: 0, borderRadius: 12, background: "#1C9D49", color: "#fff", fontSize: 14, fontWeight: 800, cursor: "pointer" }}
           >
-            📱 Pay ₹{savedBooking.totalAmount} via GPay / PhonePe
+            {savedPayAmounts.isVenueAdvance
+              ? `📱 Pay ₹${savedPayAmounts.payNowAmount} Advance via GPay / PhonePe`
+              : `📱 Pay ₹${savedPayAmounts.payNowAmount} via GPay / PhonePe`}
           </button>
 
           <input
@@ -432,7 +668,9 @@ export default function EventBookingModal({
             🧾 Download Receipt (PDF)
           </button>
           <div style={{ marginTop: 8, fontSize: 10.5, color: "#6B7280" }}>
-            Payment confirm hote hi staff aapki booking Staff Panel me PAID mark kar denge.
+            {savedPayAmounts.isVenueAdvance
+              ? `Advance verify hote hi booking confirm ho jayegi. Baaki ₹${savedPayAmounts.balanceAmount} venue par dena hoga.`
+              : "Payment confirm hote hi staff aapki booking Staff Panel me PAID mark kar denge."}
           </div>
         </div>
       )}
@@ -446,6 +684,14 @@ export default function EventBookingModal({
           <div style={{ fontSize: 13, color: "#4B5563", lineHeight: 1.5 }}>
             <strong>{savedBooking.eventTitle}</strong><br />
             {savedBooking.name} · {savedBooking.guests} guests · ₹{savedBooking.totalAmount}<br />
+            {savedPayAmounts?.isVenueAdvance && (
+              <>
+                <span style={{ color: "#9A3412", fontWeight: 700 }}>
+                  Advance: ₹{savedPayAmounts.advanceAmount} · Balance at Venue: ₹{savedPayAmounts.balanceAmount}
+                </span>
+                <br />
+              </>
+            )}
             {savedBooking.foodPreference && (
               <>
                 <span style={{ color: "#15803D", fontWeight: 700 }}>🍽️ Food Pref: {savedBooking.foodPreference}</span>

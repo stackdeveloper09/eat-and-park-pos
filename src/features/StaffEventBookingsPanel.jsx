@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { deleteDoc, doc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
 import {
+  aggregateFoodPreferenceTotals,
   DEFAULT_FEATURED_EVENT,
   DEFAULT_FOOD_PREFERENCE_PRESETS,
+  formatFoodPreferenceBreakdown,
+  getBookingPaymentAmounts,
   normalizeFeaturedEvent,
   parseFoodPreferenceOptions,
 } from "../lib/eventBooking";
@@ -41,10 +44,18 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
     eventBookings.forEach((b) => {
       guests += Number(b.guests) || 0;
       const amt = Number(b.totalAmount) || 0;
-      if (b.paymentStatus === "paid") paidAmount += amt;
-      else pendingAmount += amt;
+      const payAmounts = getBookingPaymentAmounts(b);
+      if (b.paymentStatus === "paid") {
+        paidAmount += amt;
+      } else if (b.paymentStatus === "advance_paid") {
+        paidAmount += payAmounts.advanceAmount;
+        pendingAmount += payAmounts.balanceAmount;
+      } else {
+        pendingAmount += amt;
+      }
     });
-    return { count: eventBookings.length, guests, paidAmount, pendingAmount };
+    const foodTotals = aggregateFoodPreferenceTotals(eventBookings);
+    return { count: eventBookings.length, guests, paidAmount, pendingAmount, foodTotals };
   }, [eventBookings]);
 
   const filtered = useMemo(() => {
@@ -123,8 +134,15 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
   });
 
   const paymentBadge = (b) => {
+    const amounts = getBookingPaymentAmounts(b);
     if (b.paymentStatus === "paid") {
       return { label: "PAID", bg: C.greenLight, color: C.green };
+    }
+    if (b.paymentStatus === "advance_paid") {
+      return { label: `ADV ₹${amounts.advanceAmount} PAID`, bg: C.greenLight, color: C.green };
+    }
+    if (b.paymentStatus === "advance_pending") {
+      return { label: `ADV ₹${amounts.advanceAmount} PENDING`, bg: C.amberLight, color: C.amber };
     }
     if (b.paymentStatus === "payment_initiated") {
       return { label: "UPI PENDING", bg: C.amberLight, color: C.amber };
@@ -203,6 +221,26 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
             <div style={{ fontSize: 16, fontWeight: 800, color: C.amber }}>₹{eventStats.pendingAmount}</div>
           </div>
         </div>
+        {Object.keys(eventStats.foodTotals).length > 0 && (
+          <div style={{ marginTop: 8, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, background: C.bg, border: `1px solid ${C.line}`, borderRadius: 10, padding: "7px 10px" }}>
+            <span style={{ fontSize: 11, fontWeight: 800, color: C.gray }}>🍽️ Meal Split:</span>
+            {Object.entries(eventStats.foodTotals).map(([label, count]) => {
+              const low = label.toLowerCase();
+              const isNonVeg = low.includes("non");
+              const isVeg = !isNonVeg && (low.includes("veg") || low.includes("jain"));
+              const color = isNonVeg ? "#DC2626" : isVeg ? C.green : "#C2410C";
+              const bg = isNonVeg ? "#FEF2F2" : isVeg ? C.greenLight : "#FFF7ED";
+              return (
+                <span
+                  key={label}
+                  style={{ fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: bg, color, border: `1px solid ${color}` }}
+                >
+                  {label}: {count}
+                </span>
+              );
+            })}
+          </div>
+        )}
 
         {isOwner && editorOpen && (
           <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)", gap: 10 }}>
@@ -245,7 +283,7 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 800, color: C.ink }}>🍽️ Food Preference</div>
                   <div style={{ fontSize: 11, color: C.gray }}>
-                    Event booking form par customer apni food preference select kar sakega (receipt aur booking card par dikhega).
+                    Customer har guest ke liye food preference split select kar sakega (jaise 3 Non-Veg, 1 Veg) — receipt, WhatsApp aur booking card par dikhega.
                   </div>
                 </div>
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: C.ink, cursor: "pointer" }}>
@@ -308,6 +346,54 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
                         style={inputStyle}
                       />
                     </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Pay at Venue Minimal Advance Rule */}
+            <div style={{ gridColumn: isMobile ? "auto" : "span 3", background: C.bg, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: C.ink }}>🛡️ Pay at Venue Minimal Advance Rule</div>
+                  <div style={{ fontSize: 11, color: C.gray }}>
+                    Fake booking rokne ke liye Pay at Venue choose karne par guest ko minimal advance abhi UPI se pay karna hoga.
+                  </div>
+                </div>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: C.ink, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={eventCfg.venueAdvanceEnabled !== false}
+                    onChange={(e) => setEventCfg((p) => ({ ...p, venueAdvanceEnabled: e.target.checked }))}
+                  />
+                  <span>Require Advance</span>
+                </label>
+              </div>
+              {eventCfg.venueAdvanceEnabled !== false && (
+                <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 10 }}>
+                  <div>
+                    <label style={labelStyle}>Advance Type</label>
+                    <select
+                      value={eventCfg.venueAdvanceType === "per_guest" ? "per_guest" : "flat"}
+                      onChange={(e) => setEventCfg((p) => ({ ...p, venueAdvanceType: e.target.value }))}
+                      style={inputStyle}
+                    >
+                      <option value="flat">Fixed Amount (per booking)</option>
+                      <option value="per_guest">Per Guest (₹ × guests)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={labelStyle}>
+                      {eventCfg.venueAdvanceType === "per_guest" ? "Advance per Guest (₹)" : "Minimal Advance Amount (₹)"}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100000}
+                      value={eventCfg.venueAdvanceAmount ?? 100}
+                      onChange={(e) => setEventCfg((p) => ({ ...p, venueAdvanceAmount: e.target.value }))}
+                      style={inputStyle}
+                    />
                   </div>
                 </div>
               )}
@@ -380,18 +466,26 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
               <div style={{ fontSize: 11.5, color: C.gray, marginTop: 3 }}>
                 {b.date} at {b.time}{b.table ? ` · Table ${b.table}` : ""} · {b.guests} guests
               </div>
-              {isEvent && (
-                <div style={{ fontSize: 12, fontWeight: 800, color: C.ink, marginTop: 5 }}>
-                  Bill: ₹{Number(b.totalAmount) || 0}
-                  <span style={{ fontWeight: 600, color: C.gray, fontSize: 11 }}>
-                    {" "}({Number(b.pricePerGuest) > 0 ? `₹${b.pricePerGuest} × ${b.guests}` : "Free pass"})
-                  </span>
-                </div>
-              )}
-              {b.foodPreference && (
+              {isEvent && (() => {
+                const payAmounts = getBookingPaymentAmounts(b);
+                return (
+                  <div style={{ fontSize: 12, fontWeight: 800, color: C.ink, marginTop: 5 }}>
+                    Bill: ₹{Number(b.totalAmount) || 0}
+                    <span style={{ fontWeight: 600, color: C.gray, fontSize: 11 }}>
+                      {" "}({Number(b.pricePerGuest) > 0 ? `₹${b.pricePerGuest} × ${b.guests}` : "Free pass"})
+                    </span>
+                    {payAmounts.isVenueAdvance && (
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: b.paymentStatus === "paid" ? C.green : C.amber, marginTop: 2 }}>
+                        Advance: ₹{payAmounts.advanceAmount} · Venue Balance: ₹{payAmounts.balanceAmount}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+              {(b.foodPreference || formatFoodPreferenceBreakdown(b.foodPreferenceBreakdown)) && (
                 <div style={{ marginTop: 5 }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 800, padding: "2px 9px", borderRadius: 999, background: C.greenLight, color: C.green, border: `1px solid ${C.green}` }}>
-                    🍽️ Food Pref: {b.foodPreference}
+                    🍽️ Food Pref: {b.foodPreference || formatFoodPreferenceBreakdown(b.foodPreferenceBreakdown)}
                   </span>
                 </div>
               )}
@@ -400,6 +494,28 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
               )}
 
               <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                {isEvent && b.paymentStatus === "advance_pending" && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const amounts = getBookingPaymentAmounts(b);
+                      try {
+                        await updateDoc(doc(db, "bookings", b.id), {
+                          status: "confirmed",
+                          paymentStatus: "advance_paid",
+                          advancePaidAt: Date.now(),
+                          confirmedAt: Date.now(),
+                        });
+                        toast?.(`✅ Advance ₹${amounts.advanceAmount} Paid & Booking Confirmed!`, "success");
+                      } catch (e) {
+                        toast?.(e?.message || "Update failed", "error");
+                      }
+                    }}
+                    style={{ background: "#0EA5E9", color: "#fff", border: "none", padding: "7px 12px", borderRadius: 8, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}
+                  >
+                    ✅ Advance Paid (₹{getBookingPaymentAmounts(b).advanceAmount})
+                  </button>
+                )}
                 {isEvent && b.paymentStatus !== "paid" && (
                   <button
                     type="button"
@@ -418,7 +534,7 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
                     }}
                     style={{ background: C.green, color: "#fff", border: "none", padding: "7px 12px", borderRadius: 8, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}
                   >
-                    💰 Mark Paid & Confirm
+                    {b.paymentStatus === "advance_paid" ? "💰 Mark Full Paid" : "💰 Mark Paid & Confirm"}
                   </button>
                 )}
                 <a

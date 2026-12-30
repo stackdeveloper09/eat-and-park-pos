@@ -71,6 +71,7 @@ import {
   DEFAULT_FEATURED_EVENT,
   buildEventWhatsAppText,
   downloadBookingReceipt,
+  getBookingPaymentAmounts,
   loadSavedBookings,
   normalizeFeaturedEvent,
   saveLocalBooking,
@@ -6189,13 +6190,18 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                         {[...myBookings].reverse().map(b => {
                           const isEvent = b.type === "event";
                           const isParty = b.type === "party";
+                          const payAmounts = isEvent ? getBookingPaymentAmounts(b) : null;
                           const statusBadge = b.paymentStatus === "paid"
                             ? { label: "✅ Paid", color: "#15803D" }
-                            : b.paymentStatus === "payment_initiated"
-                              ? { label: "⏳ UPI Pending", color: "#B45309" }
-                              : isEvent
-                                ? { label: Number(b.totalAmount) > 0 ? "🏪 Pay at Venue" : "🎟️ Free Pass", color: "#C2410C" }
-                                : { label: (b.status || "pending").toUpperCase(), color: "#C2410C" };
+                            : b.paymentStatus === "advance_paid"
+                              ? { label: `✅ Adv Paid · ₹${payAmounts.balanceAmount} Due`, color: "#15803D" }
+                              : b.paymentStatus === "advance_pending"
+                                ? { label: `⏳ Adv ₹${payAmounts.advanceAmount} Pending`, color: "#B45309" }
+                                : b.paymentStatus === "payment_initiated"
+                                  ? { label: "⏳ UPI Pending", color: "#B45309" }
+                                  : isEvent
+                                    ? { label: Number(b.totalAmount) > 0 ? "🏪 Pay at Venue" : "🎟️ Free Pass", color: "#C2410C" }
+                                    : { label: (b.status || "pending").toUpperCase(), color: "#C2410C" };
                           return (
                             <div key={b.id} style={{ background: isEvent ? "#FFF7ED" : "#fff", border: isEvent ? "1.5px solid #FED7AA" : "1px solid #EEEEEE", color: "#1F1F1F", padding: 12, borderRadius: 16 }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4, fontWeight: 800 }}>
@@ -6209,6 +6215,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                                 {b.name} · {b.guests} guest{Number(b.guests) > 1 ? "s" : ""}
                                 {b.foodPreference ? <span style={{ color: "#15803D", fontWeight: 700 }}> · 🍽️ {b.foodPreference}</span> : null}
                               </div>
+                              {payAmounts?.isVenueAdvance && (
+                                <div style={{ fontSize: 11.5, fontWeight: 700, color: "#9A3412", marginTop: 3 }}>
+                                  Advance: ₹{payAmounts.advanceAmount} · Venue Balance: ₹{payAmounts.balanceAmount}
+                                </div>
+                              )}
                               {b.utr && (
                                 <div style={{ fontSize: 11, color: "#4B5563", marginTop: 3 }}>UTR / Ref: {b.utr}</div>
                               )}
