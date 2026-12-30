@@ -419,6 +419,7 @@ export default function VendorPortal() {
   const [paymentRequests, setPaymentRequests] = useState([]);
   const [paymentRequestForm, setPaymentRequestForm] = useState({ amount: "", note: "", mode: "cash" });
   const [paymentResponseId, setPaymentResponseId] = useState("");
+  const [respondingRequirementId, setRespondingRequirementId] = useState("");
   const [requirementRemarks, setRequirementRemarks] = useState({});
   const [requestSending, setRequestSending] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
@@ -949,7 +950,7 @@ export default function VendorPortal() {
   };
 
   const respondToRequirement = async (item, status) => {
-    if (!["Requested", "Pending Vendor Approval"].includes(item.status)) return;
+    if (!item?.id || respondingRequirementId || !["Requested", "Pending Vendor Approval"].includes(item.status)) return;
     const remark = requirementRemarks[item.id] || "";
     let update = {
       status,
@@ -1009,6 +1010,7 @@ export default function VendorPortal() {
         ...(requirementPhotos[item.id] ? { photo: requirementPhotos[item.id] } : {}),
       };
     }
+    setRespondingRequirementId(item.id);
     try {
       let rateSaveResult = { ratesSaved: true };
       if (status === "Approved") {
@@ -1033,10 +1035,9 @@ export default function VendorPortal() {
         ? ""
         : "Quote saved, but rate memory could not be updated. Ask the administrator to apply the vendorRates Rules, then update the quote from Staff.");
       try {
-        const adminTargetId = item.createdBy || requirements.find((entry) => entry.createdBy)?.createdBy || "all";
         void sendPushNotification({
           targetRole: "admin",
-          targetId: adminTargetId,
+          targetId: "all",
           title: status === "Approved" ? "Vendor Approved Stock Request" : "Vendor Updated Stock Request",
           body: `${formatVendorName(vendor.name)} marked a stock request as ${status}.`,
           url: "/staff",
@@ -1046,6 +1047,8 @@ export default function VendorPortal() {
       }
     } catch (actionError) {
       setLedgerError("Could not update stock requirement: " + errorText(actionError));
+    } finally {
+      setRespondingRequirementId("");
     }
   };
 
@@ -1163,10 +1166,9 @@ export default function VendorPortal() {
       setPaymentRequestForm({ amount: "", note: "", mode: "cash" });
       setLedgerError("");
       try {
-        const adminTargetId = requirements.find((entry) => entry.createdBy)?.createdBy || "all";
         void sendPushNotification({
           targetRole: "admin",
-          targetId: adminTargetId,
+          targetId: "all",
           title: "New Vendor Payment Request",
           body: `${formatVendorName(vendor.name)} requested ${currency(amount)} (${paymentRequestForm.mode}).`,
           url: "/staff",
@@ -1783,10 +1785,10 @@ export default function VendorPortal() {
                             onChange={(event) => { attachRequirementPhoto(item, event.target.files?.[0]); event.target.value = ""; }} />
                         </label>
                         <div className="vendor-portal-quote-actions">
-                          <button type="button" className="attendance-primary-button" onClick={() => respondToRequirement(item, "Approved")}>
-                            <span>{t("approveSubmit")}</span><span>✓</span>
+                          <button type="button" className="attendance-primary-button" disabled={respondingRequirementId === item.id} onClick={() => respondToRequirement(item, "Approved")}>
+                            <span>{respondingRequirementId === item.id ? t("sending") : t("approveSubmit")}</span><span>✓</span>
                           </button>
-                          <button type="button" className="vendor-portal-reject-button" onClick={() => respondToRequirement(item, "Rejected")}>{t("rejectAction")}</button>
+                          <button type="button" className="vendor-portal-reject-button" disabled={respondingRequirementId === item.id} onClick={() => respondToRequirement(item, "Rejected")}>{t("rejectAction")}</button>
                         </div>
                       </>}
                       {item.vendorRemark && <div className="vendor-portal-muted vendor-portal-remark">{t("optionalRemark")}: {item.vendorRemark}</div>}

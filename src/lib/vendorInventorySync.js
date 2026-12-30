@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, runTransaction } from "firebase/firestore";
+import { doc, runTransaction } from "firebase/firestore";
 import { convertQuantityToRateUnit } from "./vendorRates";
 
 const nameKey = (name) => String(name || "").trim().toLowerCase();
@@ -7,12 +7,6 @@ const numeric = (value, fallback = 0) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 };
-
-const inventoryDocument = (entry) => entry.id !== "_settings"
-  && entry.id !== "items"
-  && entry.id !== "state"
-  && !entry.id.startsWith("day_")
-  && Boolean(nameKey(entry.data().name));
 
 export async function saveVendorReceiptAndSyncInventory({
   db,
@@ -26,8 +20,6 @@ export async function saveVendorReceiptAndSyncInventory({
   status,
   extraUpdate = {},
 }) {
-  const inventorySnapshot = await getDocs(collection(db, "inventory"));
-  const inventoryDocuments = inventorySnapshot.docs.filter(inventoryDocument);
   const normalizedItems = receivedItems.map((item) => ({
     ...item,
     name: String(item.name || "").trim(),
@@ -62,19 +54,11 @@ export async function saveVendorReceiptAndSyncInventory({
   });
   if (!groupedItems.size) throw new Error("No valid received item quantities were available to sync.");
 
-  const itemRefs = [];
   for (const [key, item] of groupedItems) {
     const generatedId = materialId(key);
     if (generatedId === "_settings" || generatedId === "items" || generatedId === "state" || generatedId.startsWith("day_")) {
       throw new Error(`"${item.name}" conflicts with a reserved inventory record name.`);
     }
-    const matches = inventoryDocuments
-      .filter((entry) => nameKey(entry.data().name) === key)
-      .sort((left, right) => left.id.localeCompare(right.id));
-    const existing = matches[0];
-    item.inventoryId = existing?.id || generatedId;
-    item.inventoryRef = doc(db, "inventory", item.inventoryId);
-    itemRefs.push(item.inventoryRef);
   }
 
   const requirementRef = doc(db, "vendorRequirements", requirementId);
@@ -82,12 +66,13 @@ export async function saveVendorReceiptAndSyncInventory({
   const stateRef = doc(db, "inventory", "state");
   const dayRef = doc(db, "inventory", `day_${receivedDate}`);
   return runTransaction(db, async (transaction) => {
-    const [requirementSnapshot, itemsSnapshot, stateSnapshot, daySnapshot, ...itemSnapshots] = await Promise.all([
+    // Avoid scanning the entire inventory collection (including all historical day_* docs);
+    // resolve existing IDs directly from inventory/items, falling back to materialId(key).
+    const [requirementSnapshot, itemsSnapshot, stateSnapshot, daySnapshot] = await Promise.all([
       transaction.get(requirementRef),
       transaction.get(itemsRef),
       transaction.get(stateRef),
       transaction.get(dayRef),
-      ...itemRefs.map((reference) => transaction.get(reference)),
     ]);
     if (!requirementSnapshot.exists()) throw new Error("Vendor stock entry no longer exists.");
     if (requirementSnapshot.data().syncedToInventory === true) return "already-synced";
@@ -95,6 +80,17 @@ export async function saveVendorReceiptAndSyncInventory({
     const list = itemsSnapshot.exists() && Array.isArray(itemsSnapshot.data().list)
       ? [...itemsSnapshot.data().list]
       : [];
+    const itemRefs = [...groupedItems.entries()].map(([key, item]) => {
+      const samanMatch = list.find((entry) => nameKey(entry.name) === key && entry.id);
+      const resolvedId = samanMatch?.id || materialId(key);
+      if (resolvedId === "_settings" || resolvedId === "items" || resolvedId === "state" || resolvedId.startsWith("day_")) {
+        throw new Error(`"${item.name}" conflicts with a reserved inventory record name.`);
+      }
+      item.inventoryId = resolvedId;
+      item.inventoryRef = doc(db, "inventory", resolvedId);
+      return item.inventoryRef;
+    });
+    const itemSnapshots = await Promise.all(itemRefs.map((reference) => transaction.get(reference)));
     const stock = stateSnapshot.exists() ? { ...(stateSnapshot.data().stock || {}) } : {};
     const entries = daySnapshot.exists() ? { ...(daySnapshot.data().entries || {}) } : {};
     const syncedItems = [];

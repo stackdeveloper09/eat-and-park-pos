@@ -1,18 +1,14 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const firestore = vi.hoisted(() => ({ documents: new Map() }));
+const firestore = vi.hoisted(() => ({ documents: new Map(), getDocsCalls: 0 }));
 
 vi.mock("firebase/firestore", () => ({
   collection: vi.fn((_db, name) => ({ path: name })),
   doc: vi.fn((_db, collectionName, id) => ({ path: `${collectionName}/${id}`, id })),
-  getDocs: vi.fn(async () => ({
-    docs: [...firestore.documents.entries()]
-      .filter(([path]) => path.startsWith("inventory/"))
-      .map(([path, value]) => ({
-        id: path.slice("inventory/".length),
-        data: () => value,
-      })),
-  })),
+  getDocs: vi.fn(async () => {
+    firestore.getDocsCalls += 1;
+    throw new Error("Should not scan full inventory collection");
+  }),
   runTransaction: vi.fn(async (_db, callback) => {
     const writes = [];
     const result = await callback({
@@ -54,6 +50,7 @@ const receipt = {
 describe("vendor receipt inventory sync", () => {
   beforeEach(() => {
     firestore.documents.clear();
+    firestore.getDocsCalls = 0;
     firestore.documents.set("vendorRequirements/req-1", {
       status: "Approved",
       category: "Grocery & Dry Goods",
@@ -98,5 +95,24 @@ describe("vendor receipt inventory sync", () => {
 
     expect(firestore.documents.get("inventory/flour").currentStock).toBe(4);
     expect(firestore.documents.get("inventory/state").stock.flour).toBe(4);
+    expect(firestore.getDocsCalls).toBe(0);
+  });
+
+  test("resolves new items without scanning the full inventory collection", async () => {
+    await expect(saveVendorReceiptAndSyncInventory({
+      ...receipt,
+      requirementId: "req-1",
+      receivedItems: [{ name: "Sugar", quantity: 3, unit: "kg", total: 150 }],
+      receivedAmount: 150,
+    })).resolves.toBe("synced");
+
+    expect(firestore.getDocsCalls).toBe(0);
+    expect(firestore.documents.get("inventory/sugar")).toMatchObject({
+      name: "Sugar",
+      unit: "kg",
+      currentStock: 3,
+      unitCost: 50,
+    });
+    expect(firestore.documents.get("inventory/state").stock.sugar).toBe(3);
   });
 });

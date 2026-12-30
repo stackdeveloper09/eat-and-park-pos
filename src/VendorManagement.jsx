@@ -238,6 +238,7 @@ export default function VendorManagement({
   const [expandedRequirementId, setExpandedRequirementId] = useState("");
   const [cancellingRequirementId, setCancellingRequirementId] = useState("");
   const [decidingDirectReqId, setDecidingDirectReqId] = useState("");
+  const [decidingPaymentReqId, setDecidingPaymentReqId] = useState("");
   const [requirementFormOpen, setRequirementFormOpen] = useState(false);
   const [stockPasteOpen, setStockPasteOpen] = useState(false);
   const [stockPasteText, setStockPasteText] = useState("");
@@ -1656,6 +1657,7 @@ export default function VendorManagement({
   };
 
   const decidePaymentRequest = async (request, approve) => {
+    if (!request?.id || decidingPaymentReqId) return;
     if (!approve) {
       const reason = window.prompt("Optional rejection reason:", "");
       if (reason === null) return;
@@ -1663,6 +1665,7 @@ export default function VendorManagement({
         showNotice("Rejection reason must be 500 characters or fewer.", "error");
         return;
       }
+      setDecidingPaymentReqId(request.id);
       try {
         await updateDoc(doc(db, "vendorPaymentRequests", request.id), {
           status: "Rejected", rejectionReason: reason.trim(), decidedAt: Date.now(),
@@ -1683,6 +1686,7 @@ export default function VendorManagement({
           console.warn("Could not trigger vendor rejection push:", pushError);
         }
       } catch (error) { showNotice(`Could not reject request: ${error.message}`, "error"); }
+      finally { setDecidingPaymentReqId(""); }
       return;
     }
     const input = requestAmounts[request.id] ?? String(request.amount || "");
@@ -1691,23 +1695,27 @@ export default function VendorManagement({
       showNotice("Approved payment must be greater than zero and no more than the requested amount.", "error");
       return;
     }
+    // Validate mode & Reference/UTR immediately before starting the Firestore transaction
+    // so invalid inputs fail instantaneously without a network round-trip.
+    const details = requestPaymentDetails[request.id] || {};
+    const mode = details.mode || request.mode || "cash";
+    const internalClearing = Boolean(details.internalClearing);
+    const reference = String(details.reference || "").trim();
+    if (!["cash", "upi", "bank"].includes(mode)
+      || reference.length > 200
+      || (!isUtrExempt(mode, internalClearing) && !reference)) {
+      showNotice("Choose a payment mode and enter a Reference / UTR for UPI or bank transfers, or tick Quick internal clearing.", "error");
+      return;
+    }
     const paymentRef = doc(collection(db, "vendorPayments"));
     const invoiceNumber = generatePaymentInvoiceNumber(paymentRef.id, todayKey());
+    setDecidingPaymentReqId(request.id);
     try {
       const approvedMeta = await runTransaction(db, async (transaction) => {
         const requestRef = doc(db, "vendorPaymentRequests", request.id);
         const freshRequest = await transaction.get(requestRef);
         if (!freshRequest.exists() || !["Pending", "Requested"].includes(freshRequest.data().status)) {
           throw new Error("This payment request has already been processed.");
-        }
-        const details = requestPaymentDetails[request.id] || {};
-        const mode = details.mode || request.mode || "cash";
-        const internalClearing = Boolean(details.internalClearing);
-        const reference = String(details.reference || "").trim();
-        if (!["cash", "upi", "bank"].includes(mode)
-          || reference.length > 200
-          || (!isUtrExempt(mode, internalClearing) && !reference)) {
-          throw new Error("Choose a payment mode and enter a Reference / UTR for UPI or bank transfers, or tick Quick internal clearing.");
         }
         transaction.update(requestRef, {
           status: "Approved",
@@ -1763,6 +1771,7 @@ export default function VendorManagement({
         console.warn("Could not trigger vendor approval push:", pushError);
       }
     } catch (error) { showNotice(`Could not approve payment: ${error.message}`, "error"); }
+    finally { setDecidingPaymentReqId(""); }
   };
 
   const recordPayment = async (event) => {
@@ -3247,7 +3256,9 @@ export default function VendorManagement({
                   />
                   Internal / Cash (no UTR)
                 </label>
-                <button type="button" className={`${button} primary`} onClick={() => decidePaymentRequest(entry, true)}>Approve &amp; Pay</button>
+                <button type="button" className={`${button} primary`} disabled={decidingPaymentReqId === entry.id} onClick={() => decidePaymentRequest(entry, true)}>
+                  {decidingPaymentReqId === entry.id ? "Approving…" : "Approve & Pay"}
+                </button>
                 {(() => {
                   const reqVendor = vendorRows.find((vendor) => vendor.id === entry.vendorId);
                   if (!reqVendor || displayedDue(reqVendor.due) <= 0) return null;
@@ -3255,7 +3266,7 @@ export default function VendorManagement({
                     <button
                       type="button"
                       className={button}
-                      disabled={saving}
+                      disabled={saving || decidingPaymentReqId === entry.id}
                       style={{ background: "#059669", borderColor: "#059669", color: "#fff" }}
                       onClick={() => void payFullDueForVendor(reqVendor, {
                         mode: requestPaymentDetails[entry.id]?.mode || entry.mode || "cash",
@@ -3267,7 +3278,9 @@ export default function VendorManagement({
                     </button>
                   );
                 })()}
-                <button type="button" className={`${button} danger`} onClick={() => decidePaymentRequest(entry, false)}>Reject</button>
+                <button type="button" className={`${button} danger`} disabled={decidingPaymentReqId === entry.id} onClick={() => decidePaymentRequest(entry, false)}>
+                  {decidingPaymentReqId === entry.id ? "Working…" : "Reject"}
+                </button>
               </> : <>
                 <strong>{money(entry.approvedAmount ?? entry.amount)}</strong>
                 <Status value={entry.status} />
