@@ -4986,6 +4986,31 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         );
       })()}
 
+      {appCfg.showLoyaltyCard && !searchQuery.trim() && catPickerOpen && (
+        <div style={{ padding: "12px 14px 0" }}>
+          <StampPunchCard
+            stampCount={stampCount}
+            threshold={stampRewardThreshold}
+            rewardAvailable={stampRewardAvailable}
+            isLoggedIn={isLoggedIn}
+            noteAdded={notes.includes("Redeem Stamp Reward")}
+            variant="home"
+            onToggleRedeem={() => {
+              const note = "Redeem Stamp Reward";
+              setNotes((previous) => previous.includes(note)
+                ? previous.split(note).filter(Boolean).join(", ").replace(/^(,\s*)+|(\s*,)+$/g, "")
+                : previous ? `${previous}, ${note}` : note);
+              if (cartCount > 0) setCartOpen(true);
+              else { setCatPickerOpen(false); setMenuTabScope("dishes"); setCustomerTab("menu"); showToast("🎁 Stamp reward applied! Menu se items add karein.", "reward"); }
+            }}
+            onOrderNow={() => {
+              if (cartCount > 0) setCartOpen(true);
+              else { setCatPickerOpen(false); setMenuTabScope("dishes"); setCustomerTab("menu"); }
+            }}
+          />
+        </div>
+      )}
+
       {/* FEATURE-REORDER-PROMINENT */}
       {appCfg.showOrderAgain && isLoggedIn && myOrders.length > 0 && (
         <div style={{ padding: "16px 14px 0" }}>
@@ -5640,6 +5665,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         custName={custName}
         custPhone={custPhone}
         balanceCoins={currentCoins}
+        stampCount={stampCount}
+        stampThreshold={stampRewardThreshold}
         activeOrderCount={myActiveOrders.length}
         activeOrderTotal={myActiveOrders.reduce((s, o) => s + calcCustomerOrderBill(o, CUSTOMER_GST_PCT).finalTotal, 0)}
         viewMode={viewMode}
@@ -5873,12 +5900,14 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 <div className="mb-3 flex flex-col gap-2.5 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
                   <input type="text" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Your Name (optional)" : "Your Name *"} value={custName} onChange={(e) => setCustName(e.target.value)} style={cartFieldStyle} />
                   <input type="tel" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Phone (optional)" : "Phone *"} value={custPhone} onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} style={cartFieldStyle} />
-                  {appCfg.showLoyaltyCard && custPhone.length >= 10 && (
+                  {appCfg.showLoyaltyCard && (
                     <StampPunchCard
                       stampCount={stampCount}
                       threshold={stampRewardThreshold}
                       rewardAvailable={stampRewardAvailable}
+                      isLoggedIn={custPhone.length >= 10}
                       noteAdded={notes.includes("Redeem Stamp Reward")}
+                      onOrderNow={() => showToast(`📱 Phone number enter karein aur ${stampRewardThreshold} stamps par FREE Reward paayein!`, "info")}
                       onToggleRedeem={() => {
                         const note = "Redeem Stamp Reward";
                         setNotes((previous) => previous.includes(note)
@@ -6153,6 +6182,10 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               <WalletCreditsView
                 balanceCoins={currentCoins}
                 tierName={loyaltyTier.name}
+                stampCount={stampCount}
+                stampThreshold={stampRewardThreshold}
+                stampRewardAvailable={stampRewardAvailable}
+                isLoggedIn={isLoggedIn}
                 coinLogs={myCoinLogs}
                 coupons={coupons}
                 upiId={RESTAURANT.upiId}

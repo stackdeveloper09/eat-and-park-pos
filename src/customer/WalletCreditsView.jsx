@@ -1,11 +1,16 @@
 import { memo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import StampPunchCard from "./StampPunchCard";
 
 const TOP_UP_AMOUNTS = [100, 200, 500, 1000];
 
 const WalletCreditsView = memo(function WalletCreditsView({
   balanceCoins = 0,
   tierName = "Bronze",
+  stampCount = 0,
+  stampThreshold = 5,
+  stampRewardAvailable = false,
+  isLoggedIn = true,
   coinLogs = [],
   coupons = [],
   upiId = "",
@@ -219,6 +224,18 @@ const WalletCreditsView = memo(function WalletCreditsView({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Stamp Loyalty Card */}
+      <div className="mt-4">
+        <StampPunchCard
+          stampCount={stampCount}
+          threshold={stampThreshold}
+          rewardAvailable={stampRewardAvailable}
+          isLoggedIn={isLoggedIn}
+          variant="home"
+          onOrderNow={onClose}
+        />
       </div>
 
       {/* Cashback coupon row */}

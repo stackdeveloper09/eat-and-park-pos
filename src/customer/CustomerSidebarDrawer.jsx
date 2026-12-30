@@ -143,6 +143,8 @@ const CustomerSidebarDrawer = memo(function CustomerSidebarDrawer({
   custName,
   custPhone,
   balanceCoins = 0,
+  stampCount = 0,
+  stampThreshold = 5,
   activeOrderCount = 0,
   activeOrderTotal = 0,
   viewMode,
@@ -365,6 +367,11 @@ const CustomerSidebarDrawer = memo(function CustomerSidebarDrawer({
             {config.showWalletView !== false && (
               <span className="ep-drawer-pill is-gold">
                 🪙 {balanceCoins} pts
+              </span>
+            )}
+            {config.showLoyaltyCard !== false && (
+              <span className="ep-drawer-pill is-gold">
+                🎁 {Math.min(stampThreshold, Math.max(0, stampCount))}/{stampThreshold} stamps
               </span>
             )}
           </div>
