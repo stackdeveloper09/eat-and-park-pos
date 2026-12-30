@@ -165,6 +165,64 @@ describe("orders", () => {
       createdBy: "customer_qr",
     }));
   });
+  test("signed-in App.jsx customers can place validated dine-in and parcel orders", async () => {
+    const custDb = as("custAnon1");
+    const dineInId = "oabc123def456gh";
+    const parcelId = "oxyz789uvw012ij";
+    const baseOrder = {
+      fulfillmentMode: "dine_in",
+      customer: { name: "Guest", phone: "WALK-IN", isVip: false, address: "", exactAddress: "", pincode: "" },
+      items: [{ itemId: "tea", name: "Tea", category: "Drinks", portion: "", price: 20, originalPrice: 20, qty: 1, kotNumber: 1 }],
+      claimedReward: null,
+      rewardUsedCoins: 0,
+      earnedCoins: 2,
+      discount: 0,
+      couponCode: "",
+      couponDiscountAmount: 0,
+      loyaltyDiscount: 0,
+      loyaltyTier: "Bronze",
+      vipDiscount: 0,
+      deliveryFee: 0,
+      subtotal: 20,
+      finalTotal: 20,
+      notes: "",
+      payment: "cash",
+      paymentStatus: "pending",
+      paymentId: null,
+      status: "new",
+      paid: false,
+      createdAt: Date.now(),
+      scheduledDate: null,
+      scheduledTime: null,
+      isScheduled: false,
+      coinsClaimed: false,
+      kots: [{ id: "kot1", kotNumber: 1, items: [{ itemId: "tea", name: "Tea", price: 20, qty: 1, kotNumber: 1 }], createdAt: Date.now(), status: "new", isRunning: false }],
+      createdBy: "custAnon1",
+    };
+
+    await assertSucceeds(setDoc(doc(custDb, `orders/${dineInId}`), {
+      ...baseOrder,
+      id: dineInId,
+      table: 4,
+      orderType: "dine_in",
+    }));
+    await assertSucceeds(getDoc(doc(custDb, `orders/${dineInId}`)));
+
+    await assertSucceeds(setDoc(doc(custDb, `orders/${parcelId}`), {
+      ...baseOrder,
+      id: parcelId,
+      table: 0,
+      orderType: "parcel",
+      fulfillmentMode: "delivery",
+    }));
+
+    // Cannot spoof another user, mark paid, skip status, or apply excessive discount
+    await assertFails(setDoc(doc(custDb, "orders/obad123otheruid"), { ...baseOrder, id: "obad123otheruid", table: 1, orderType: "dine_in", createdBy: "someoneElse" }));
+    await assertFails(setDoc(doc(custDb, "orders/obad123paidtrue"), { ...baseOrder, id: "obad123paidtrue", table: 1, orderType: "dine_in", paid: true }));
+    await assertFails(setDoc(doc(custDb, "orders/obad123servedst"), { ...baseOrder, id: "obad123servedst", table: 1, orderType: "dine_in", status: "served" }));
+    await assertFails(setDoc(doc(custDb, "orders/obad123highdisc"), { ...baseOrder, id: "obad123highdisc", table: 1, orderType: "dine_in", discount: 90 }));
+    await assertFails(setDoc(doc(custDb, "orders/obad123strtable"), { ...baseOrder, id: "obad123strtable", table: "4", orderType: "dine_in" }));
+  });
   test("waiter cannot change total on paid order", () => assertFails(updateDoc(doc(as("w1"), "orders/paid1"), { finalTotal: 1 })));
   test("waiter can change status on paid order", () => assertSucceeds(updateDoc(doc(as("w1"), "orders/paid1"), { status: "served" })));
   test("owner can undo paid", () => assertSucceeds(updateDoc(doc(as("o1"), "orders/paid1"), { paid: false })));

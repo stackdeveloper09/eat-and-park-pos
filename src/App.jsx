@@ -3855,9 +3855,16 @@ const handleWaiterPinSubmit = async () => {
         };
       });
 
+      const rawTable = Number(table);
+      const orderTable = isDelivery
+        ? 0
+        : (Number.isInteger(rawTable) && rawTable >= 0 && rawTable <= 20
+          ? (fulfillmentMode === "dine_in" && rawTable === 0 ? 1 : rawTable)
+          : 1);
+
       const order = {
         id: orderId,
-        table: isDelivery ? 0 : table,
+        table: orderTable,
         orderType: fulfillmentMode === "dine_in" ? "dine_in" : "parcel",
         fulfillmentMode,
         ...(cabinPricingActive ? {
@@ -8566,7 +8573,7 @@ function authMsg(e) {
     "auth/web-storage-unsupported": "Is browser me storage band hai. Chrome/Safari me link kholo",
     "auth/unauthorized-domain": "Ye website Firebase Authorized domains me nahi hai",
     "auth/too-many-requests": "Bahut try ho gaye, thodi der baad try karo",
-    "Please contact to billing counter.": "Order allow nahi hua (Firestore rules) - staff ko batao"
+    "permission-denied": "Order allow nahi hua (Firestore rules) - staff ko batao"
   };
   return "Order fail: " + (m[c] || c || (e && e.message) || "unknown");
 }
@@ -9215,7 +9222,7 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
 ]);
     setOrdersState(prev => prev.some(x => x.id === order.id) ? prev : [...prev, order]); } catch (e) {
       console.error("placeOrder failed:", e.code, e.message);
-      if (e.code === "Please contact to billing counter.") {
+      if (e.code === "permission-denied") {
         throw new Error("Firestore rules 'orders' collection block kar rahi hain. Firebase Console → Rules check karo.");
       }
       throw e;
