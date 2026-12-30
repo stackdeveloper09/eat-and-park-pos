@@ -3014,6 +3014,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const [viewMode, setViewMode] = useViewMode();
   const cartRef = useRef({});
   const lastStatusRef = useRef({});
+  const lastBillSigRef = useRef({});
   const payIdRef = useRef(null);
   const pendingOrderIdRef = useRef(null);
   const lastPlacedOrderRef = useRef(null);
@@ -3323,7 +3324,7 @@ const customerBill = calcCustomerBillBreakdown({
 });
 const finalTotal = customerBill.finalTotal;
 const newEarnedCoins = Math.floor(finalTotal / (Number(loyaltyRules?.rate) || 10));
-const myActiveOrders = orders.filter(o => myOrderIds.includes(o.id) && !o.waiter && !o.takenBy && o.status !== "served" && o.status !== "cancelled" && !(o.paid && o.orderType !== "parcel") && Date.now() - (o.createdAt || 0) < 12 * 3600000);
+const myActiveOrders = orders.filter(o => myOrderIds.includes(o.id) && o.takenBy !== "waiter" && o.status !== "served" && o.status !== "cancelled" && !(o.paid && o.orderType !== "parcel") && Date.now() - (o.createdAt || 0) < 12 * 3600000);
 
 
   const [pastOrders, setPastOrders] = useState([]);
@@ -3402,6 +3403,13 @@ if (savedCart) {
           const labels = { new: "🍽️ Received", preparing: "👨‍🍳 Cooking", ready: "✅ Ready!", out_for_delivery: "🛵 Out for Delivery", served: "🎉 Delivered" };
           showToast(`${labels[data.status] || data.status} — Order #${id.slice(1, 5)}`, 'order');
         }
+        const billSig = `${data.billEditedAt || 0}:${data.finalTotal || 0}:${data.billDiscount || 0}:${data.billDiscountPct || 0}:${data.gstRate || 0}`;
+        const prevBillSig = lastBillSigRef.current[id];
+        lastBillSigRef.current[id] = billSig;
+        if (prevBillSig && prevBillSig !== billSig && data.billEditedAt && !data.paid && data.status !== "cancelled") {
+          const billNow = calcCustomerOrderBill({ id, ...data }, CUSTOMER_GST_PCT);
+          showToast(`💰 Bill updated! New total: ₹${billNow.finalTotal}${billNow.discountTotal > 0 ? ` (Saved ₹${billNow.discountTotal})` : ""}`, 'info');
+        }
       });
     });
     return () => unsubs.forEach(u => u());
@@ -3412,7 +3420,7 @@ if (savedCart) {
     if (!isLoggedIn) return;
     const uid = auth.currentUser && auth.currentUser.uid;
     if (!uid) return;
-const mine = orders.filter((o) => o.createdBy === uid && !o.waiter && !o.takenBy).map((o) => o.id);
+const mine = orders.filter((o) => o.createdBy === uid && o.takenBy !== "waiter").map((o) => o.id);
 
     if (mine.length === 0) return;
     setMyOrderIds((prev) => {

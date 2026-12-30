@@ -157,7 +157,8 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                     {formatPrice(displayTotal)}
                   </div>
                   <div className="mt-0.5 text-[9.5px] font-semibold text-[#2563EB]">
-                    incl. {bill.gstRate || CUSTOMER_GST_PCT}% GST
+                    {bill.gstRate > 0 ? `incl. ${bill.gstRate}% GST` : "No GST"}
+                    {bill.billEditedByStaff ? " · Updated" : ""}
                   </div>
                 </div>
               </div>
@@ -265,14 +266,21 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                     )}
 
                     <div className="mt-3 border-t border-dashed border-gray-200 pt-2.5 text-[12px]">
+                      {bill.billEditedByStaff && (
+                        <div className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
+                          ✓ Updated by Restaurant
+                        </div>
+                      )}
                       <div className="flex justify-between py-0.5 text-[#4B5563]">
                         <span>Item Subtotal</span>
                         <strong className="text-[#1C1C1C]">{fmtMoney(bill.subtotal)}</strong>
                       </div>
                       {bill.discountTotal > 0 && (
-                        <div className="flex justify-between py-0.5 text-[#1C9D49]">
-                          <span>Discount</span>
-                          <strong>-{fmtMoney(bill.discountTotal)}</strong>
+                        <div className="flex justify-between gap-2 py-0.5 text-[#1C9D49]">
+                          <span className="truncate">
+                            Discount{bill.discountReason ? ` (${bill.discountReason})` : bill.billDiscountPct > 0 ? ` (${bill.billDiscountPct}%)` : ""}
+                          </span>
+                          <strong className="shrink-0">-{fmtMoney(bill.discountTotal)}</strong>
                         </div>
                       )}
                       {bill.gstRate > 0 && (
@@ -315,7 +323,8 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
                         💳 Pay Bill via UPI
                       </div>
                       <div className="text-[11px] text-[#166534]">
-                        Total incl. {bill.gstRate || CUSTOMER_GST_PCT}% GST · {formatPrice(displayTotal)}
+                        {bill.gstRate > 0 ? `Total incl. ${bill.gstRate}% GST` : "Updated final bill"} · {formatPrice(displayTotal)}
+                        {bill.discountTotal > 0 ? ` (Saved ${fmtMoney(bill.discountTotal)})` : ""}
                       </div>
                     </div>
                     <button

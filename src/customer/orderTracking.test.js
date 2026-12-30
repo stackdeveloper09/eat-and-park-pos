@@ -170,4 +170,37 @@ describe("customer orderTracking helpers", () => {
     expect(formatItemRating({ rating: 6 })).toBeNull();
     expect(formatItemRating({})).toBeNull();
   });
+
+  test("calcCustomerOrderBill reflects admin-applied discount, GST, and exact finalTotal live", () => {
+    const editedOrder = {
+      items: [{ name: "Paneer Handi", price: 400, qty: 1 }],
+      subtotal: 400,
+      billDiscountPct: 10,
+      billDiscount: 40,
+      discountReason: "Regular guest",
+      gstRate: 5,
+      gstAmount: 18,
+      cashDiscount: 10,
+      finalTotal: 368,
+      billEditedAt: 1798649999000,
+    };
+
+    const bill = calcCustomerOrderBill(editedOrder);
+    expect(bill.billEditedByStaff).toBe(true);
+    expect(bill.subtotal).toBe(400);
+    expect(bill.discountTotal).toBe(50);
+    expect(bill.discountReason).toBe("Regular guest");
+    expect(bill.gstRate).toBe(5);
+    expect(bill.finalTotal).toBe(368);
+
+    const zeroGstEdited = calcCustomerOrderBill({
+      items: [{ name: "Thali", price: 200, qty: 1 }],
+      billDiscount: 20,
+      gstRate: 0,
+      finalTotal: 180,
+      billEditedAt: 1798649999000,
+    });
+    expect(zeroGstEdited.gstRate).toBe(0);
+    expect(zeroGstEdited.finalTotal).toBe(180);
+  });
 });

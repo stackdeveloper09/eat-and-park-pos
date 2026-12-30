@@ -7304,6 +7304,41 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
       onBack();
     } catch (e) { toast(e.message, "error"); } finally { setPlacing(false); }
   };
+  const syncBillPricingLive = async (nextDiscPct, nextDiscReason, nextGstRate, nextCashDisc = cashDiscount) => {
+    if (!existingOrder || existingOrder.paid || existingOrder.status === "cancelled") return;
+    try {
+      const safePct = Math.min(100, Math.max(0, Number(nextDiscPct) || 0));
+      const safeGst = Math.max(0, Number(nextGstRate) || 0);
+      const safeCash = Math.max(0, Number(nextCashDisc) || 0);
+      const discAmount = Math.round((grossSub * safePct) / 100);
+      const liveTotals = calcBillTotals({
+        items: billItems,
+        discount: discAmount,
+        gstPct: safeGst,
+        advanceReceived: billAdvance,
+        postTaxDiscount: safeCash,
+        settleDiscount,
+      });
+      const liveGstAmt = Math.round((liveTotals.cgst + liveTotals.sgst) * 100) / 100;
+      await updateDoc(doc(db, "orders", existingOrder.id), {
+        subtotal: grossSub,
+        billDiscountPct: safePct,
+        billDiscount: discAmount,
+        discountReason: safePct > 0 ? String(nextDiscReason || "") : "",
+        gstRate: safeGst,
+        gstAmount: liveGstAmt,
+        cashDiscount: safeCash,
+        finalTotal: liveTotals.total,
+        amountDue: liveTotals.balance,
+        billEditedAt: Date.now(),
+      });
+      toast(`✅ Customer app par live update ho gaya · Total ${inr(liveTotals.total)}`, "success", { duration: 3500 });
+    } catch (err) {
+      console.error("Live bill sync failed:", err);
+      toast(`Live sync fail: ${err?.message || "Try again"}`, "error");
+    }
+  };
+
   const lockRef = useRef(false);
 
   // existingOrder ka signature - items/kots/total badalne par cart re-seed ho
@@ -8004,7 +8039,7 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         } : {}),
         partyId: partyId || "",
         partyName: partyId ? (selectedParty?.name || custName.trim()) : "",
-        waiter: selectedWaiter || waiterName || "Staff",
+        waiter: selectedWaiter || liveOrder.waiter || "",
         billEditedAt: now,
         ...partyFields,
         ...extra,
@@ -9500,8 +9535,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                 </div>
                 {!isOwner && <p className="ep-pos-detail-notice">Discount sirf owner de sakta hai.</p>}
                 <div className="ep-pos-detail-actions">
-                  <button type="button" disabled={!isOwner} onClick={() => { setHappyHourApplied(false); setDiscount(0); setDiscountReason(""); setDiscountReasonDraft(""); setBillingDetail(null); }}>Remove</button>
-                  <button type="button" disabled={!isOwner || (discountPreviewRate > 0 && !discountReasonDraft)} onClick={() => { setHappyHourApplied(false); setDiscount(discountPreviewRate); setDiscountReason(discountPreviewRate > 0 ? discountReasonDraft : ""); setBillingDetail(null); }}>Apply</button>
+                  <button type="button" disabled={!isOwner} onClick={() => { setHappyHourApplied(false); setDiscount(0); setDiscountReason(""); setDiscountReasonDraft(""); setBillingDetail(null); syncBillPricingLive(0, "", gstRate); }}>Remove</button>
+                  <button type="button" disabled={!isOwner || (discountPreviewRate > 0 && !discountReasonDraft)} onClick={() => { setHappyHourApplied(false); setDiscount(discountPreviewRate); setDiscountReason(discountPreviewRate > 0 ? discountReasonDraft : ""); setBillingDetail(null); syncBillPricingLive(discountPreviewRate, discountPreviewRate > 0 ? discountReasonDraft : "", gstRate); }}>Apply</button>
                 </div>
               </>
             ) : (
@@ -9517,8 +9552,8 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
                   <div className="is-total"><span>Final total</span><strong>{inr(gstPreviewTotal)}</strong></div>
                 </div>
                 <div className="ep-pos-detail-actions">
-                  <button type="button" onClick={() => { setGstRate(0); setBillingDetail(null); }}>Remove</button>
-                  <button type="button" onClick={() => { setGstRate(Number(gstDraft) || 0); setBillingDetail(null); }}>Apply</button>
+                  <button type="button" onClick={() => { setGstRate(0); setBillingDetail(null); syncBillPricingLive(discount, discountReason, 0); }}>Remove</button>
+                  <button type="button" onClick={() => { const nextGst = Number(gstDraft) || 0; setGstRate(nextGst); setBillingDetail(null); syncBillPricingLive(discount, discountReason, nextGst); }}>Apply</button>
                 </div>
               </>
             )}

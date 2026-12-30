@@ -55,13 +55,48 @@ export function calcCustomerOrderBill(order, gstFallback = CUSTOMER_GST_PCT) {
   const items = Array.isArray(order.items) ? order.items : [];
   const itemsSub = round2(items.reduce((s, it) => s + nonNeg(it?.price) * nonNeg(it?.qty), 0));
   const subtotal = items.length > 0 ? itemsSub : nonNeg(order.subtotal);
-  const effectiveGst = Number(order.gstRate) > 0 ? Number(order.gstRate) : nonNeg(gstFallback);
+  const billEditedByStaff = Boolean(order.billEditedAt);
+  const effectiveGst = billEditedByStaff
+    ? nonNeg(order.gstRate)
+    : (Number(order.gstRate) > 0 ? Number(order.gstRate) : nonNeg(gstFallback));
+
+  const staffBillDisc = nonNeg(order.billDiscount) > 0
+    ? nonNeg(order.billDiscount)
+    : (nonNeg(order.billDiscountPct) > 0 ? Math.round((subtotal * nonNeg(order.billDiscountPct)) / 100) : 0);
+  const cashDiscount = nonNeg(order.cashDiscount);
+  const settleDiscount = nonNeg(order.settleDiscount);
+
+  let computed;
+  if (billEditedByStaff) {
+    computed = calcCustomerBillBreakdown({
+      subtotal,
+      couponDiscount: staffBillDisc,
+      gstRate: effectiveGst,
+      deliveryFee: nonNeg(order.deliveryFee),
+    });
+    const postDiscounts = round2(cashDiscount + settleDiscount);
+    const hasSavedTotal = Number.isFinite(Number(order.finalTotal)) && order.finalTotal !== null && order.finalTotal !== "";
+    const finalTotal = hasSavedTotal
+      ? Math.round(nonNeg(order.finalTotal))
+      : Math.max(0, Math.round(computed.finalTotal - postDiscounts));
+    return {
+      ...computed,
+      discountTotal: round2(computed.discountTotal + postDiscounts),
+      billDiscountPct: nonNeg(order.billDiscountPct),
+      discountReason: String(order.discountReason || "").trim(),
+      cashDiscount,
+      settleDiscount,
+      billEditedByStaff: true,
+      finalTotal,
+    };
+  }
+
   const couponDiscount = Number(order.couponDiscountAmount) > 0
     ? Number(order.couponDiscountAmount)
     : (hasRunning ? 0 : nonNeg(order.billDiscount));
   const couponPct = Number(order.couponDiscountAmount) > 0 ? 0 : nonNeg(order.discount);
 
-  const computed = calcCustomerBillBreakdown({
+  computed = calcCustomerBillBreakdown({
     subtotal,
     couponDiscount,
     couponPct,
@@ -71,13 +106,14 @@ export function calcCustomerOrderBill(order, gstFallback = CUSTOMER_GST_PCT) {
     deliveryFee: nonNeg(order.deliveryFee),
   });
 
-  if (order.billEditedAt && Number.isFinite(Number(order.finalTotal))) {
-    return {
-      ...computed,
-      finalTotal: Math.round(nonNeg(order.finalTotal)),
-    };
-  }
-  return computed;
+  return {
+    ...computed,
+    billDiscountPct: nonNeg(order.billDiscountPct || order.discount),
+    discountReason: String(order.discountReason || "").trim(),
+    cashDiscount,
+    settleDiscount,
+    billEditedByStaff: false,
+  };
 }
 
 export function isVegMenuItem(item) {
