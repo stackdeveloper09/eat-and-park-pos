@@ -1,4 +1,4 @@
-import { tryRecover } from "./recover";
+import { hardReloadWithFreshCache, isChunkLoadError, tryRecover } from "./recover";
 /* eslint-disable */
 import React, { lazy, Suspense, useState, useEffect, useMemo, useRef, useContext, createContext, useCallback } from "react";
 import { QRCodeCanvas } from "qrcode.react";
@@ -15141,16 +15141,21 @@ class ErrorBoundary extends React.Component {
     }
   render() {
     if (!this.state.err) return this.props.children;
+    const isStaleChunk = isChunkLoadError(this.state.err);
     return (
       <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, fontFamily: "system-ui, sans-serif", background: "#F9FAFB" }}>
         <div style={{ background: "#fff", border: "1px solid #E5E7EB", borderRadius: 16, padding: 24, maxWidth: 360, textAlign: "center" }}>
-          <div style={{ fontSize: 44, marginBottom: 8 }}>Warning</div>
-          <div style={{ fontSize: 18, fontWeight: 800, color: "#111827", marginBottom: 6 }}>Kuch gadbad ho gayi</div>
-          <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 16, wordBreak: "break-word" }}>{String(this.state.err?.message || this.state.err)}</div>
-          <button onClick={() => window.location.reload()} style={{ width: "100%", padding: 13, border: "none", borderRadius: 10, background: "#DC2626", color: "#fff", fontWeight: 800, fontSize: 14, cursor: "pointer" }}>Reload</button>
+          <div style={{ fontSize: 38, marginBottom: 8 }}>{isStaleChunk ? "🔄" : "⚠️"}</div>
+          <div style={{ fontSize: 18, fontWeight: 800, color: "#111827", marginBottom: 6 }}>
+            {isStaleChunk ? "Naya app update aaya hai" : "Kuch gadbad ho gayi"}
+          </div>
+          <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 16, wordBreak: "break-word" }}>
+            {isStaleChunk
+              ? "App ka naya version load karne ke liye ek baar reload karein."
+              : String(this.state.err?.message || this.state.err)}
+          </div>
+          <button onClick={() => hardReloadWithFreshCache()} style={{ width: "100%", padding: 13, border: "none", borderRadius: 10, background: "#DC2626", color: "#fff", fontWeight: 800, fontSize: 14, cursor: "pointer" }}>Reload</button>
         </div>
-      
-        
       </div>
     );
   }

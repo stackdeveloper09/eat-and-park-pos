@@ -1,12 +1,38 @@
 const RELOAD_FLAG = "ep_fs_recover_ts";
+const CHUNK_RELOAD_FLAG = "ep_chunk_recover_ts";
 const RELOAD_COOLDOWN_MS = 60_000;
 const FS_ERROR_PATTERN = /INTERNAL ASSERTION FAILED|isCorePipeline|getTargetData/i;
+const CHUNK_ERROR_PATTERN = /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk \d+ failed|ChunkLoadError|error loading dynamically imported module/i;
+
+function getErrorMessage(err) {
+  if (!err) return "";
+  const reasonMsg = err.reason && typeof err.reason === "object" && err.reason.message;
+  return String(err.message || reasonMsg || err.reason || err);
+}
 
 function isFirestoreCrash(err) {
-  if (!err) return false;
-  const reasonMsg = err.reason && typeof err.reason === "object" && err.reason.message;
-  const msg = String(err.message || reasonMsg || err.reason || err);
-  return FS_ERROR_PATTERN.test(msg);
+  return FS_ERROR_PATTERN.test(getErrorMessage(err));
+}
+
+export function isChunkLoadError(err) {
+  return CHUNK_ERROR_PATTERN.test(getErrorMessage(err));
+}
+
+async function clearAppCachesAndUpdateSW() {
+  try {
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((reg) => reg.update().catch(() => {})));
+    }
+    if ("caches" in window) {
+      const names = await caches.keys();
+      await Promise.all(
+        names
+          .filter((name) => /workbox|eat-and-park-shell|precache/i.test(name))
+          .map((name) => caches.delete(name).catch(() => {})),
+      );
+    }
+  } catch (e) { console.warn("[recover] cache clear failed:", e); }
 }
 
 async function wipeFirestoreIndexedDB() {
@@ -23,7 +49,22 @@ async function wipeFirestoreIndexedDB() {
   } catch (e) { console.warn("[recover] IDB wipe failed:", e); }
 }
 
+export async function hardReloadWithFreshCache() {
+  await clearAppCachesAndUpdateSW();
+  window.location.reload();
+}
+
 export async function tryRecover(err) {
+  if (isChunkLoadError(err)) {
+    try {
+      const last = Number(sessionStorage.getItem(CHUNK_RELOAD_FLAG) || 0);
+      if (Date.now() - last < RELOAD_COOLDOWN_MS) return false;
+      sessionStorage.setItem(CHUNK_RELOAD_FLAG, String(Date.now()));
+    } catch (_) {}
+    console.warn("[recover] Stale chunk after deploy → refresh cache + reload");
+    await hardReloadWithFreshCache();
+    return true;
+  }
   if (!isFirestoreCrash(err)) return false;
   try {
     const last = Number(sessionStorage.getItem(RELOAD_FLAG) || 0);
