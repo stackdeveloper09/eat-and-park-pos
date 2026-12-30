@@ -3179,7 +3179,16 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
     if (new Date(dobInput) > new Date()) { setDobErr("Future ki date nahi chalegi"); return; }
     setDobErr(""); setDobSaving(true);
     try {
-      await setDoc(doc(db, "customers", p), { phone: p, name: custName || "Guest", dob: dobInput, dobSavedAt: Date.now() }, { merge: true });
+      const custRef = doc(db, "customers", p);
+      const existingSnap = await getDoc(custRef);
+      const patch = {
+        phone: p,
+        name: custName || "Guest",
+        dob: dobInput,
+        updatedAt: Date.now(),
+        ...(existingSnap.exists() ? {} : { createdAt: Date.now() }),
+      };
+      await setDoc(custRef, patch, { merge: true });
       try { localStorage.setItem("enp_dob_done_" + p, "1"); } catch (e) {}
       setShowDobModal(false);
       showToast("🎂 Thanks! Birthday pe special offer milega", "success");
@@ -3845,11 +3854,11 @@ const handleWaiterPinSubmit = async () => {
       const _cref = doc(db, "customers", p);
       const _cs = await getDoc(_cref);
       const _old = _cs.exists() ? _cs.data() : null;
-      const _patch = { phone: p, address: custAddress || "", uid: auth.currentUser.uid, lastLogin: Date.now(), loginCount: (Number(_old && _old.loginCount) || 0) + 1 };
+      const _patch = { phone: p, address: custAddress || "", updatedAt: Date.now() };
       if (!_old) _patch.createdAt = Date.now();
       const _nm = String(custName || "").trim();
       if (_nm) _patch.name = _nm;
-      await setDoc(doc(db, "customers", p), _patch, { merge: true });
+      await setDoc(_cref, _patch, { merge: true });
     } catch (e) {
       console.error("Customer profile save after OTP:", e);
       showToast("Phone verified, but profile could not be saved: " + (e.code || e.message || "Try again"), "error");
