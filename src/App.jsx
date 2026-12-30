@@ -64,6 +64,7 @@ import SmartOrderTracker from "./customer/SmartOrderTracker";
 import WalletCreditsView from "./customer/WalletCreditsView";
 import UpsellPairSheet from "./customer/UpsellPairSheet";
 import CustomerSidebarDrawer from "./customer/CustomerSidebarDrawer";
+import InstallAppPrompt from "./customer/InstallAppPrompt";
 import { DEFAULT_CUSTOMER_APP_CONFIG, normalizeCustomerAppConfig } from "./lib/customerAppConfig";
 import {
   CUSTOMER_GST_PCT,
@@ -4518,6 +4519,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         .ep-customer-tab-icon { font-size: 17px; line-height: 1; }
         @media (min-width: 431px) { .ep-customer-ui { box-shadow: 0 0 40px rgba(0,0,0,0.12); } }
       `}</style>
+      <InstallAppPrompt onShowToast={showToast} />
       {toast && <Toast message={toast} type={toastType} />}
 
       {/* ENP-DARK-LOGIN */}
