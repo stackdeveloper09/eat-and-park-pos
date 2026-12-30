@@ -6433,7 +6433,85 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
             {activeModal === 'offers' && (<><CustomerModalHeader title="🎁 Offers" onClose={() => setActiveModal(null)} />{offersList.length === 0 ? <div style={{ textAlign: 'center', padding: 40, color: "#6B6B6B" }}>No offers</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{offersList.map(offer => (<div key={offer.id} onClick={() => { setSearchQuery(offer.title); setActiveModal(null); }} style={{ background: "#FFF3EA", border: "1px solid #FED7AA", color: "#1F1F1F", padding: 16, borderRadius: 16, cursor: 'pointer' }}><div style={{ fontSize: 16, fontWeight: 600, color: "#1F1F1F", marginBottom: 6 }}>{offer.title}</div><div style={{ fontSize: 13, color: "#6B6B6B", lineHeight: 1.5 }}>{offer.desc}</div></div>))}</div>}</>)}
 
-            {activeModal === 'loyalty' && (<><CustomerModalHeader title="VIP Loyalty 👑" onClose={() => setActiveModal(null)} /><div style={{ background: "#FFF3EA", border: "1px solid #EEEEEE", borderRadius: 16, padding: 18, color: "#1F1F1F", textAlign: "center" }}><div style={{ fontSize: 40, marginBottom: 10 }}>💎</div><div style={{ fontSize: 18, fontWeight: 600, marginBottom: 8, color: "#1F1F1F" }}>Eat & Park Elite</div><div style={{ fontSize: 14, color: "#6B6B6B", marginBottom: 18 }}>Become premium for <strong style={{ fontSize: 18, color: "#C2410C" }}>₹999/month</strong>. Get 20% off!</div><div style={{ background: "#fff", border: "1px solid #EEEEEE", padding: 16, borderRadius: 16 }}><div style={{ color: "#1F1F1F", fontWeight: 600, marginBottom: 10 }}>Scan to Join</div><img src={loyaltyQrSrc} alt="" style={{ width: 160, height: 160 }} /></div></div></>)}
+            {activeModal === 'loyalty' && (() => {
+              const vipUpiUrl = `upi://pay?pa=${encodeURIComponent(RESTAURANT.upiId || "")}&pn=${encodeURIComponent(RESTAURANT.name)}&am=999&cu=INR&tn=${encodeURIComponent("VIP Elite " + (custPhone || custName || "Guest"))}`;
+              return (
+                <>
+                  <CustomerModalHeader title="VIP Loyalty 👑" onClose={() => setActiveModal(null)} />
+                  <div style={{ background: "linear-gradient(135deg, #FFF7ED 0%, #FFF1F2 100%)", border: "1px solid #FED7AA", borderRadius: 18, padding: 18, color: "#1C1C1C", textAlign: "center" }}>
+                    <div style={{ fontSize: 38, marginBottom: 6 }}>💎</div>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: "#1C1C1C" }}>Eat &amp; Park Elite</div>
+                    <div style={{ fontSize: 13.5, color: "#4B5563", marginTop: 4, marginBottom: 14 }}>
+                      Join for <strong style={{ fontSize: 18, color: "#E23744" }}>₹999/month</strong> &amp; get <strong>20% OFF</strong> on every order!
+                    </div>
+
+                    {RESTAURANT.upiId && (
+                      <div style={{ background: "#fff", border: "1px solid #ECEEF2", padding: 14, borderRadius: 16 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: "#14532D", marginBottom: 10 }}>
+                          Scan QR ya neeche button se Pay karein
+                        </div>
+                        <div style={{ display: "inline-block", padding: 8, borderRadius: 12, border: "1px solid #E5E7EB", background: "#fff" }}>
+                          <QRCodeSVG value={vipUpiUrl} size={148} />
+                        </div>
+                        <div style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 11.5, color: "#4B5563" }}>
+                          <span style={{ fontWeight: 600 }}>{RESTAURANT.upiId}</span>
+                          <button
+                            type="button"
+                            className="ep-z-compact"
+                            onClick={async () => {
+                              try { if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(RESTAURANT.upiId); } catch {}
+                              showToast(`📋 UPI ID copied: ${RESTAURANT.upiId}`, "success");
+                            }}
+                            style={{ padding: "2px 8px", borderRadius: 8, border: "1px solid #D1D5DB", background: "#F4F5F7", fontSize: 10.5, fontWeight: 700, color: "#1C1C1C", cursor: "pointer" }}
+                          >
+                            Copy
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => openUpiApp(999, `VIP${custPhone || ""}`)}
+                          className="ep-cust-press"
+                          style={{ marginTop: 12, width: "100%", height: 48, border: "none", borderRadius: 12, background: "#1C9D49", color: "#fff", fontSize: 14, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(28,157,73,0.25)" }}
+                        >
+                          📱 Pay ₹999 via UPI (GPay / PhonePe)
+                        </button>
+
+                        <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                          <button
+                            type="button"
+                            className="ep-z-compact"
+                            onClick={async () => {
+                              const safeTable = Number(table) >= 1 && Number(table) <= 20 ? Number(table) : 1;
+                              const ok = await requestWaiter(safeTable, `VIP Elite ₹999 paid (${custPhone || custName || "Guest"})`.slice(0, 80));
+                              if (ok) showToast("✅ Staff ko VIP payment alert bhej diya!", "success");
+                              else showToast("⚠️ Alert nahi gaya — WhatsApp ya counter par batao", "warning");
+                            }}
+                            style={{ height: 40, borderRadius: 10, border: "1px solid #1C9D49", background: "#F0FDF4", color: "#14532D", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}
+                          >
+                            I Paid · Alert Staff
+                          </button>
+                          <button
+                            type="button"
+                            className="ep-z-compact"
+                            onClick={() => {
+                              const text = `👑 *VIP ELITE MEMBERSHIP (₹999/month)*\nName: ${custName || "Guest"}\nPhone: ${custPhone || "N/A"}\nTable: ${table}\n\nPlease activate my 20% VIP discount.`;
+                              window.open(`https://wa.me/${RESTAURANT.whatsapp}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+                            }}
+                            style={{ height: 40, borderRadius: 10, border: "1px solid #BFDBFE", background: "#EEF4FF", color: "#1D4ED8", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}
+                          >
+                            WhatsApp Proof
+                          </button>
+                        </div>
+                        <div style={{ marginTop: 8, fontSize: 10.5, color: "#6B7280" }}>
+                          Payment confirm hote hi staff aapka 20% VIP Elite active kar denge.
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             {activeModal === 'booking' && (<><ModalHeader title={bookType === "party" ? "Party Booking 🎉" : "Table Booking 🍽️"} onClose={() => { setActiveModal(null); setConfirmedBooking(null); }} />{confirmedBooking ? (<div style={{ textAlign: "center", padding: "30px 0" }}><div style={{ fontSize: 56, marginBottom: 16 }}>✅</div><h3 style={{ fontSize: 28, fontWeight: 800, marginBottom: 10 }}>Request Sent!</h3><button onClick={() => { setActiveModal(null); setConfirmedBooking(null); }} style={{ background: COLORS.paper2, border: 'none', padding: '12px', borderRadius: 12, width: '100%', fontWeight: 800, cursor: 'pointer' }}>Close</button></div>) : (<div style={{ display: "flex", flexDirection: "column", gap: 14 }}><input type="text" placeholder="Name" value={bookData.name} onChange={(e) => setBookData({ ...bookData, name: e.target.value })} style={inputStyle} /><input type="tel" placeholder="Phone" value={bookData.phone} onChange={(e) => setBookData({ ...bookData, phone: e.target.value })} style={inputStyle} /><div style={{ display: "flex", gap: 14 }}><input type="date" value={bookData.date} onChange={(e) => setBookData({ ...bookData, date: e.target.value })} style={inputStyle} /><input type="time" value={bookData.time} onChange={(e) => setBookData({ ...bookData, time: e.target.value })} style={inputStyle} /></div>{bookType === "table" && <select value={bookData.table} onChange={(e) => setBookData({ ...bookData, table: e.target.value })} style={inputStyle}><option value="">Table select karo</option>{Array.from({ length: 20 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Table {n}</option>)}</select>}<input type="number" placeholder="Guests" value={bookData.guests} onChange={(e) => setBookData({ ...bookData, guests: e.target.value })} style={inputStyle} /><button onClick={handleBooking} style={{ background: COLORS.copper, color: '#fff', border: 'none', borderRadius: 14, padding: '13px 20px', fontWeight: 800, cursor: 'pointer' }}>Send Request</button></div>)}</>)}
 
