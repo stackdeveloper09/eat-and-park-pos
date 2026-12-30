@@ -675,8 +675,8 @@ const SearchBar = memo(({ value, onChange, placeholder = "Search menu..." }) => 
 const Toast = memo(({ message, type = 'info' }) => {
   const config = TOAST_CONFIG[type] || TOAST_CONFIG.info;
   return (
-    <div className="toast-anim" role="status" style={{ position: 'fixed', bottom: 40, left: '50%', transform: 'translateX(-50%)', background: config.bg, color: '#fff', padding: '16px 28px', borderRadius: 30, boxShadow: `0 12px 28px ${config.bg}66`, zIndex: 100, fontWeight: 700, fontSize: 15, display: 'flex', alignItems: 'center', gap: 12 }}>
-      <span style={{ fontSize: 18 }}>{config.icon}</span><span>{message}</span>
+    <div className="toast-anim" role="status" style={{ position: 'fixed', bottom: 40, left: '50%', transform: 'translateX(-50%)', background: config.bg, color: '#fff', padding: '14px 22px', borderRadius: 18, boxShadow: `0 12px 28px ${config.bg}66`, zIndex: 250, fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 10, maxWidth: 'min(92vw, 420px)', textAlign: 'left', lineHeight: 1.35 }}>
+      <span style={{ fontSize: 18, flexShrink: 0 }}>{config.icon}</span><span>{message}</span>
     </div>
   );
 });
@@ -3082,6 +3082,8 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const [runningOrderId, setRunningOrderId] = useState(null);
   const [focusOrderId, setFocusOrderId] = useState(null);
   const [otpSending, setOtpSending] = useState(false);
+  const [otpError, setOtpError] = useState("");
+  const [otpNeedsLogout, setOtpNeedsLogout] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   const [showGuestChoice, setShowGuestChoice] = useState(false);
   const [guestMode, setGuestMode] = useState(false);
@@ -3649,11 +3651,44 @@ const handleWaiterPinSubmit = async () => {
     const p = String(custPhone || "").replace(/\D/g, "").slice(-10);
     setIsLoggedIn(!!(u && u.phoneNumber && u.phoneNumber === "+91" + p));
   }, [custPhone]);
+  const resetOtpRecaptcha = useCallback(() => {
+    try { otpRecRef.current && otpRecRef.current.clear(); } catch (x) {}
+    otpRecRef.current = null;
+    const box = document.getElementById("otp-recaptcha");
+    if (box) box.innerHTML = "";
+  }, []);
+  const handleResetAuthSession = async () => {
+    setOtpError("");
+    setOtpNeedsLogout(false);
+    resetOtpRecaptcha();
+    otpConfRef.current = null;
+    try {
+      await signOut(auth);
+      await ensureUser();
+      showToast("✅ Session reset ho gaya — ab OTP bhej sakte ho", "success");
+    } catch (e) {
+      const msg = "Session reset fail: " + (e?.code || e?.message || "Try again");
+      setOtpError(msg);
+      showToast("❌ " + msg, "error");
+    }
+  };
   const handleSendOtp = async () => {
     if (otpSending || resendIn > 0) return;
-    if (!String(custName || "").trim()) { showToast("⚠️ Pehle apna naam daalo", 'error'); return; }
+    setOtpError("");
+    setOtpNeedsLogout(false);
+    if (!String(custName || "").trim()) {
+      const msg = "Pehle apna naam daalo";
+      setOtpError(msg);
+      showToast("⚠️ " + msg, 'error');
+      return;
+    }
     const p = String(custPhone || "").replace(/\D/g, "").slice(-10);
-    if (p.length !== 10) { showToast("⚠️ 10 digit phone daalo", 'error'); return; }
+    if (p.length !== 10) {
+      const msg = "Valid 10-digit phone number daalo";
+      setOtpError(msg);
+      showToast("⚠️ " + msg, 'error');
+      return;
+    }
     if (DEMO_OTP) { handleSendOtpDemo(); return; }
     setOtpSending(true);
     try {
@@ -3662,33 +3697,58 @@ const handleWaiterPinSubmit = async () => {
         if (u.phoneNumber === "+91" + p) {
           setIsLoggedIn(true);
           showToast("✅ Phone pehle se verified hai", 'success');
-        } else {
-          showToast("❌ Is account par doosra phone number verified hai. Logout karke sahi number se try karo.", "error");
+          return;
         }
+        const msg = "Is browser par doosra phone number login hai (" + u.phoneNumber + "). Logout karke sahi number se login karo.";
+        setOtpError(msg);
+        setOtpNeedsLogout(true);
+        showToast("❌ " + msg, "error");
         return;
       }
-      if (!u.isAnonymous) { showToast("ℹ️ Staff login chal raha hai - pehle logout karo", 'info'); return; }
-      if (!otpRecRef.current) {
-        otpRecRef.current = new RecaptchaVerifier(auth, "otp-recaptcha", { size: "invisible" });
+      if (!u.isAnonymous) {
+        const msg = "Is browser par Staff/Admin account login hai. Neeche button se session reset karke customer login karo.";
+        setOtpError(msg);
+        setOtpNeedsLogout(true);
+        showToast("ℹ️ " + msg, 'info');
+        return;
       }
-      otpConfRef.current = await linkWithPhoneNumber(u, "+91" + p, otpRecRef.current);
+      // Fresh RecaptchaVerifier every attempt prevents "already rendered" / expired token errors
+      resetOtpRecaptcha();
+      otpRecRef.current = new RecaptchaVerifier(auth, "otp-recaptcha", { size: "invisible" });
+      try {
+        otpConfRef.current = await linkWithPhoneNumber(u, "+91" + p, otpRecRef.current);
+      } catch (linkErr) {
+        if (["auth/provider-already-linked", "auth/invalid-user-token", "auth/user-token-expired"].includes(linkErr?.code)) {
+          resetOtpRecaptcha();
+          otpRecRef.current = new RecaptchaVerifier(auth, "otp-recaptcha", { size: "invisible" });
+          otpConfRef.current = await signInWithPhoneNumber(auth, "+91" + p, otpRecRef.current);
+        } else {
+          throw linkErr;
+        }
+      }
       setCustPhone(p); setOtpCode(""); setOtpStep("verify"); setResendIn(30);
+      setOtpError("");
       showToast("📩 OTP SMS bheja gaya", 'success');
     } catch (e) {
-      console.error("OTP send:", e.code, e.message);
-      try { otpRecRef.current && otpRecRef.current.clear(); } catch (x) {}
-      otpRecRef.current = null;
-      const _b = document.getElementById("otp-recaptcha");
-      if (_b) _b.innerHTML = "";
+      console.error("OTP send:", e?.code, e?.message);
+      resetOtpRecaptcha();
       const m = {
-        "auth/operation-not-allowed": "Phone SMS blocked: Firebase me SMS region policy me India allow karo",
-        "auth/invalid-phone-number": "Phone number galat hai",
-        "auth/too-many-requests": "Bahut try ho gaye, thodi der baad try karo",
-        "auth/quota-exceeded": "SMS limit khatam (Firebase quota/billing)",
-        "auth/captcha-check-failed": "Captcha fail - domain Authorized domains me add karo",
-        "auth/billing-not-enabled": "Real SMS ke liye Firebase billing (Blaze) chahiye"
+        "auth/operation-not-allowed": "Phone SMS blocked hai: Firebase Console → Authentication → SMS region policy mein India (+91) allow karo",
+        "auth/invalid-phone-number": "Phone number galat hai — valid Indian 10-digit number daalo",
+        "auth/too-many-requests": "Bahut tries ho gaye — thodi der baad dubara try karo",
+        "auth/quota-exceeded": "SMS limit khatam (Firebase quota/billing check karo)",
+        "auth/captcha-check-failed": "Captcha fail — Firebase Authorized domains mein yeh domain add karo",
+        "auth/invalid-app-credential": "App/reCAPTCHA credential invalid — domain Firebase Authorized domains mein add karo ya page reload karo",
+        "auth/missing-app-credential": "reCAPTCHA verify nahi hua — ad-blocker band karke dubara try karo",
+        "auth/app-not-authorized": "Domain Firebase Auth mein authorized nahi hai",
+        "auth/network-request-failed": "Internet / network error — connection check karke dubara try karo",
+        "auth/billing-not-enabled": "Real SMS ke liye Firebase billing (Blaze) chahiye",
+        "auth/internal-error": "Firebase internal error — page reload karke dubara try karo",
       };
-      showToast("❌ " + (m[e.code] || e.code || e.message), 'error');
+      const code = e?.code ? ` (${e.code})` : "";
+      const friendly = m[e?.code] || (e?.message || "OTP send fail hua");
+      setOtpError(m[e?.code] ? `${friendly}${code}` : `${friendly}${code}`);
+      showToast("❌ " + friendly, 'error');
     } finally {
       setOtpSending(false);
     }
@@ -3713,10 +3773,26 @@ const handleWaiterPinSubmit = async () => {
     alert(`🔐 Demo OTP: ${code}`);
   };
   const handleVerifyOtp = async () => {
-    if (!String(custName || "").trim()) { showToast("⚠️ Pehle apna naam daalo", 'error'); return; }
+    setOtpError("");
+    if (!String(custName || "").trim()) {
+      const msg = "Pehle apna naam daalo";
+      setOtpError(msg);
+      showToast("⚠️ " + msg, 'error');
+      return;
+    }
     if (DEMO_OTP && !otpConfRef.current) { handleVerifyOtpDemo(); return; }
-    if (!otpConfRef.current) { showToast("⚠️ Pehle OTP bhejo", 'error'); return; }
-    if (!/^\d{6}$/.test(String(otpCode).trim())) { showToast("⚠️ 6 digit OTP daalo", "error"); return; }
+    if (!otpConfRef.current) {
+      const msg = "Pehle OTP bhejo";
+      setOtpError(msg);
+      showToast("⚠️ " + msg, 'error');
+      return;
+    }
+    if (!/^\d{6}$/.test(String(otpCode).trim())) {
+      const msg = "6 digit OTP daalo";
+      setOtpError(msg);
+      showToast("⚠️ " + msg, "error");
+      return;
+    }
     const p = String(custPhone || "").replace(/\D/g, "").slice(-10);
     try {
       await otpConfRef.current.confirm(String(otpCode).trim());
@@ -3726,14 +3802,28 @@ const handleWaiterPinSubmit = async () => {
           const cred = PhoneAuthProvider.credentialFromError(e);
           if (!cred) throw e;
           await signInWithCredential(auth, cred);
-        } catch (e2) { showToast("❌ OTP verify fail: " + (e2.code || e2.message), 'error'); return; }
+        } catch (e2) {
+          const msg = "OTP verify fail: " + (e2?.code || e2?.message || "Try again");
+          setOtpError(msg);
+          showToast("❌ " + msg, 'error');
+          return;
+        }
       } else {
-        showToast(e.code === "auth/invalid-verification-code" ? "❌ OTP galat hai" : "❌ OTP fail: " + (e.code || e.message), 'error');
+        const msg = e?.code === "auth/invalid-verification-code"
+          ? "OTP galat hai — sahi 6-digit code daalo"
+          : e?.code === "auth/code-expired"
+            ? "OTP expire ho gaya — Resend OTP dabao"
+            : "OTP fail: " + (e?.code || e?.message || "Try again");
+        setOtpError(msg);
+        showToast("❌ " + msg, 'error');
         return;
       }
     }
     try { await auth.currentUser.getIdToken(true); } catch (e) {}
     otpConfRef.current = null;
+    resetOtpRecaptcha();
+    setOtpError("");
+    setOtpNeedsLogout(false);
     setIsLoggedIn(true); setOtpStep("phone");
     showToast("✅ Phone verify ho gaya", 'success');
     try {
@@ -4370,9 +4460,6 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       `}</style>
       {toast && <Toast message={toast} type={toastType} />}
 
-      
-      {toast && <Toast message={toast} type={toastType} />}
-
       {/* ENP-DARK-LOGIN */}
       {!isLoggedIn && !waiterUnlocked && !guestMode && (
         <div style={{ position: "fixed", inset: 0, zIndex: 150, background: "rgba(0,0,0,0.4)", overflowY: "auto", colorScheme: "light", display: "flex", alignItems: "flex-end", justifyContent: "center", padding: 16 }}>
@@ -4401,17 +4488,31 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               <span style={{ flex: 1, height: 1, background: "#EAD7C4" }} />
             </div>
             <div id="otp-recaptcha"></div>
+            {otpError && (
+              <div role="alert" style={{ marginBottom: 14, padding: "10px 12px", borderRadius: 12, background: "#FEF2F2", border: "1px solid #FECACA", color: "#B91C1C", fontSize: 12.5, fontWeight: 600, lineHeight: 1.4, textAlign: "left" }}>
+                <div>⚠️ {otpError}</div>
+                {otpNeedsLogout && (
+                  <button
+                    type="button"
+                    onClick={handleResetAuthSession}
+                    style={{ marginTop: 8, width: "100%", minHeight: 38, height: 38, border: "none", borderRadius: 10, background: "#DC2626", color: "#fff", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}
+                  >
+                    Logout Current Session &amp; Reset
+                  </button>
+                )}
+              </div>
+            )}
             {otpStep === "phone" ? (
               <div>
                 <div style={{ marginBottom: 16 }}>
                   <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#6B6B6B", marginBottom: 8 }}>Your Name</label>
-                  <input type="text" placeholder="Apna naam likho" value={custName} onChange={(e) => setCustName(e.target.value)} style={{ width: "100%", height: 48, boxSizing: "border-box", padding: "0 14px", background: "#F4F4F5", border: "1px solid #EEEEEE", borderRadius: 14, color: "#1F1F1F", fontSize: 16 }} />
+                  <input type="text" placeholder="Apna naam likho" value={custName} onChange={(e) => { setCustName(e.target.value); if (otpError) setOtpError(""); }} style={{ width: "100%", height: 48, boxSizing: "border-box", padding: "0 14px", background: "#F4F4F5", border: "1px solid #EEEEEE", borderRadius: 14, color: "#1F1F1F", fontSize: 16 }} />
                 </div>
                 <div style={{ marginBottom: 22 }}>
                   <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#6B6B6B", marginBottom: 8 }}>Phone Number</label>
-                  <input type="tel" inputMode="numeric" maxLength={10} placeholder="10-digit number" value={custPhone} onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} style={{ width: "100%", height: 48, boxSizing: "border-box", padding: "0 14px", background: "#F4F4F5", border: "1px solid #EEEEEE", borderRadius: 14, color: "#1F1F1F", fontSize: 16, letterSpacing: 1, fontWeight: 600, textAlign: "center" }} />
+                  <input type="tel" inputMode="numeric" maxLength={10} placeholder="10-digit number" value={custPhone} onChange={(e) => { setCustPhone(e.target.value.replace(/\D/g, "").slice(0, 10)); if (otpError) setOtpError(""); }} style={{ width: "100%", height: 48, boxSizing: "border-box", padding: "0 14px", background: "#F4F4F5", border: "1px solid #EEEEEE", borderRadius: 14, color: "#1F1F1F", fontSize: 16, letterSpacing: 1, fontWeight: 600, textAlign: "center" }} />
                 </div>
-                <button disabled={otpSending || resendIn > 0} onClick={() => { if (!custName.trim()) { showToast("⚠️ Pehle naam daalo", "error"); return; } handleSendOtp(); }}
+                <button disabled={otpSending || resendIn > 0} onClick={() => { if (!custName.trim()) { const msg = "Pehle naam daalo"; setOtpError(msg); showToast("⚠️ " + msg, "error"); return; } handleSendOtp(); }}
                   style={{ width: "100%", height: 56, padding: "0 16px", background: "#C2410C", border: "none", borderRadius: 14, color: "#fff", fontSize: 16, fontWeight: 600, cursor: "pointer", opacity: (otpSending || resendIn > 0) ? 0.6 : 1 }}>
                   {otpSending ? "⏳ Bhej raha hai..." : resendIn > 0 ? "Dobara bhejo (" + resendIn + "s)" : "Send OTP"}
                 </button>
@@ -4419,10 +4520,10 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             ) : (
               <div>
                 <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#6B6B6B", marginBottom: 8, textAlign: "center" }}>OTP {custPhone} par bheja gaya</label>
-                <input type="text" inputMode="numeric" maxLength={6} placeholder="••••••" value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", height: 48, boxSizing: "border-box", padding: "0 14px", background: "#F4F4F5", border: "1px solid #EEEEEE", borderRadius: 14, color: "#1F1F1F", fontSize: 20, letterSpacing: 6, fontWeight: 600, textAlign: "center", marginBottom: 16 }} />
+                <input type="text" inputMode="numeric" maxLength={6} placeholder="••••••" value={otpCode} onChange={(e) => { setOtpCode(e.target.value.replace(/\D/g, "")); if (otpError) setOtpError(""); }} style={{ width: "100%", height: 48, boxSizing: "border-box", padding: "0 14px", background: "#F4F4F5", border: "1px solid #EEEEEE", borderRadius: 14, color: "#1F1F1F", fontSize: 20, letterSpacing: 6, fontWeight: 600, textAlign: "center", marginBottom: 16 }} />
                 <button onClick={handleVerifyOtp} disabled={otpCode.length !== 6} style={{ width: "100%", height: 56, padding: "0 16px", background: "#C2410C", border: "none", borderRadius: 14, color: "#fff", fontSize: 16, fontWeight: 600, cursor: otpCode.length === 6 ? "pointer" : "not-allowed", marginBottom: 10, opacity: otpCode.length === 6 ? 1 : 0.6 }}>Verify & Start</button>
                 <button disabled={otpSending || resendIn > 0} onClick={handleSendOtp} style={{ width: "100%", minHeight: 44, padding: 10, background: "#fff", border: "1.5px solid #C2410C", borderRadius: 14, color: "#C2410C", fontWeight: 600, cursor: "pointer", opacity: resendIn > 0 ? 0.5 : 1 }}>{resendIn > 0 ? "Resend OTP (" + resendIn + "s)" : "🔁 Resend OTP"}</button>
-                <button onClick={() => { otpConfRef.current = null; setOtpStep("phone"); setOtpCode(""); }} style={{ width: "100%", minHeight: 44, padding: 10, background: "transparent", border: "none", color: "#6B6B6B", fontWeight: 600, cursor: "pointer" }}>← Change Number</button>
+                <button onClick={() => { otpConfRef.current = null; resetOtpRecaptcha(); setOtpError(""); setOtpStep("phone"); setOtpCode(""); }} style={{ width: "100%", minHeight: 44, padding: 10, background: "transparent", border: "none", color: "#6B6B6B", fontWeight: 600, cursor: "pointer" }}>← Change Number</button>
               </div>
             )}
             
@@ -9415,7 +9516,7 @@ function normalizeIndianAdminPhone(value) {
 let _anonInFlight = null;
 async function ensureUser() {
   try { await Promise.race([authReady, new Promise((r) => setTimeout(r, 8000))]); } catch (e) {}
-  await setPersistence(auth, browserLocalPersistence); // Ye line add karo
+  try { await setPersistence(auth, browserLocalPersistence); } catch (e) {}
   if (auth.currentUser) return auth.currentUser;
   if (!_anonInFlight) {
     _anonInFlight = (async () => {
