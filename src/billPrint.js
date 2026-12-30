@@ -1,3 +1,5 @@
+import { getCustomerOrderFeatures } from "./lib/customerOrderSync.js";
+
 export const BILL_CFG = {
   name: "Eat & Park",
   address: "Girja More, Ara - Buxar Main Road, Pakri, Ara",
@@ -79,7 +81,7 @@ export function calcBillTotals({
 export function buildBillHTML(order = {}, opts = {}) {
   const items = Array.isArray(opts.items) ? opts.items : (Array.isArray(order.items) ? order.items : []);
   const gstPct = opts.gstPct ?? order.gstRate ?? 0;
-  const discount = opts.discount ?? order.billDiscount ?? 0;
+  const discount = opts.discount ?? getCustomerOrderFeatures(order).totalDiscount;
   const postTaxDiscount = opts.postTaxDiscount ?? order.cashDiscount ?? 0;
   const settleDiscount = opts.settleDiscount ?? order.settleDiscount ?? 0;
   const deliveryFee = opts.deliveryFee ?? order.deliveryFee ?? 0;

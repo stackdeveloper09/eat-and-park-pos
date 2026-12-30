@@ -52,6 +52,7 @@ import {
 } from "./lib/vendorLedger";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
+import { getCustomerOrderFeatures } from "./lib/customerOrderSync";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
 import { paymentBreakdown, orderCollectedBreakdown, partialPayment, splitPayment, roundBillAmount, outstandingDue, collectedAmount, partyCreditSalesMovement, partyLedgerTenderMovement } from "./lib/billing";
 import {
@@ -86,7 +87,7 @@ const csvCellSafe = (c) => {
 
 const exportOrdersCsv = (orders, rangeLabel) => {
   const rows = [["Bill","Date","Type","Table","Waiter","Items","Subtotal","Discount","GST","Total","Payment","Paid"]];
-  orders.forEach(o => rows.push([(o.id || "").slice(1,9).toUpperCase(), new Date(o.createdAt).toLocaleString("en-IN"), o.orderType || "", o.table || "", o.waiter || "", (o.items || []).map(it => `${it.qty}x ${it.name}`).join("; "), o.subtotal || 0, o.billDiscount || 0, o.gstAmount || 0, o.finalTotal || 0, o.payment || "", o.paid ? "Yes" : "No"]));
+  orders.forEach(o => rows.push([(o.id || "").slice(1,9).toUpperCase(), new Date(o.createdAt).toLocaleString("en-IN"), o.orderType || "", o.table || "", o.waiter || "", (o.items || []).map(it => `${it.qty}x ${it.name}`).join("; "), o.subtotal || 0, getCustomerOrderFeatures(o).totalDiscount || 0, o.gstAmount || 0, o.finalTotal || 0, o.payment || "", o.paid ? "Yes" : "No"]));
   const csv = rows.map(r => r.map(c => `"${String(csvCellSafe(c)).replace(/"/g, '""')}"`).join(",")).join("\n");
   const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
@@ -3229,10 +3230,16 @@ function StaffAppInner() {
     newOrders.forEach(o => {
       const place = o.orderType === "parcel" ? "Parcel" : "Table " + o.table;
       const vipLabel = o.customer?.isVip ? " 👑 VIP Elite" : "";
-      toast(`🛎️ New Order${vipLabel} — ${place} · ${inr(o.finalTotal || 0)}`, "info", { duration: 6000 });
+      const syncF = getCustomerOrderFeatures(o);
+      const extraBits = [
+        syncF.totalDiscount > 0 ? `Disc -₹${syncF.totalDiscount}` : "",
+        syncF.claimedReward ? `🎁 ${syncF.claimedReward}` : "",
+        syncF.customerTip > 0 ? `Tip ₹${syncF.customerTip}` : "",
+      ].filter(Boolean).join(" · ");
+      toast(`🛎️ New Order${vipLabel} — ${place} · ${inr(o.finalTotal || 0)}${extraBits ? ` (${extraBits})` : ""}`, "info", { duration: 7000 });
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         try {
-          new Notification("New Order" + vipLabel, { body: place + " - " + inr(o.finalTotal || 0) });
+          new Notification("New Order" + vipLabel, { body: place + " - " + inr(o.finalTotal || 0) + (extraBits ? ` · ${extraBits}` : "") });
         } catch (e) {}
       }
     });
@@ -4874,12 +4881,12 @@ function OrderDetailDrawer({ C, isMobile, order, isOwner, isAdmin = false, menu 
   const itemSubtotal = (order.items || []).reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
   const subtotal = Number(order.subtotal) || itemSubtotal;
   const tax = Number(order.gstAmount) || 0;
-  const billDiscount = Number(order.billDiscount) || 0;
+  const syncFeatures = getCustomerOrderFeatures(order);
   const cashDiscount = Number(order.cashDiscount) || 0;
-  const discount = billDiscount + cashDiscount;
-  const discountLabel = order.billDiscount != null || order.cashDiscount != null
-    ? inr(discount)
-    : order.discount != null ? `${Number(order.discount) || 0}%` : inr(0);
+  const discount = syncFeatures.totalDiscount + cashDiscount;
+  const discountLabel = discount > 0
+    ? `${inr(discount)}${syncFeatures.discountReason ? ` (${syncFeatures.discountReason})` : ""}`
+    : inr(0);
   const statusName = orderStatusLabel(order.status);
 
   return (
@@ -4988,6 +4995,17 @@ function OrderDetailDrawer({ C, isMobile, order, isOwner, isAdmin = false, menu 
               </div>
             ))}
           </div>
+
+          {syncFeatures.summaryChips.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10, padding: "8px 10px", borderRadius: 10, background: "rgba(37, 99, 235, 0.1)", border: "1px solid rgba(59, 130, 246, 0.28)" }}>
+              <span style={{ width: "100%", fontSize: 10, fontWeight: 800, letterSpacing: 0.4, textTransform: "uppercase", color: "#60A5FA" }}>Customer App Features</span>
+              {syncFeatures.summaryChips.map((chipItem, idx) => (
+                <span key={idx} style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "rgba(255,255,255,0.08)", color: C.ink, border: `1px solid ${C.line}` }}>
+                  {chipItem.label}
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="ep-order-drawer__totals">
             <div><span>Subtotal</span><strong>{inr(subtotal)}</strong></div>
@@ -7295,9 +7313,10 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
   const lastSeededSigRef = useRef(null);
   useEffect(() => {
     if (!existingOrder) { lastSeededSigRef.current = null; return; }
-    setDiscount(existingOrder.billDiscountPct || 0);
-    setDiscountReason(existingOrder.discountReason || "");
-    setGstRate(existingOrder.gstRate || 0);
+    const syncF = getCustomerOrderFeatures(existingOrder);
+    setDiscount(syncF.effectiveDiscountPct || 0);
+    setDiscountReason(existingOrder.discountReason || syncF.discountReason || "");
+    setGstRate(syncF.gstRate || 0);
     setCashDiscount(existingOrder.cashDiscount || 0);
     setCashReceived("");
     setAdvanceReceived(String(existingOrder.advanceReceived ?? existingOrder.amountPaid ?? 0));
@@ -9124,6 +9143,33 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
             </div>
           </div>
           <div className="ep-pos-order-middle flex-1 min-h-0 overflow-y-auto" style={{ display: "flex", flex: isMobile ? "0 0 auto" : "1 1 0%", flexDirection: "column", minHeight: 0, overflowX: "hidden", overflowY: isMobile ? "visible" : "auto", overscrollBehavior: "contain" }}>
+          {existingOrder && (() => {
+            const syncF = getCustomerOrderFeatures(existingOrder);
+            if (!syncF.summaryChips.length) return null;
+            return (
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, padding: "6px 8px", background: "#EEF4FF", borderBottom: "1px solid #BFDBFE", flexShrink: 0 }}>
+                {syncF.summaryChips.map((chipItem, idx) => (
+                  <span key={idx} style={{ fontSize: 10, fontWeight: 800, padding: "2px 7px", borderRadius: 999, background: "#FFFFFF", color: "#1E3A8A", border: "1px solid #BFDBFE", whiteSpace: "nowrap" }}>
+                    {chipItem.label}
+                  </span>
+                ))}
+                {(syncF.effectiveDiscountPct > 0 || syncF.gstRate > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (syncF.effectiveDiscountPct > 0) setDiscount(syncF.effectiveDiscountPct);
+                      if (syncF.discountReason) setDiscountReason(syncF.discountReason);
+                      if (syncF.gstRate > 0) setGstRate(syncF.gstRate);
+                      toast("Customer discount & GST synced!", "success", { duration: 2500 });
+                    }}
+                    style={{ marginLeft: "auto", fontSize: 10, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: "#16A34A", color: "#FFFFFF", border: "none", cursor: "pointer", whiteSpace: "nowrap" }}
+                  >
+                    ↻ Sync
+                  </button>
+                )}
+              </div>
+            );
+          })()}
           <div className="ep-order-customer ep-pos-customer shrink-0" style={{ flexShrink: 0 }}>
             {partiesAvailable ? (
               <div className="ep-pos-party-picker">

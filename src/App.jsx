@@ -66,6 +66,7 @@ import UpsellPairSheet from "./customer/UpsellPairSheet";
 import CustomerSidebarDrawer from "./customer/CustomerSidebarDrawer";
 import InstallAppPrompt from "./customer/InstallAppPrompt";
 import { DEFAULT_CUSTOMER_APP_CONFIG, normalizeCustomerAppConfig } from "./lib/customerAppConfig";
+import { buildCustomerDiscountReason, getCustomerOrderFeatures } from "./lib/customerOrderSync";
 import {
   CUSTOMER_GST_PCT,
   calcCustomerBillBreakdown,
@@ -2369,22 +2370,25 @@ function printBillSlip(order, items, calc, opt) {
   });
 }
 
-const deriveBill = (o) => ({
-  items: (o.items || []).map((it, i) => ({ ...it, _origQty: it.qty, _rowId: i + "_" + Math.random().toString(36).slice(2, 6) })),
-  gstRate: o.gstRate ?? 0,
-  disc: o.billEditedAt ? (o.billDiscount || 0) : (o.loyaltyDiscount || 0),
-  discPct: o.billEditedAt ? (o.billDiscountPct || 0) : (o.discount || 0),
-  payMode: o.payment || "cash",
-  payStatus: o.paid ? "paid" : "pending",
-  custName: isWalkIn(o.customer?.name) ? "" : (o.customer?.name || ""),
-  custPhone: isWalkIn(o.customer?.phone) ? "" : (o.customer?.phone || ""),
-  gstin: o.customerGstin || "",
-  notes: o.notes || "",
-  table: Number(o.table) || 1,
-  orderType: o.orderType || "dine_in",
-  waiter: o.waiter || "",
-  sendKot: !!o.isDraft
-});
+const deriveBill = (o) => {
+  const f = getCustomerOrderFeatures(o);
+  return {
+    items: (o.items || []).map((it, i) => ({ ...it, _origQty: it.qty, _rowId: i + "_" + Math.random().toString(36).slice(2, 6) })),
+    gstRate: o.gstRate ?? 0,
+    disc: o.billEditedAt ? (o.billDiscount || 0) : f.totalDiscount,
+    discPct: o.billEditedAt ? (o.billDiscountPct || 0) : 0,
+    payMode: o.payment || "cash",
+    payStatus: o.paid ? "paid" : "pending",
+    custName: isWalkIn(o.customer?.name) ? "" : (o.customer?.name || ""),
+    custPhone: isWalkIn(o.customer?.phone) ? "" : (o.customer?.phone || ""),
+    gstin: o.customerGstin || "",
+    notes: o.notes || "",
+    table: Number(o.table) || 1,
+    orderType: o.orderType || "dine_in",
+    waiter: o.waiter || "",
+    sendKot: !!o.isDraft
+  };
+};
 
 // Staff wale POS ka hi logic — waiter ke liye
 function POSController({ initialOrder, orders, menu, categories, viewMode, placeOrder, advanceStatus, setMenuState, onClose, waiterMode, onDraftChange }) {
@@ -4245,12 +4249,22 @@ const handleWaiterPinSubmit = async () => {
           setCart({});
           lastPlacedOrderRef.current = mergedOrder;
           setFocusOrderId(mergedOrder.id);
-          setNotes(""); setClaimedReward(null); setCartOpen(false); setActiveModal('orderSuccess');
+          setNotes(""); setClaimedReward(null); setSelectedTip(0); setCartOpen(false); setActiveModal('orderSuccess');
           setIsScheduled(false); setScheduleDate(""); setScheduleTime("");
           showToast(`➕ Items existing bill mein add ho gaye (KOT #${mergedOrder.addedKotNumber})!`, 'success');
           return;
         }
       }
+
+      const totalCustomerDiscount = Math.min(subtotal, discountAmount + loyaltyDiscount + vipDiscount);
+      const syncDiscountReason = buildCustomerDiscountReason({
+        couponCode: appliedDiscount > 0 ? couponCode.toUpperCase().trim() : "",
+        couponPct: appliedDiscount,
+        couponDiscount: discountAmount,
+        loyaltyTier: loyaltyTier.name,
+        loyaltyDiscount,
+        vipDiscount,
+      });
 
       const order = {
         id: orderId,
@@ -4280,6 +4294,10 @@ const handleWaiterPinSubmit = async () => {
         couponCode: appliedDiscount > 0 ? couponCode.toUpperCase().trim() : "",
         couponDiscountAmount: discountAmount,
         loyaltyDiscount, loyaltyTier: loyaltyTier.name, vipDiscount,
+        billDiscount: totalCustomerDiscount,
+        billDiscountPct: 0,
+        discountReason: syncDiscountReason,
+        customerTip: selectedTip || 0,
         gstRate: customerBill.gstRate,
         gstAmount: customerBill.gstAmount,
         cgst: customerBill.cgst,
@@ -4336,7 +4354,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       setMyOrderIds(prev => [...prev, orderId]);
       setCart({});
       lastPlacedOrderRef.current = order;
-      setNotes(""); setClaimedReward(null); setCartOpen(false); setActiveModal('orderSuccess');
+      setNotes(""); setClaimedReward(null); setSelectedTip(0); setCartOpen(false); setActiveModal('orderSuccess');
       setFulfillmentMode("dine_in");
       setOrderType("dine_in");
       if (table === 0) setTable(1);
@@ -4354,7 +4372,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       setIsProcessingPayment(false);
       submitLockRef.current = false;
     }
-  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, custExactAddress, orderType, fulfillmentMode, table, orders, cabinPricingActive, cabinPricing, customerCartLineTotal, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, customerBill, notes, menu, placeOrder, setOrdersState, sendPushNotification, consumeFlashStock, showToast]);
+  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, custExactAddress, orderType, fulfillmentMode, table, orders, cabinPricingActive, cabinPricing, customerCartLineTotal, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, vipDiscount, couponCode, selectedTip, customerBill, notes, menu, placeOrder, setOrdersState, sendPushNotification, consumeFlashStock, showToast]);
 
   
  const handleBooking = async () => {
@@ -7094,13 +7112,35 @@ function BillPOSScreenInner(p) {
           {(presets.customers || []).map((c, i) => <option key={i} value={i}>{c.name}{c.phone ? ` · ${c.phone}` : ""}</option>)}
         </select>
       )}
-           <div style={{ background: isDark ? "#161F2F" : "linear-gradient(135deg, #FDFCFA 0%, #F7F5F0 100%)", borderRadius: 12, padding: 10, border: `1px solid ${isDark ? "#273449" : "#E8E6DC"}` }}>
+      <div style={{ background: isDark ? "#161F2F" : "linear-gradient(135deg, #FDFCFA 0%, #F7F5F0 100%)", borderRadius: 12, padding: 10, border: `1px solid ${isDark ? "#273449" : "#E8E6DC"}` }}>
         <div style={{ fontSize: 10, fontWeight: 800, color: isDark ? "#8B9BB4" : COLORS.textLight, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 6 }}>👤 Customer</div>
         <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: 6 }}>
           <input placeholder="Name" value={p.custName} onChange={(e) => p.setCustName(e.target.value)} style={inp} />
           <input placeholder="Phone" value={p.custPhone} onChange={(e) => p.setCustPhone(e.target.value)} style={inp} />
           <input placeholder="GSTIN" value={p.gstin} onChange={(e) => p.setGstin(e.target.value.toUpperCase())} style={inp} />
         </div>
+        {(() => {
+          const syncF = getCustomerOrderFeatures(order || {});
+          if (!syncF.summaryChips.length) return null;
+          return (
+            <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
+              {syncF.summaryChips.map((chipItem, idx) => (
+                <span key={idx} style={{ fontSize: 10, fontWeight: 800, padding: "2px 7px", borderRadius: 999, background: "#EEF4FF", border: "1px solid #BFDBFE", color: "#1E3A8A" }}>
+                  {chipItem.label}
+                </span>
+              ))}
+              {syncF.totalDiscount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { p.setDiscPct(0); p.setDisc(syncF.totalDiscount); if (syncF.gstRate > 0) p.setGstRate(syncF.gstRate); }}
+                  style={{ fontSize: 10, fontWeight: 800, padding: "2px 8px", borderRadius: 999, border: "1px solid #16A34A", background: "#DCFCE7", color: "#15803D", cursor: "pointer" }}
+                >
+                  ↻ Sync -₹{syncF.totalDiscount}
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       <div style={{ flex: isDesktop ? "1 1 auto" : "none", minHeight: isDesktop ? 220 : 140, maxHeight: isDesktop ? "none" : "42dvh", overflowY: "auto", border: `1px solid ${borderMain}`, borderRadius: 6, background: bgCard }}>
@@ -7518,10 +7558,11 @@ const o = order;
         _rowId: i + "_" + Math.random().toString(36).slice(2, 6),
       }))
     );
+    const syncF = getCustomerOrderFeatures(order);
     setBillGstRate(order.gstRate ?? 0);
     setBillGstCustom("");
-    setBillDiscount(order.billEditedAt ? (order.billDiscount || 0) : (order.loyaltyDiscount || 0));
-    setBillDiscountPct(order.billEditedAt ? (order.billDiscountPct || 0) : (order.discount || 0));
+    setBillDiscount(order.billEditedAt ? (order.billDiscount || 0) : syncF.totalDiscount);
+    setBillDiscountPct(order.billEditedAt ? (order.billDiscountPct || 0) : 0);
     setBillAdvanceReceived(String(order.advanceReceived ?? (order.paid ? getOrderTotal(order) : 0)));
     setBillPayMode(order.payment || "cash");
     setBillPayStatus(order.paid ? "paid" : "pending");
