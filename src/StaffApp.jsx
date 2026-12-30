@@ -3548,7 +3548,10 @@ function StaffAppInner() {
     <span style={{ fontWeight: 800, fontSize: 13, color: C.amber }}>🔔 Waiter Called ({calls.length}):</span>
     {calls.map(c => (
       <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 6, background: C.card, borderRadius: 20, padding: "4px 6px 4px 12px", border: `1px solid ${C.line}` }}>
-        <span style={{ fontWeight: 800, fontSize: 12, color: C.ink }}>Table {c.table}</span>
+        <span style={{ fontWeight: 800, fontSize: 12, color: C.ink }}>
+          Table {c.table}
+          {c.reason ? <span style={{ fontWeight: 600, color: C.gray }}> · {c.reason}</span> : null}
+        </span>
         <button onClick={() => resolveCall(c.id)} style={{ background: C.green, color: "#fff", border: "none", borderRadius: 14, padding: "4px 10px", fontWeight: 800, fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>✓ Done</button>
       </div>
     ))}

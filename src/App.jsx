@@ -56,6 +56,12 @@ import SyncStatusBadge from "./components/SyncStatusBadge";
 import { STRUCTURED_CATEGORIES, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import { getMenuTableNumber } from "./lib/menuRoutes";
 import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "./lib/stampRewards";
+import "./customer/customerUx.css";
+import CustomerHeroCard from "./customer/CustomerHeroCard";
+import DishDetailSheet from "./customer/DishDetailSheet";
+import StampPunchCard from "./customer/StampPunchCard";
+import SmartOrderTracker from "./customer/SmartOrderTracker";
+import { formatOrderShortId, getActiveCouponCandidates } from "./customer/orderTracking";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -2947,6 +2953,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const aiTimerRef = useRef(null);
   const [cart, setCart] = useState({});
   const [showAiModal, setShowAiModal] = useState(false);
+  const [detailDish, setDetailDish] = useState(null);
   const [customerAssistantOpen, setCustomerAssistantOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
@@ -3769,8 +3776,10 @@ const handleWaiterPinSubmit = async () => {
     }
   };
 
-  const handleApplyCoupon = () => {
-    const code = couponCode.toUpperCase().trim();
+  const handleApplyCoupon = (codeOverride) => {
+    const rawCode = typeof codeOverride === "string" ? codeOverride : couponCode;
+    const code = rawCode.toUpperCase().trim();
+    if (typeof codeOverride === "string") setCouponCode(code);
     const c = (coupons || []).find((x) => String(x.code).toUpperCase() === code);
     if (!c || !c.active) { showToast("❌ Invalid coupon", 'error'); return; }
     const today = new Date();
@@ -3815,9 +3824,10 @@ const handleWaiterPinSubmit = async () => {
     if (_gone.length > 0) { showToast("⚠️ " + _gone.map(([id]) => (menu.find((m) => m.id === id) || {}).name || "Item").join(", ") + " ab available nahi hai — cart se hata do", 'error'); setIsProcessingPayment(false); return; }
     if (cartItems.length === 0) { setIsProcessingPayment(false); return; }
 
-    // ✅ FIX: Guest mode me Name aur Phone optional hain
-    if (!guestMode && !custName.trim()) { showToast("⚠️ Enter Name", 'error'); setIsProcessingPayment(false); return; }
-    if (!guestMode && (!custPhone.trim() || custPhone.length < 10)) { showToast("⚠️ Enter valid Phone", 'error'); setIsProcessingPayment(false); return; }
+    // ✅ FIX: Guest mode me Name aur Phone dine-in/takeaway ke liye optional, Delivery ke liye zaroori hain
+    const requireContact = !guestMode || fulfillmentMode === "delivery";
+    if (requireContact && !custName.trim()) { showToast("⚠️ Enter Name", 'error'); setIsProcessingPayment(false); return; }
+    if (requireContact && (!custPhone.trim() || custPhone.length < 10)) { showToast("⚠️ Enter valid Phone", 'error'); setIsProcessingPayment(false); return; }
 
     const isTakeawayFromTable = fulfillmentMode === "takeaway";
     const isDelivery = fulfillmentMode === "delivery";
@@ -3900,6 +3910,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         scheduledDate: isScheduled ? scheduleDate : null,
         scheduledTime: isScheduled ? scheduleTime : null,
         isScheduled, coinsClaimed: false,
+        estimatedTime: getEstimatedTime(initialItems, menu),
         kots: [{ id: uid("kot"), kotNumber: 1, items: initialItems, createdAt: Date.now(), status: "new", isRunning: false }]
       };
 
@@ -4341,17 +4352,20 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         <button onClick={() => setVegOnly(!vegOnly)} style={{ minWidth: 64, height: 48, borderRadius: 14, border: "1.5px solid " + (vegOnly ? "#15803D" : "#EEEEEE"), background: vegOnly ? "#E8F5E9" : "#fff", color: vegOnly ? "#15803D" : "#6B6B6B", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer", whiteSpace: "nowrap" }}><VegDot veg={true} />{vegOnly ? "Veg" : "All"}</button>
       </div>
 
-      <div style={{ margin: "14px 14px 0", position: "relative", height: 150, borderRadius: 20, overflow: "hidden", border: "1px solid #EEEEEE", display: "none" }}>
-        <div className="keep-color" style={{ position: "absolute", inset: 0, backgroundImage: "url('" + (settings?.heroImage || "https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=800&q=80") + "')", backgroundSize: "cover", backgroundPosition: "center" }} />
-        <div style={{ position: "absolute", inset: 0, background: "rgba(255,255,255,0.78)" }} />
-        <div style={{ position: "absolute", left: 16, right: 16, bottom: 14 }}>
-          <div style={{ fontFamily: "'Outfit', sans-serif", fontSize: 24, fontWeight: 800, color: "#1F1F1F", marginBottom: 8 }}>{RESTAURANT.name}</div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <a href={"tel:" + RESTAURANT.phones[0]} style={{ background: "#FFF3EA", color: "#C2410C", padding: "8px 12px", borderRadius: 14, fontSize: 12, fontWeight: 600, textDecoration: "none" }}>📞 Call</a>
-            <a href={GOOGLE_REVIEW_URL} target="_blank" rel="noopener noreferrer" style={{ background: "#FFF3EA", color: "#C2410C", padding: "8px 12px", borderRadius: 14, fontSize: 12, fontWeight: 600, textDecoration: "none" }}>⭐ Rate us</a>
-          </div>
-        </div>
-      </div>
+      <CustomerHeroCard
+        restaurantName={RESTAURANT.name}
+        phone={RESTAURANT.phones[0]}
+        reviewUrl={GOOGLE_REVIEW_URL}
+        table={table}
+        fulfillmentMode={fulfillmentMode}
+        onOpenAi={() => setCustomerAssistantOpen(true)}
+        onOpenOffers={() => setActiveModal("offers")}
+        onCallWaiter={async () => {
+          const ok = await requestWaiter(table, "Waiter requested from menu");
+          if (ok) showToast(`🛎️ Waiter ko Table ${table} par bula diya hai!`, "success");
+          else showToast("⚠️ Request nahi bhej paye, dubara try karein.", "error");
+        }}
+      />
 
       {myActiveOrders.length > 0 && (
         <div style={{ padding: "12px 14px 0", display: "flex", gap: 8 }}>
@@ -4388,7 +4402,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   {(o.items || []).length > 2 ? " +" + ((o.items || []).length - 2) : ""}
                 </div>
                 <div style={{ fontSize: 10, color: "#6B6B6B", marginTop: 6, display: "flex", justifyContent: "space-between" }}>
-                  <span>#{o.id.slice(1, 5).toUpperCase()}</span>
+                  <span>{formatOrderShortId(o.id, o.orderNumber)}</span>
                   <span>{inr(o.finalTotal || 0)}</span>
                 </div>
               </button>
@@ -4463,7 +4477,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 return (
                   <article key={item.id} style={{ minWidth: 0, border: "1px solid #EEEEEE", borderRadius: 16, background: "#fff", padding: 10, boxSizing: "border-box", boxShadow: "0 4px 14px rgba(31,31,31,0.04)" }}>
                     {showMenuImages && (
-                      <div style={{ position: "relative", width: "100%", height: 116, borderRadius: 14, background: "#F4F4F5", overflow: "hidden", display: "grid", placeItems: "center" }}>
+                      <div role="button" tabIndex={0} aria-label={`View ${item.name} details`} onClick={() => setDetailDish(item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }} style={{ position: "relative", width: "100%", height: 116, borderRadius: 14, background: "#F4F4F5", overflow: "hidden", display: "grid", placeItems: "center", cursor: "pointer" }}>
                         {itemImg ? (
                           <img src={itemImg} alt={item.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
                         ) : (
@@ -4473,7 +4487,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                       </div>
                     )}
                     <div style={{ marginTop: showMenuImages ? 8 : 0, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+                      <div role="button" tabIndex={0} onClick={() => setDetailDish(item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }} style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer" }}>
                         {!showMenuImages && item.veg !== undefined && <span style={{ marginTop: 3, flexShrink: 0 }}><VegDot veg={item.veg} /></span>}
                         <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.25, minHeight: showMenuImages ? 35 : 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.name}</div>
                       </div>
@@ -4578,13 +4592,13 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             return (
               <article key={item.id} className="ep-card" style={{ position: "relative", display: "flex", width: "100%", minWidth: 0, gap: showMenuImages ? 12 : 8, padding: showMenuImages ? 12 : "10px 12px", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, opacity: item.available ? 1 : 0.62, alignItems: "center", color: "#1F1F1F", textAlign: "left", boxSizing: "border-box" }}>
                 {showMenuImages && (
-                  <div style={{ position: "relative", width: 96, height: 96, flex: "0 0 96px", borderRadius: 14, overflow: "hidden", background: "#F4F4F5", display: "grid", placeItems: "center", fontSize: 32 }}>
+                  <div role="button" tabIndex={0} aria-label={`View ${item.name} details`} onClick={() => setDetailDish(item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }} style={{ position: "relative", width: 96, height: 96, flex: "0 0 96px", borderRadius: 14, overflow: "hidden", background: "#F4F4F5", display: "grid", placeItems: "center", fontSize: 32, cursor: "pointer" }}>
                     {itemImg ? <img src={itemImg} alt={item.name} loading="lazy" className="keep-color" style={{ position: "absolute", inset: 0, width: 96, height: 96, objectFit: "cover", borderRadius: 14, filter: item.available ? "none" : "grayscale(1)" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
                     {item.veg !== undefined && <div style={{ position: "absolute", top: 5, left: 5, padding: 4, borderRadius: 7, background: "#fff", display: "grid", placeItems: "center" }}><VegDot veg={item.veg} /></div>}
                   </div>
                 )}
                 <div style={{ flex: 1, minWidth: 0, minHeight: showMenuImages ? 96 : 0, display: "flex", flexDirection: "column", justifyContent: "center", paddingRight: 28 }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 6, marginBottom: 4 }}>
+                  <div role="button" tabIndex={0} onClick={() => setDetailDish(item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailDish(item); } }} style={{ display: "flex", alignItems: "flex-start", gap: 6, marginBottom: 4, cursor: "pointer" }}>
                     {!showMenuImages && item.veg !== undefined && <span style={{ marginTop: 3, flexShrink: 0 }}><VegDot veg={item.veg} /></span>}
                     <div style={{ fontFamily: "Poppins, system-ui, sans-serif", fontSize: 14, fontWeight: 600, color: "#1F1F1F", lineHeight: 1.3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.name}</div>
                   </div>
@@ -4786,11 +4800,33 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   );
                 })}
 
-                <div style={{ display: "flex", gap: 12, marginTop: 16, marginBottom: 16 }}>
-                  {!guestMode && <button onClick={() => { setFulfillmentMode("dine_in"); setOrderType("dine_in"); setCustAddress(""); setCustExactAddress(""); setCustPinCode(""); }} style={{ flex: 1, padding: "12px", border: `1.5px solid ${fulfillmentMode === "dine_in" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "dine_in" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, cursor: "pointer" }}>🍽️ Dine-in</button>}
-                  {!guestMode && <button onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("takeaway"); setOrderType("parcel"); setCustAddress(""); setCustExactAddress(""); setCustPinCode(""); }} style={{ flex: 1, padding: "12px", border: `1.5px solid ${fulfillmentMode === "takeaway" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "takeaway" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, cursor: "pointer" }}>🛍️ Takeaway</button>}
-                  {!guestMode && <button onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("delivery"); setOrderType("parcel"); }} style={{ flex: 1, padding: "12px", border: `1.5px solid ${fulfillmentMode === "delivery" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "delivery" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, cursor: "pointer" }}>🛵 Delivery</button>}
+                <div style={{ display: "flex", gap: 8, marginTop: 14, marginBottom: 14 }}>
+                  <button type="button" onClick={() => { setFulfillmentMode("dine_in"); setOrderType("dine_in"); setCustAddress(""); setCustExactAddress(""); setCustPinCode(""); }} style={{ flex: 1, minHeight: 44, padding: "10px 8px", border: `1.5px solid ${fulfillmentMode === "dine_in" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "dine_in" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>🍽️ Dine-in</button>
+                  <button type="button" onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("takeaway"); setOrderType("parcel"); setCustAddress(""); setCustExactAddress(""); setCustPinCode(""); }} style={{ flex: 1, minHeight: 44, padding: "10px 8px", border: `1.5px solid ${fulfillmentMode === "takeaway" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "takeaway" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>🛍️ Takeaway</button>
+                  <button type="button" onClick={() => { if (!parcelOpenNow()) { showToast(PARCEL_MSG, 'warning'); return; } setFulfillmentMode("delivery"); setOrderType("parcel"); }} style={{ flex: 1, minHeight: 44, padding: "10px 8px", border: `1.5px solid ${fulfillmentMode === "delivery" ? "#C2410C" : "#EEEEEE"}`, background: fulfillmentMode === "delivery" ? "#FFF3EA" : "#F4F4F5", color: "#1F1F1F", borderRadius: 14, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>🛵 Delivery</button>
                 </div>
+                {cartItems.length > 0 && (() => {
+                  const suggestions = getSmartSuggestionPool(menu, cart).slice(0, 6);
+                  if (suggestions.length === 0) return null;
+                  return (
+                    <div style={{ marginBottom: 14 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1F1F1F", marginBottom: 6 }}>✨ Complete your meal</div>
+                      <div className="ep-cust-upsell-rail">
+                        {suggestions.map((sug) => (
+                          <div key={sug.id} className="ep-cust-upsell-card">
+                            <div style={{ fontSize: 12.5, fontWeight: 600, color: "#1F1F1F", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                              {sug.veg === true ? "🟢 " : sug.veg === false ? "🔴 " : ""}{sug.name}
+                            </div>
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: "auto" }}>
+                              <strong style={{ fontSize: 13, color: "#C2410C" }}>{inr(activeCustomerPrice(sug.price))}</strong>
+                              <button type="button" onClick={() => handleSetQty(sug.id, 1)} className="ep-cust-press" style={{ height: 30, padding: "0 10px", border: "1.5px solid #C2410C", borderRadius: 9, background: "#fff", color: "#C2410C", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>+ Add</button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {cabinPricingActive && <div style={{ display: "inline-flex", alignSelf: "flex-start", margin: "0 0 12px", padding: "5px 9px", borderRadius: 999, border: "1px solid #F97316", background: "#FFF3EA", color: "#C2410C", fontSize: 11, fontWeight: 700 }}>{getCabinRateLabel(cabinPricing)} · rounded to ₹5</div>}
 
                 <div style={{ marginBottom: 16, padding: 12, background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16 }}>
@@ -4824,29 +4860,21 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 16, borderBottom: `1px solid ${COLORS.line}`, paddingBottom: 20 }}>
-                  <input type="text" placeholder="Your Name *" value={custName} onChange={(e) => setCustName(e.target.value)} style={cartFieldStyle} />
-                  <input type="tel" placeholder={guestMode ? "Phone (optional)" : "Phone *"} value={custPhone} onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} style={cartFieldStyle} />
+                  <input type="text" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Your Name (optional)" : "Your Name *"} value={custName} onChange={(e) => setCustName(e.target.value)} style={cartFieldStyle} />
+                  <input type="tel" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Phone (optional)" : "Phone *"} value={custPhone} onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} style={cartFieldStyle} />
                   {custPhone.length >= 10 && (
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: "10px 12px", border: "1px solid #F97316", borderRadius: 12, background: "#FFF7ED" }}>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: "#7C2D12" }}>
-                        ✨ Stamp reward · {stampCount}/{stampRewardThreshold}
-                        {stampRewardAvailable ? " · Reward ready" : ""}
-                      </div>
-                      <button
-                        type="button"
-                        aria-pressed={notes.includes("Redeem Stamp Reward")}
-                        disabled={!stampRewardAvailable}
-                        onClick={() => {
-                          const note = "Redeem Stamp Reward";
-                          setNotes((previous) => previous.includes(note)
-                            ? previous.split(note).filter(Boolean).join(", ").replace(/^(,\s*)+|(\s*,)+$/g, "")
-                            : previous ? `${previous}, ${note}` : note);
-                        }}
-                        style={{ minHeight: 36, padding: "7px 10px", border: 0, borderRadius: 9, background: stampRewardAvailable ? "#F97316" : "#D6D3D1", color: "#fff", fontWeight: 800, fontSize: 12, cursor: stampRewardAvailable ? "pointer" : "not-allowed" }}
-                      >
-                        {notes.includes("Redeem Stamp Reward") ? "✓ Reward note added" : "Redeem Stamp Reward"}
-                      </button>
-                    </div>
+                    <StampPunchCard
+                      stampCount={stampCount}
+                      threshold={stampRewardThreshold}
+                      rewardAvailable={stampRewardAvailable}
+                      noteAdded={notes.includes("Redeem Stamp Reward")}
+                      onToggleRedeem={() => {
+                        const note = "Redeem Stamp Reward";
+                        setNotes((previous) => previous.includes(note)
+                          ? previous.split(note).filter(Boolean).join(", ").replace(/^(,\s*)+|(\s*,)+$/g, "")
+                          : previous ? `${previous}, ${note}` : note);
+                      }}
+                    />
                   )}
                   {fulfillmentMode === "delivery" && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -4889,10 +4917,50 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   )}
                 </div>
 
-                <div style={{ display: (coupons || []).some((c) => c.active) ? "flex" : "none", gap: 8, marginBottom: 16 }}>
-                  <input type="text" placeholder="Coupon code" value={couponCode} onChange={(e) => setCouponCode(e.target.value)} style={{ ...cartFieldStyle, flex: 1, minWidth: 0, height: 48 }} />
-                  <button onClick={handleApplyCoupon} style={{ height: 48, background: "#C2410C", color: "#fff", border: "none", borderRadius: 14, padding: "0 16px", fontWeight: 700, cursor: "pointer" }}>Apply</button>
-                </div>
+                {(coupons || []).some((c) => c.active) && (() => {
+                  const todayKey = toLocalISODate(new Date());
+                  const couponCards = getActiveCouponCandidates(coupons, subtotal, currentCoins, myOrderIds.length, todayKey);
+                  return (
+                    <div style={{ marginBottom: 16 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1F1F1F", marginBottom: 6 }}>🏷️ Coupons & Offers</div>
+                      {couponCards.length > 0 && (
+                        <div className="ep-cust-coupon-rail" style={{ marginBottom: 8 }}>
+                          {couponCards.map((c) => {
+                            const isApplied = appliedDiscount > 0 && couponCode.toUpperCase().trim() === c.code;
+                            return (
+                              <button
+                                key={c.code}
+                                type="button"
+                                className={`ep-cust-coupon-pill${isApplied ? " is-applied" : !c.eligible ? " is-locked" : ""}`}
+                                onClick={() => {
+                                  if (isApplied) {
+                                    setAppliedDiscount(0);
+                                    setCouponCode("");
+                                    showToast("Coupon removed", "info");
+                                  } else {
+                                    handleApplyCoupon(c.code);
+                                  }
+                                }}
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: 12.5, fontWeight: 800, color: isApplied ? "#15803D" : "#9A3412" }}>{c.code}</div>
+                                  <div style={{ fontSize: 11, color: "#52525B", marginTop: 2 }}>{c.eligible ? c.title : c.reason}</div>
+                                </div>
+                                <span style={{ fontSize: 11.5, fontWeight: 800, color: isApplied ? "#15803D" : c.eligible ? "#C2410C" : "#71717A", flexShrink: 0 }}>
+                                  {isApplied ? "✓ Applied" : c.eligible ? "Apply" : "Info"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <input type="text" placeholder="Enter coupon code" value={couponCode} onChange={(e) => setCouponCode(e.target.value)} style={{ ...cartFieldStyle, flex: 1, minWidth: 0, height: 48 }} />
+                        <button type="button" onClick={() => handleApplyCoupon()} style={{ height: 48, background: "#C2410C", color: "#fff", border: "none", borderRadius: 14, padding: "0 16px", fontWeight: 700, cursor: "pointer" }}>Apply</button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {custPhone.length >= 10 && (
                   <div style={{ background: "#FFF3EA", borderRadius: 16, padding: 16, marginBottom: 20, border: "1px solid #EEEEEE", color: "#1F1F1F" }}>
@@ -4966,7 +5034,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                       return (
                         <div key={o.id} style={{ background: "#fff", border: "1px solid #EEEEEE", color: "#1F1F1F", padding: 12, borderRadius: 16 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontWeight: 800 }}>
-                            <span>#{o.id.slice(1, 5).toUpperCase()}</span>
+                            <span>{formatOrderShortId(o.id, o.orderNumber)}</span>
                             <span style={{ fontSize: 11, color: isCancelled ? "#B91C1C" : isCompleted ? "#15803D" : "#C2410C" }}>{isCancelled ? "❌ Cancelled" : isCompleted ? "✅ Done" : o.status}</span>
                           </div>
                           <div style={{ fontSize: 12, color: COLORS.textLight, marginBottom: 8 }}>{new Date(o.createdAt).toLocaleString('en-IN')}</div>
@@ -4999,7 +5067,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
             {activeModal === "orderSuccess" && lastPlacedOrderRef.current && (
               <div style={{ padding: "24px 20px 12px", background: "#fff", color: "#1F1F1F", textAlign: "center" }}>
-                <div style={{ width: 72, height: 72, margin: "0 auto 14px", borderRadius: "50%", background: "#15803D", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                <div className="ep-cust-success-badge" style={{ width: 72, height: 72, margin: "0 auto 14px", borderRadius: "50%", background: "#15803D", display: "grid", placeItems: "center", flexShrink: 0, boxShadow: "0 10px 26px rgba(21, 128, 61, 0.28)" }}>
                   <svg aria-hidden="true" viewBox="0 0 24 24" width="40" height="40" fill="none">
                     <path d="m5 12.5 4.5 4.5L19 7" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
@@ -5009,10 +5077,10 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 <div style={{ marginTop: 8, marginBottom: 20, color: "#6B6B6B", fontSize: 12 }}>Your kitchen order (KOT) is on its way to the chef</div>
 
                 <div style={{ padding: 18, marginBottom: 18, borderRadius: 16, background: "#FFF3EA", textAlign: "left" }}>
-                  {lastPlacedOrderRef.current.id && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Order ID</span><strong style={{ color: "#1F1F1F", overflowWrap: "anywhere" }}>{lastPlacedOrderRef.current.orderNumber ? `#${String(lastPlacedOrderRef.current.orderNumber).replace(/^#/, "")}` : `#${String(lastPlacedOrderRef.current.id).slice(-6).toUpperCase()}`}</strong></div>}
+                  {lastPlacedOrderRef.current.id && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Order ID</span><strong style={{ color: "#1F1F1F", overflowWrap: "anywhere" }}>{formatOrderShortId(lastPlacedOrderRef.current.id, lastPlacedOrderRef.current.orderNumber)}</strong></div>}
                   {Number(lastPlacedOrderRef.current.table) > 0 && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Table</span><strong style={{ color: "#1F1F1F" }}>{lastPlacedOrderRef.current.table}</strong></div>}
                   {lastPlacedOrderRef.current.payment && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Payment</span><strong style={{ color: "#1F1F1F", textTransform: "capitalize" }}>{lastPlacedOrderRef.current.payment}</strong></div>}
-                  {lastPlacedOrderRef.current.estimatedTime != null && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Est. time</span><strong style={{ color: "#1F1F1F" }}>{lastPlacedOrderRef.current.estimatedTime}</strong></div>}
+                  {lastPlacedOrderRef.current.estimatedTime != null && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 13 }}><span style={{ color: "#6B6B6B" }}>Est. time</span><strong style={{ color: "#1F1F1F" }}>~{lastPlacedOrderRef.current.estimatedTime} min</strong></div>}
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
@@ -5023,126 +5091,27 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             )}
 
             {activeModal === 'track' && (
-  <>
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18, paddingBottom: 14, borderBottom: "1px solid #EEEEEE" }}>
-      <div style={{ color: "#1F1F1F", fontSize: 18, fontWeight: 600 }}>Track Active Orders</div>
-      <button type="button" onClick={() => setActiveModal(null)} aria-label="Close tracking" style={{ width: 40, height: 40, minHeight: 40, border: 0, borderRadius: "50%", background: "#F4F4F5", color: "#1F1F1F", fontSize: 18, cursor: "pointer" }}>×</button>
-    </div>
-    {myActiveOrders.length === 0 ? (
-      <div style={{ textAlign: 'center', padding: "50px 20px", color: COLORS.textLight }}>
-        <div style={{ fontSize: 40, marginBottom: 10 }}>😴</div>
-        <div style={{ fontWeight: 700, fontSize: 16, color: COLORS.ink, marginBottom: 6 }}>Koi active order nahi hai</div>
-        <div style={{ fontSize: 13 }}>Aapke purane orders "Order History" me dikhenge.</div>
-      </div>
-    ) : (
-      myActiveOrders.map(o => {
-        const steps = [
-          { id: 'new', label: 'Order Received', icon: '📝', desc: 'Restaurant ne order accept kar liya hai' },
-          { id: 'preparing', label: 'Cooking', icon: '👨‍🍳', desc: 'Aapka khana ban raha hai' },
-          { id: 'ready', label: 'Ready', icon: '✅', desc: 'Khana taiyar hai, pickup ka wait hai' },
-          { id: 'out_for_delivery', label: 'Out for Delivery', icon: '🛵', desc: 'Rider aapke order ke saath nikal chuka hai' },
-          { id: 'served', label: 'Delivered', icon: '🎉', desc: 'Order deliver ho gaya!' }
-        ];
-        
-        const currentIndex = steps.findIndex(s => s.id === o.status);
-        const activeIndex = currentIndex === -1 ? 0 : currentIndex;
-
-        return (
-          <div key={o.id} style={{ background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, padding: 16, marginBottom: 16, color: "#1F1F1F" }}>
-            
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 }}>
-              <div>
-                <div style={{ fontSize: 18, fontWeight: 700, color: "#1F1F1F" }}>Order #{o.id.slice(1, 5).toUpperCase()}</div>
-                <div style={{ fontSize: 13, color: "#6B6B6B", fontWeight: 600, marginTop: 4 }}>
-                  {(o && o.orderType) === 'parcel' ? '🛍️ Takeaway' : `🍽️ Dine-in • Table ${(o && o.table) || '?'}`}
-                </div>
-                <div style={{ fontSize: 12, color: COLORS.textLight, marginTop: 2 }}>{new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</div>
-              </div>
-              <div style={{ background: "#FFF3EA", padding: "6px 12px", borderRadius: 10, fontSize: 12, fontWeight: 700, color: "#C2410C" }}>
-                {inr(getOrderTotal(o))}
-              </div>
-            </div>
-
-            <div className="ep-status-progress" style={{ "--ep-primary": "#C2410C", "--ep-success": "#15803D", "--ep-border": "#D4D4D8", "--ep-surface": "#fff", "--ep-text-muted": "#6B6B6B" }} role="progressbar" aria-label="Order status" aria-valuemin={1} aria-valuemax={4} aria-valuenow={Math.max(1, Math.min(4, (["new","preparing","ready","served"].includes(o.status) ? ["new","preparing","ready","served"].indexOf(o.status) + 1 : o.status === "out_for_delivery" ? 3 : 1)))}>
-              {["Placed", "Preparing", "Ready", "Served"].map((label, idx) => {
-                const statusIndex = ["new","preparing","ready","served"].includes(o.status) ? ["new","preparing","ready","served"].indexOf(o.status) : o.status === "out_for_delivery" ? 2 : 0;
-                const state = idx < statusIndex ? "done" : idx === statusIndex ? "current" : "pending";
-                return <div key={label} className="ep-status-progress__step" data-state={state}>{label}</div>;
-              })}
-            </div>
-
-            {/* TIMELINE */}
-            <div style={{ margin: "20px 0", paddingLeft: 10 }}>
-              {steps.map((step, idx) => {
-                const isDone = idx < activeIndex;
-                const isCurrent = idx === activeIndex;
-                const isPending = idx > activeIndex;
-                
-                let dotColor = "#D4D4D8";
-                let dotIcon = step.icon;
-                let textColor = "#1F1F1F";
-
-                if (isDone) {
-                  dotColor = "#15803D";
-                } else if (isCurrent) {
-                  dotColor = "#C2410C";
-                }
-
-                return (
-                  <div key={step.id} style={{ display: "flex", gap: 15, position: "relative", paddingBottom: 25 }}>
-                    {/* Connecting Line */}
-                    {idx !== steps.length - 1 && (
-                      <div style={{ position: "absolute", left: 14, top: 30, bottom: 0, width: 2, background: isDone ? "#15803D" : "#D4D4D8", zIndex: 0 }} />
-                    )}
-                    
-                    {/* Dot */}
-                    <div style={{ 
-                      width: 30, height: 30, borderRadius: 15, 
-                      background: isDone ? "#15803D" : isCurrent ? "#FFF3EA" : "#fff",
-                      border: `2px solid ${dotColor}`,
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      zIndex: 1, fontSize: 14,
-                      animation: isCurrent ? "pulse 2s infinite" : "none"
-                    }}>
-                      {isDone ? <span style={{ color: "#fff" }}>✓</span> : step.icon}
-                    </div>
-
-                    {/* Text */}
-                    <div style={{ paddingTop: 2 }}>
-                      <div style={{ fontSize: 14, fontWeight: 700, color: "#1F1F1F", lineHeight: 1.2 }}>{step.label}</div>
-                      {isCurrent && <div style={{ fontSize: 12, color: "#6B6B6B", marginTop: 4, lineHeight: 1.3 }}>{step.desc}</div>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {o.status === "served" && ratingOrderId !== o.id && (
-              <div style={{ background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, padding: 12, marginBottom: 12 }}>
-                <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 8, color: "#1F1F1F" }}>Order ki rating dein</div>
-                <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
-                  {[1,2,3,4,5].map((n) => (
-                    <button key={n} onClick={() => setOrderRating(n)} aria-label={`${n} stars`} style={{ width: 44, height: 44, minHeight: 44, border: "none", background: "transparent", cursor: "pointer", fontSize: 24, filter: orderRating >= n ? "none" : "grayscale(1) opacity(.35)" }}>⭐</button>
-                  ))}
-                </div>
-                <input value={orderComment} onChange={(e) => setOrderComment(e.target.value)} placeholder="Dish / service ke baare me comment" style={{ ...cartFieldStyle, marginBottom: 8 }} />
-                <button onClick={() => submitOrderRating(o)} style={{ width: "100%", height: 56, border: "none", borderRadius: 14, background: "#C2410C", color: "#fff", padding: "0 12px", fontWeight: 600, cursor: "pointer" }}>Submit Rating</button>
-              </div>
+              <SmartOrderTracker
+                orders={myActiveOrders}
+                formatPrice={inr}
+                getOrderTotal={getOrderTotal}
+                onClose={() => setActiveModal(null)}
+                onCancelOrder={cancelOrder}
+                onAddMoreItems={(id) => { setActiveModal(null); setRunningOrderId(id); }}
+                onTableService={async (tbl, action) => {
+                  const ok = await requestWaiter(tbl, action.reason);
+                  if (ok) showToast(`${action.icon} ${action.label} request Table ${tbl} ke liye bhej di gayi!`, "success");
+                  else showToast("⚠️ Request nahi bhej paye, dubara try karein.", "error");
+                }}
+                ratingOrderId={ratingOrderId}
+                orderRating={orderRating}
+                setOrderRating={setOrderRating}
+                orderComment={orderComment}
+                setOrderComment={setOrderComment}
+                submitOrderRating={submitOrderRating}
+                fieldStyle={cartFieldStyle}
+              />
             )}
-            {ratingOrderId === o.id && <div style={{ textAlign: "center", color: "#15803D", fontWeight: 600, fontSize: 12, marginBottom: 12 }}>⭐ Rating submitted - thank you!</div>}
-
-            <div style={{ borderTop: `1px dashed ${COLORS.line}`, paddingTop: 15, display: 'flex', gap: 10 }}>
-              <button onClick={() => setActiveModal(null)} style={{ flex: 1, minHeight: 44, background: "#fff", color: "#C2410C", border: "1.5px solid #C2410C", borderRadius: 14, padding: "0 10px", fontWeight: 600, cursor: 'pointer', fontSize: 13 }}>Close</button>
-              {o.status === "new" && (
-                <button onClick={() => cancelOrder(o.id)} style={{ flex: 1, minHeight: 44, background: "#fff", color: "#B91C1C", border: "1.5px solid #B91C1C", borderRadius: 14, padding: "0 10px", fontWeight: 600, cursor: 'pointer', fontSize: 13 }}>Cancel Order</button>
-              )}
-            </div>
-          </div>
-        );
-      })
-    )}
-  </>
-)}
 
 {activeModal === 'chat' && (<><CustomerModalHeader title="💬 Chat" onClose={() => setActiveModal(null)} /><div className="ep-customer-chat"><ChatBox orderId={activeOrderIdForChat || 'general'} customerId={custPhone || 'customer'} /></div></>)}
           </div>
@@ -5184,6 +5153,19 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             {runningOrderId && orders.find(o => o.id === runningOrderId) && (
               <RunningOrderModal order={orders.find(o => o.id === runningOrderId)} menu={menu} onConfirm={(items) => addRunningItems(runningOrderId, items)} onClose={() => setRunningOrderId(null)} customerTheme />
       )}
+            {detailDish && (
+              <DishDetailSheet
+                item={detailDish}
+                currentQty={getCartQty(cart[detailDish.id])}
+                displayPrice={activeCustomerPrice(detailDish.price)}
+                formatPrice={inr}
+                showImage={showMenuImages}
+                notes={notes}
+                onToggleNote={setNotes}
+                onSetQty={handleSetQty}
+                onClose={() => setDetailDish(null)}
+              />
+            )}
 {showAiModal && (
         <AIOrderModal
           menu={menu}
@@ -6496,7 +6478,10 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) { alert("⚠️ KOT p
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             {activeCalls.map(c => (
               <div key={c.id} style={{ background: '#fff', padding: "12px 16px", borderRadius: 12, display: 'flex', alignItems: 'center', gap: 16 }}>
-                <span style={{ fontWeight: 800, fontSize: 16 }}>Table {c.table}</span>
+                <span style={{ fontWeight: 800, fontSize: 16 }}>
+                  Table {c.table}
+                  {c.reason ? <span style={{ display: 'block', fontWeight: 600, fontSize: 12, color: COLORS.textLight }}>{c.reason}</span> : null}
+                </span>
                 <button onClick={() => resolveCall(c.id)} style={{ background: COLORS.success, color: '#fff', border: 'none', padding: "6px 12px", borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}>✓ Done</button>
               </div>
             ))}
@@ -9190,11 +9175,18 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   const addInventory = async (item) => { try { await setDoc(doc(db, "inventory", item.id), item); setInventory(prev => [...prev, item]); } catch (e) { console.error(e); alert("⚠️ Inventory save nahi hua."); } };
   const updateStock = async (id, ns) => { try { await updateDoc(doc(db, "inventory", id), { stock: ns }); setInventory(prev => prev.map(i => i.id === id ? { ...i, stock: ns } : i)); } catch (e) { console.error(e); alert("⚠️ Stock update nahi hua."); } };
 
-   const requestWaiter = async (tbl) => {
+   const requestWaiter = async (tbl, reason = "") => {
     try {
+      const _u = await ensureUser();
+      if (!_u) return false;
+      const t = Number(tbl);
+      if (!Number.isInteger(t) || t < 1 || t > 20) return false;
       const callId = uid("call");
-      await setDoc(doc(db, "calls", callId), { id: callId, table: tbl, time: Date.now(), status: "active" });
-    } catch (e) { console.error(e); }
+      const payload = { id: callId, table: t, time: Date.now(), status: "active" };
+      if (reason) payload.reason = String(reason).slice(0, 80);
+      await setDoc(doc(db, "calls", callId), payload);
+      return true;
+    } catch (e) { console.error(e); return false; }
   };
    const resolveCall = async (id) => {
     try {

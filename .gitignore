@@ -39,3 +39,4 @@ firestore-debug.log
 *.bak*
 *.backup
 src/*.bak*
+.firebase/

@@ -1,0 +1,153 @@
+export const DISH_PREFERENCE_CHIPS = [
+  "Less spicy",
+  "No onion",
+  "No garlic",
+  "Extra butter",
+  "Jain prep",
+  "Crispy",
+];
+
+export const WAITER_QUICK_ACTIONS = [
+  { id: "water", label: "Paani", icon: "💧", reason: "Water requested" },
+  { id: "cutlery", label: "Cutlery", icon: "🍽️", reason: "Extra cutlery requested" },
+  { id: "waiter", label: "Call Waiter", icon: "🛎️", reason: "Waiter assistance" },
+  { id: "bill", label: "Bill laao", icon: "🧾", reason: "Bill requested at table" },
+];
+
+export function formatOrderShortId(id, orderNumber) {
+  if (orderNumber != null && String(orderNumber).trim() !== "") {
+    return `#${String(orderNumber).trim().replace(/^#/, "")}`;
+  }
+  const clean = String(id || "").trim();
+  if (!clean) return "#ORDER";
+  const body = clean.startsWith("o") && clean.length > 5 ? clean.slice(1, 5) : clean.slice(0, 4);
+  return `#${body.toUpperCase()}`;
+}
+
+export function getOrderMode(order) {
+  if (!order) return "dine_in";
+  if (order.fulfillmentMode === "delivery") return "delivery";
+  if (order.fulfillmentMode === "takeaway") return "takeaway";
+  if (order.orderType === "parcel") {
+    const addr = String(order.customer?.address || "").trim();
+    const notes = String(order.notes || "").trim();
+    if (/takeaway/i.test(addr) || /^\[TAKEAWAY\]/i.test(notes)) return "takeaway";
+    return addr && Number(order.table) === 0 ? "delivery" : "takeaway";
+  }
+  return "dine_in";
+}
+
+export function getTrackingSteps(order) {
+  const mode = getOrderMode(order);
+  if (mode === "delivery") {
+    return [
+      { id: "new", label: "Order Received", icon: "📝", desc: "Restaurant ne order accept kar liya hai" },
+      { id: "preparing", label: "Cooking", icon: "👨‍🍳", desc: "Chef aapka khana fresh bana rahe hain" },
+      { id: "ready", label: "Packed & Ready", icon: "✅", desc: "Order pack ho gaya, rider ke liye ready hai" },
+      { id: "out_for_delivery", label: "Out for Delivery", icon: "🛵", desc: "Rider aapke order ke saath nikal chuka hai" },
+      { id: "served", label: "Delivered", icon: "🎉", desc: "Order deliver ho gaya — enjoy your meal!" },
+    ];
+  }
+  if (mode === "takeaway") {
+    return [
+      { id: "new", label: "Order Received", icon: "📝", desc: "Order kitchen mein bhej diya gaya hai" },
+      { id: "preparing", label: "Preparing", icon: "👨‍🍳", desc: "Aapka parcel fresh taiyar ho raha hai" },
+      { id: "ready", label: "Ready for Pickup", icon: "🛍️", desc: "Counter se apna order collect karein" },
+      { id: "served", label: "Picked Up", icon: "🎉", desc: "Order complete — thank you!" },
+    ];
+  }
+  return [
+    { id: "new", label: "Order Received", icon: "📝", desc: "Kitchen ko aapka KOT mil gaya hai" },
+    { id: "preparing", label: "Cooking Fresh", icon: "👨‍🍳", desc: "Chef aapki table ke liye garma-garam bana rahe hain" },
+    { id: "ready", label: "Ready to Serve", icon: "🍽️", desc: "Bas table par aa raha hai!" },
+    { id: "served", label: "Served at Table", icon: "🎉", desc: "Khane ka maza lein!" },
+  ];
+}
+
+export function getRestaurantOpenStatus(date = new Date()) {
+  try {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+        .formatToParts(date)
+        .map(({ type, value }) => [type, value]),
+    );
+    const hour = Number(parts.hour);
+    const minute = Number(parts.minute);
+    const mins = hour * 60 + minute;
+    const isOpen = mins >= 11 * 60 && mins < 22 * 60;
+    return {
+      isOpen,
+      label: isOpen ? "Open Now" : "Opens 11 AM",
+      hoursText: "11 AM – 10 PM",
+    };
+  } catch {
+    return { isOpen: true, label: "Open", hoursText: "11 AM – 10 PM" };
+  }
+}
+
+export function toggleInstructionChip(currentNotes, chipLabel) {
+  const cleanChip = String(chipLabel || "").trim();
+  if (!cleanChip) return String(currentNotes || "");
+  const parts = String(currentNotes || "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const exists = parts.some((p) => p.toLowerCase() === cleanChip.toLowerCase());
+  if (exists) {
+    return parts.filter((p) => p.toLowerCase() !== cleanChip.toLowerCase()).join(", ");
+  }
+  return [...parts, cleanChip].join(", ");
+}
+
+export function hasInstructionChip(currentNotes, chipLabel) {
+  const cleanChip = String(chipLabel || "").trim().toLowerCase();
+  if (!cleanChip) return false;
+  return String(currentNotes || "")
+    .split(",")
+    .map((p) => p.trim().toLowerCase())
+    .includes(cleanChip);
+}
+
+export function getActiveCouponCandidates(coupons, subtotal, currentCoins, myOrderCount, todayKey) {
+  const sub = Number(subtotal) || 0;
+  const coins = Number(currentCoins) || 0;
+  const orderCount = Number(myOrderCount) || 0;
+
+  return (Array.isArray(coupons) ? coupons : [])
+    .filter((c) => c && c.active && String(c.code || "").trim() !== "")
+    .filter((c) => (!c.startDate || todayKey >= c.startDate) && (!c.endDate || todayKey <= c.endDate))
+    .filter((c) => !(Number(c.usageLimit) > 0 && Number(c.usedCount) >= Number(c.usageLimit)))
+    .map((c) => {
+      const code = String(c.code).toUpperCase().trim();
+      const discount = Number(c.discount) || 0;
+      const min = Number(c.min) || 0;
+      const minCoins = Number(c.minCoins) || 0;
+      let reason = "";
+      let eligible = true;
+
+      if (c.firstOrderOnly && orderCount > 0) {
+        eligible = false;
+        reason = "First order only";
+      } else if (minCoins > 0 && coins < minCoins) {
+        eligible = false;
+        reason = `${minCoins}+ coins needed`;
+      } else if (sub < min) {
+        eligible = false;
+        reason = `Add ₹${Math.ceil(min - sub)} more`;
+      }
+
+      return {
+        code,
+        discount,
+        min,
+        eligible,
+        reason,
+        title: `${discount}% OFF${min > 0 ? ` above ₹${min}` : ""}`,
+      };
+    });
+}

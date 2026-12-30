@@ -1,0 +1,287 @@
+/* Eat & Park — Customer UX Polish Styles (scoped with .ep-cust-*) */
+
+@keyframes epCustPopIn {
+  0% { transform: scale(0.92); opacity: 0; }
+  65% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes epCustPulseRing {
+  0% { box-shadow: 0 0 0 0 rgba(194, 65, 12, 0.38); }
+  70% { box-shadow: 0 0 0 9px rgba(194, 65, 12, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(194, 65, 12, 0); }
+}
+
+@keyframes epCustDotPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+
+@keyframes epCustSheetUp {
+  from { transform: translateY(36px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes epCustShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.ep-cust-hero {
+  margin: 4px 14px 0;
+  padding: 14px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #fff7ed 0%, #fff3ea 52%, #fef2f2 100%);
+  border: 1px solid #fed7aa;
+  box-shadow: 0 6px 20px rgba(194, 65, 12, 0.08);
+  color: #1f1f1f;
+}
+
+.ep-cust-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.ep-cust-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  animation: epCustDotPulse 1.8s ease-in-out infinite;
+}
+
+.ep-cust-hero-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.ep-cust-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #fed7aa;
+  background: #fff;
+  color: #9a3412;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.ep-cust-hero-chip:active {
+  transform: scale(0.95);
+}
+
+.ep-cust-hero-chip--primary {
+  background: #c2410c;
+  color: #fff;
+  border-color: #c2410c;
+}
+
+.ep-cust-press {
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ep-cust-press:active {
+  transform: scale(0.95);
+}
+
+.ep-cust-live-dot {
+  animation: epCustPulseRing 1.9s infinite;
+}
+
+.ep-cust-success-badge {
+  animation: epCustPopIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ep-cust-sheet {
+  animation: epCustSheetUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ep-cust-upsell-rail {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+  scrollbar-width: none;
+}
+
+.ep-cust-upsell-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.ep-cust-upsell-card {
+  min-width: 148px;
+  max-width: 148px;
+  flex-shrink: 0;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid #eeeeee;
+  background: #fafafa;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ep-cust-coupon-rail {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+  scrollbar-width: none;
+}
+
+.ep-cust-coupon-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.ep-cust-coupon-pill {
+  min-width: 185px;
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px dashed #fdba74;
+  background: #fff7ed;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ep-cust-coupon-pill.is-applied {
+  border-style: solid;
+  border-color: #15803d;
+  background: #ecfdf5;
+}
+
+.ep-cust-coupon-pill.is-locked {
+  border-color: #e4e4e7;
+  background: #f4f4f5;
+  opacity: 0.78;
+}
+
+.ep-cust-punch-card {
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid #fdba74;
+  background: linear-gradient(135deg, #fff7ed 0%, #fffbeb 100%);
+}
+
+.ep-cust-punch-card.is-ready {
+  border-color: #f97316;
+  background: linear-gradient(110deg, #fff7ed 0%, #fef3c7 45%, #fff7ed 100%);
+  background-size: 200% 100%;
+  animation: epCustShimmer 3.2s linear infinite;
+}
+
+.ep-cust-stamp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.ep-cust-stamp {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  border: 1.5px dashed #fdba74;
+  background: #fff;
+  color: #a8a29e;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.ep-cust-stamp.is-filled {
+  border: 1.5px solid #c2410c;
+  background: #c2410c;
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(194, 65, 12, 0.28);
+}
+
+.ep-cust-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ep-cust-pref-chip {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #e4e4e7;
+  background: #f4f4f5;
+  color: #1f1f1f;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ep-cust-pref-chip.is-active {
+  border-color: #c2410c;
+  background: #fff3ea;
+  color: #c2410c;
+}
+
+.ep-cust-service-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ep-cust-service-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 58px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 1px solid #fed7aa;
+  background: #fffaf5;
+  color: #7c2d12;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ep-cust-service-btn:active {
+  transform: scale(0.95);
+}
+
+.ep-cust-service-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ep-cust-status-dot,
+  .ep-cust-live-dot,
+  .ep-cust-success-badge,
+  .ep-cust-sheet,
+  .ep-cust-punch-card.is-ready {
+    animation: none;
+  }
+}
