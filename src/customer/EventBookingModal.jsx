@@ -4,7 +4,9 @@ import {
   buildEventUpiUrl,
   buildEventWhatsAppText,
   computeEventBill,
+  downloadBookingReceipt,
   normalizeEventGuests,
+  parseFoodPreferenceOptions,
 } from "../lib/eventBooking";
 
 const fieldStyle = {
@@ -35,20 +37,29 @@ export default function EventBookingModal({
   restaurant,
   table = 1,
   onSaveBooking,
+  onUpdateLocalBooking,
   onAlertStaff,
   onOpenUpi,
   onToast,
   onClose,
 }) {
+  const foodOptions = event?.foodPreferenceEnabled === false
+    ? []
+    : parseFoodPreferenceOptions(event?.foodPreferenceOptions);
   const [step, setStep] = useState("details"); // "details" | "pay" | "done"
   const [name, setName] = useState(defaultName);
   const [phone, setPhone] = useState(defaultPhone);
   const [guests, setGuests] = useState(2);
   const [time, setTime] = useState(event?.time || "08:00 PM");
+  const [foodPreference, setFoodPreference] = useState(() => foodOptions[0] || "");
   const [notes, setNotes] = useState("");
   const [utr, setUtr] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [savedBooking, setSavedBooking] = useState(null);
+
+  const selectedFoodPreference = foodOptions.includes(foodPreference)
+    ? foodPreference
+    : (foodOptions[0] || "");
 
   const bill = computeEventBill({ pricePerGuest: event?.pricePerGuest, guests });
   const upiId = restaurant?.upiId || "";
@@ -94,6 +105,9 @@ export default function EventBookingModal({
       status: "pending",
       createdAt: Date.now(),
     };
+    if (foodOptions.length > 0 && selectedFoodPreference) {
+      payload.foodPreference = selectedFoodPreference.slice(0, 40);
+    }
 
     setSubmitting(true);
     try {
@@ -121,10 +135,24 @@ export default function EventBookingModal({
     const msg = `Event Paid ₹${savedBooking.totalAmount} (${savedBooking.phone} · ${savedBooking.guests}G)${utrPart}`.slice(0, 80);
     const ok = await onAlertStaff?.(safeTable, msg);
     if (ok) {
+      const updated = utr.trim() ? { ...savedBooking, utr: utr.trim().slice(0, 40) } : savedBooking;
+      setSavedBooking(updated);
+      onUpdateLocalBooking?.(updated);
       setStep("done");
       onToast?.("✅ Staff ko payment alert bhej diya!", "success");
     } else {
       onToast?.("⚠️ Alert nahi gaya — WhatsApp Proof bhej dein.", "warning");
+    }
+  };
+
+  const handleDownloadReceipt = () => {
+    if (!savedBooking) return;
+    try {
+      const fileName = downloadBookingReceipt(savedBooking, restaurant, { utr: utr.trim() });
+      onToast?.(`🧾 Receipt downloaded: ${fileName}`, "success");
+    } catch (err) {
+      console.error("Receipt download failed:", err);
+      onToast?.("⚠️ Receipt download nahi hui. Dobara try karein.", "error");
     }
   };
 
@@ -226,6 +254,47 @@ export default function EventBookingModal({
               />
             </div>
           </div>
+
+          {foodOptions.length > 0 && (
+            <div>
+              <label style={labelStyle}>🍽️ Food Preference</label>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+                {foodOptions.map((opt) => {
+                  const active = selectedFoodPreference === opt;
+                  const low = opt.toLowerCase();
+                  const isNonVeg = low.includes("non");
+                  const isVeg = !isNonVeg && (low.includes("veg") || low.includes("jain"));
+                  const accent = isNonVeg ? "#DC2626" : isVeg ? "#15803D" : "#C2410C";
+                  const tint = isNonVeg ? "#FEF2F2" : isVeg ? "#F0FDF4" : "#FFF7ED";
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setFoodPreference(opt)}
+                      style={{
+                        padding: "8px 13px",
+                        borderRadius: 999,
+                        border: `1.5px solid ${active ? accent : "#D1D5DB"}`,
+                        background: active ? tint : "#FFFFFF",
+                        color: active ? accent : "#374151",
+                        fontSize: 12.5,
+                        fontWeight: 800,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      {active ? "✓ " : ""}{opt}
+                    </button>
+                  );
+                })}
+              </div>
+              {event?.foodPreferenceNote && (
+                <div style={{ marginTop: 4, fontSize: 11, color: "#6B7280" }}>
+                  {event.foodPreferenceNote}
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <label style={labelStyle}>Special Note (Optional)</label>
@@ -355,6 +424,13 @@ export default function EventBookingModal({
               WhatsApp Proof
             </button>
           </div>
+          <button
+            type="button"
+            onClick={handleDownloadReceipt}
+            style={{ marginTop: 8, width: "100%", height: 42, borderRadius: 10, border: "1.5px solid #C2410C", background: "#FFF7ED", color: "#C2410C", fontSize: 12.5, fontWeight: 800, cursor: "pointer" }}
+          >
+            🧾 Download Receipt (PDF)
+          </button>
           <div style={{ marginTop: 8, fontSize: 10.5, color: "#6B7280" }}>
             Payment confirm hote hi staff aapki booking Staff Panel me PAID mark kar denge.
           </div>
@@ -370,12 +446,25 @@ export default function EventBookingModal({
           <div style={{ fontSize: 13, color: "#4B5563", lineHeight: 1.5 }}>
             <strong>{savedBooking.eventTitle}</strong><br />
             {savedBooking.name} · {savedBooking.guests} guests · ₹{savedBooking.totalAmount}<br />
+            {savedBooking.foodPreference && (
+              <>
+                <span style={{ color: "#15803D", fontWeight: 700 }}>🍽️ Food Pref: {savedBooking.foodPreference}</span>
+                <br />
+              </>
+            )}
             <span style={{ fontSize: 11.5, color: "#6B7280" }}>ID: {savedBooking.id}</span>
           </div>
           <button
             type="button"
+            onClick={handleDownloadReceipt}
+            style={{ marginTop: 14, width: "100%", height: 44, border: 0, borderRadius: 12, background: "#C2410C", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: "0 4px 12px rgba(194,65,12,0.25)" }}
+          >
+            🧾 Download Receipt (PDF)
+          </button>
+          <button
+            type="button"
             onClick={openWhatsAppProof}
-            style={{ marginTop: 14, width: "100%", height: 44, border: 0, borderRadius: 12, background: "#25D366", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer" }}
+            style={{ marginTop: 8, width: "100%", height: 44, border: 0, borderRadius: 12, background: "#25D366", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer" }}
           >
             📲 Send Confirmation on WhatsApp
           </button>

@@ -558,7 +558,11 @@ service cloud.firestore {
     }
 
     match /settings/{docId} {
-      allow read: if docId == 'menu' || docId == 'customerLoyalty' || docId == 'featuredEvent' || isStaff();
+      allow read: if docId in [
+        'menu', 'categories', 'gallery', 'offers', 'loyaltyRules',
+        'promotions', 'coupons', 'availability', 'presets',
+        'customerLoyalty', 'featuredEvent'
+      ] || isStaff();
       allow write: if (docId == 'shifts'
                       && isAdminOrOwner()
                       && request.resource.data.keys().hasOnly(['shifts'])

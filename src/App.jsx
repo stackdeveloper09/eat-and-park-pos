@@ -67,7 +67,14 @@ import CustomerSidebarDrawer from "./customer/CustomerSidebarDrawer";
 import InstallAppPrompt from "./customer/InstallAppPrompt";
 import EventFlashBanner from "./customer/EventFlashBanner";
 import EventBookingModal from "./customer/EventBookingModal";
-import { DEFAULT_FEATURED_EVENT, normalizeFeaturedEvent } from "./lib/eventBooking";
+import {
+  DEFAULT_FEATURED_EVENT,
+  buildEventWhatsAppText,
+  downloadBookingReceipt,
+  loadSavedBookings,
+  normalizeFeaturedEvent,
+  saveLocalBooking,
+} from "./lib/eventBooking";
 import { DEFAULT_CUSTOMER_APP_CONFIG, normalizeCustomerAppConfig } from "./lib/customerAppConfig";
 import { buildCustomerDiscountReason, getCustomerOrderFeatures } from "./lib/customerOrderSync";
 import {
@@ -3050,6 +3057,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
     if (showSidebar || cartOpen || activeModal) setCustomerAssistantOpen(false);
   }, [showSidebar, cartOpen, activeModal]);
   const [myOrderIds, setMyOrderIds] = useState([]);
+  const [myBookings, setMyBookings] = useState(() => loadSavedBookings());
   const [orderType, setOrderType] = useState("dine_in");
   const [language, setLanguage] = useState(() => { try { return localStorage.getItem("eatpark_language") || "hi"; } catch (_) { return "hi"; } });
   const [fulfillmentMode, setFulfillmentMode] = useState("dine_in");
@@ -4001,6 +4009,7 @@ const handleWaiterPinSubmit = async () => {
     try {
       localStorage.removeItem("eatpark_customer");
       localStorage.removeItem("eatpark_orders");
+      localStorage.removeItem("eatpark_bookings");
       localStorage.removeItem("eatpark_cart");
       localStorage.removeItem("enp_cust_logged_in");
       localStorage.removeItem("enp_cust_phone");
@@ -4012,7 +4021,7 @@ const handleWaiterPinSubmit = async () => {
     setCustName(""); setCustPhone(""); setCustAddress("");
     setIsLoggedIn(false);
     setOtpStep("phone"); setOtpCode("");
-    setCart({}); setMyOrderIds([]);
+    setCart({}); setMyOrderIds([]); setMyBookings([]);
     setShowSidebar(false);
     showToast("👋 Logout ho gaye", "info");
   };
@@ -4471,6 +4480,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
   };
 
   try { await bookEvent(newBooking); } catch (e) { console.error(e); showToast("⚠️ Booking send nahi hui. Internet check karo.", 'error'); return; }
+  setMyBookings(saveLocalBooking(newBooking));
 
   // 📲 WhatsApp notification to restaurant
   const bookingType = bookType === "party" ? "🎉 PARTY BOOKING" : "🍽️ TABLE BOOKING";
@@ -6169,8 +6179,84 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
             {activeModal === 'orderHistory' && (
               <><CustomerModalHeader title="📜 Order History" onClose={() => setActiveModal(null)} />
-                {myOrders.length === 0 ? (<div style={{ textAlign: 'center', padding: "40px 0", color: COLORS.textLight }}>No orders yet</div>) : (
+                {myOrders.length === 0 && myBookings.length === 0 ? (<div style={{ textAlign: 'center', padding: "40px 0", color: COLORS.textLight }}>No orders or bookings yet</div>) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {myBookings.length > 0 && (
+                      <>
+                        <div style={{ fontSize: 12, fontWeight: 800, color: "#9A3412", letterSpacing: "0.03em", textTransform: "uppercase" }}>
+                          🎉 Bookings ({myBookings.length})
+                        </div>
+                        {[...myBookings].reverse().map(b => {
+                          const isEvent = b.type === "event";
+                          const isParty = b.type === "party";
+                          const statusBadge = b.paymentStatus === "paid"
+                            ? { label: "✅ Paid", color: "#15803D" }
+                            : b.paymentStatus === "payment_initiated"
+                              ? { label: "⏳ UPI Pending", color: "#B45309" }
+                              : isEvent
+                                ? { label: Number(b.totalAmount) > 0 ? "🏪 Pay at Venue" : "🎟️ Free Pass", color: "#C2410C" }
+                                : { label: (b.status || "pending").toUpperCase(), color: "#C2410C" };
+                          return (
+                            <div key={b.id} style={{ background: isEvent ? "#FFF7ED" : "#fff", border: isEvent ? "1.5px solid #FED7AA" : "1px solid #EEEEEE", color: "#1F1F1F", padding: 12, borderRadius: 16 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4, fontWeight: 800 }}>
+                                <span>{isEvent ? `🎉 ${b.eventTitle || "Event Booking"}` : isParty ? "🎊 Party Booking" : `🍽️ Table${b.table ? ` ${b.table}` : " Booking"}`}</span>
+                                <span style={{ fontSize: 11, color: statusBadge.color, whiteSpace: "nowrap" }}>{statusBadge.label}</span>
+                              </div>
+                              <div style={{ fontSize: 11.5, color: COLORS.textLight, marginBottom: 4 }}>
+                                ID: {b.id} · {b.date} at {b.time}
+                              </div>
+                              <div style={{ fontSize: 12.5, fontWeight: 600, color: "#374151" }}>
+                                {b.name} · {b.guests} guest{Number(b.guests) > 1 ? "s" : ""}
+                                {b.foodPreference ? <span style={{ color: "#15803D", fontWeight: 700 }}> · 🍽️ {b.foodPreference}</span> : null}
+                              </div>
+                              {b.utr && (
+                                <div style={{ fontSize: 11, color: "#4B5563", marginTop: 3 }}>UTR / Ref: {b.utr}</div>
+                              )}
+                              {b.notes && (
+                                <div style={{ fontSize: 11, color: "#6B7280", marginTop: 3 }}>Note: {b.notes}</div>
+                              )}
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: `1px solid ${isEvent ? "#FED7AA" : COLORS.line}`, paddingTop: 10, marginTop: 8, flexWrap: 'wrap', gap: 8 }}>
+                                <div style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 800, color: COLORS.copper }}>
+                                  {isEvent ? (Number(b.totalAmount) > 0 ? `💰 ${inr(Number(b.totalAmount) || 0)}` : "🎟️ Free") : "📅 Reservation"}
+                                </div>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      try {
+                                        const fileName = downloadBookingReceipt(b, RESTAURANT);
+                                        showToast(`🧾 Receipt downloaded: ${fileName}`, "success");
+                                      } catch (err) {
+                                        console.error("Receipt download failed:", err);
+                                        showToast("⚠️ Receipt download nahi hui", "error");
+                                      }
+                                    }}
+                                    style={{ minHeight: 40, padding: '0 12px', borderRadius: 12, border: "1.5px solid #C2410C", background: "#fff", color: "#C2410C", fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
+                                  >
+                                    🧾 Receipt PDF
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const text = buildEventWhatsAppText(b, b.utr || "");
+                                      window.open(`https://wa.me/${RESTAURANT.whatsapp}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+                                    }}
+                                    style={{ minHeight: 40, padding: '0 12px', borderRadius: 12, border: "none", background: "#25D366", color: "#fff", fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
+                                  >
+                                    📲 WhatsApp
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {myOrders.length > 0 && (
+                          <div style={{ fontSize: 12, fontWeight: 800, color: COLORS.textLight, letterSpacing: "0.03em", textTransform: "uppercase", marginTop: 4 }}>
+                            🍽️ Food Orders ({myOrders.length})
+                          </div>
+                        )}
+                      </>
+                    )}
                     {[...myOrders].reverse().map(o => {
                       const orderTotal = getOrderTotal(o);
                       const isCancelled = o.status === "cancelled";
@@ -6575,7 +6661,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               );
             })()}
 
-            {activeModal === 'booking' && (<><ModalHeader title={bookType === "party" ? "Party Booking 🎉" : "Table Booking 🍽️"} onClose={() => { setActiveModal(null); setConfirmedBooking(null); }} />{confirmedBooking ? (<div style={{ textAlign: "center", padding: "30px 0" }}><div style={{ fontSize: 56, marginBottom: 16 }}>✅</div><h3 style={{ fontSize: 28, fontWeight: 800, marginBottom: 10 }}>Request Sent!</h3><button onClick={() => { setActiveModal(null); setConfirmedBooking(null); }} style={{ background: COLORS.paper2, border: 'none', padding: '12px', borderRadius: 12, width: '100%', fontWeight: 800, cursor: 'pointer' }}>Close</button></div>) : (<div style={{ display: "flex", flexDirection: "column", gap: 14 }}><input type="text" placeholder="Name" value={bookData.name} onChange={(e) => setBookData({ ...bookData, name: e.target.value })} style={inputStyle} /><input type="tel" placeholder="Phone" value={bookData.phone} onChange={(e) => setBookData({ ...bookData, phone: e.target.value })} style={inputStyle} /><div style={{ display: "flex", gap: 14 }}><input type="date" value={bookData.date} onChange={(e) => setBookData({ ...bookData, date: e.target.value })} style={inputStyle} /><input type="time" value={bookData.time} onChange={(e) => setBookData({ ...bookData, time: e.target.value })} style={inputStyle} /></div>{bookType === "table" && <select value={bookData.table} onChange={(e) => setBookData({ ...bookData, table: e.target.value })} style={inputStyle}><option value="">Table select karo</option>{Array.from({ length: 20 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Table {n}</option>)}</select>}<input type="number" placeholder="Guests" value={bookData.guests} onChange={(e) => setBookData({ ...bookData, guests: e.target.value })} style={inputStyle} /><button onClick={handleBooking} style={{ background: COLORS.copper, color: '#fff', border: 'none', borderRadius: 14, padding: '13px 20px', fontWeight: 800, cursor: 'pointer' }}>Send Request</button></div>)}</>)}
+            {activeModal === 'booking' && (<><ModalHeader title={bookType === "party" ? "Party Booking 🎉" : "Table Booking 🍽️"} onClose={() => { setActiveModal(null); setConfirmedBooking(null); }} />{confirmedBooking ? (<div style={{ textAlign: "center", padding: "30px 0" }}><div style={{ fontSize: 56, marginBottom: 16 }}>✅</div><h3 style={{ fontSize: 28, fontWeight: 800, marginBottom: 6 }}>Request Sent!</h3><div style={{ fontSize: 12.5, color: COLORS.textLight, marginBottom: 16 }}>ID: {confirmedBooking.id} · {confirmedBooking.date} at {confirmedBooking.time}</div><button onClick={() => { try { const fileName = downloadBookingReceipt(confirmedBooking, RESTAURANT); showToast(`🧾 Receipt downloaded: ${fileName}`, "success"); } catch (err) { console.error("Receipt download failed:", err); showToast("⚠️ Receipt download nahi hui", "error"); } }} style={{ background: COLORS.copper, color: '#fff', border: 'none', padding: '12px', borderRadius: 12, width: '100%', fontWeight: 800, cursor: 'pointer', marginBottom: 8 }}>🧾 Download Receipt (PDF)</button><button onClick={() => { setActiveModal(null); setConfirmedBooking(null); }} style={{ background: COLORS.paper2, border: 'none', padding: '12px', borderRadius: 12, width: '100%', fontWeight: 800, cursor: 'pointer' }}>Close</button></div>) : (<div style={{ display: "flex", flexDirection: "column", gap: 14 }}><input type="text" placeholder="Name" value={bookData.name} onChange={(e) => setBookData({ ...bookData, name: e.target.value })} style={inputStyle} /><input type="tel" placeholder="Phone" value={bookData.phone} onChange={(e) => setBookData({ ...bookData, phone: e.target.value })} style={inputStyle} /><div style={{ display: "flex", gap: 14 }}><input type="date" value={bookData.date} onChange={(e) => setBookData({ ...bookData, date: e.target.value })} style={inputStyle} /><input type="time" value={bookData.time} onChange={(e) => setBookData({ ...bookData, time: e.target.value })} style={inputStyle} /></div>{bookType === "table" && <select value={bookData.table} onChange={(e) => setBookData({ ...bookData, table: e.target.value })} style={inputStyle}><option value="">Table select karo</option>{Array.from({ length: 20 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Table {n}</option>)}</select>}<input type="number" placeholder="Guests" value={bookData.guests} onChange={(e) => setBookData({ ...bookData, guests: e.target.value })} style={inputStyle} /><button onClick={handleBooking} style={{ background: COLORS.copper, color: '#fff', border: 'none', borderRadius: 14, padding: '13px 20px', fontWeight: 800, cursor: 'pointer' }}>Send Request</button></div>)}</>)}
 
             {activeModal === 'eventBooking' && (
               <EventBookingModal
@@ -6584,7 +6670,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 defaultPhone={custPhone}
                 restaurant={RESTAURANT}
                 table={table}
-                onSaveBooking={bookEvent}
+                onSaveBooking={async (payload) => {
+                  await bookEvent(payload);
+                  setMyBookings(saveLocalBooking(payload));
+                }}
+                onUpdateLocalBooking={(updated) => setMyBookings(saveLocalBooking(updated))}
                 onAlertStaff={requestWaiter}
                 onOpenUpi={openUpiApp}
                 onToast={showToast}
@@ -10541,6 +10631,7 @@ function RestaurantApp() {
 
   // 🟢 Live: Veg Mode / hidden categories turant customers ko dikhein
   useEffect(() => {
+    if (!staffRole) return;
     let off = false;
     let unsub = () => {};
     authReady.then(() => {
@@ -10552,7 +10643,7 @@ function RestaurantApp() {
       }, (e) => console.error("appSettings listener:", e));
     }).catch(() => {});
     return () => { off = true; unsub(); };
-  }, []);
+  }, [staffRole]);
 
   // 🟢 Live menu: rate / out-of-stock turant sabko dikhe
   // 🆕 MenuMode बदलने पर मेन्यू अपडेट करें
@@ -10879,7 +10970,10 @@ const unsubBookings = !staffRole ? () => {} : onSnapshot(collection(db, "booking
   }
 };
 
-  const bookEvent = async (booking) => { await setDoc(doc(db, "bookings", booking.id), booking); };
+  const bookEvent = async (booking) => {
+    await ensureUser();
+    await setDoc(doc(db, "bookings", booking.id), booking);
+  };
 
   const cancelOrderByStaff = async (orderId) => {
     try { await updateDoc(doc(db, "orders", orderId), { status: "cancelled", cancelledAt: Date.now(), cancelledBy: "staff" }); addDoc(collection(db, "auditLogs"), { orderId, action: "cancel", by: (auth.currentUser && auth.currentUser.uid) || "", byEmail: (auth.currentUser && auth.currentUser.email) || "?", at: Date.now() }).catch(() => {});  } catch (e) { console.error(e); }

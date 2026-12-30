@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { deleteDoc, doc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
-import { DEFAULT_FEATURED_EVENT, normalizeFeaturedEvent } from "../lib/eventBooking";
+import {
+  DEFAULT_FEATURED_EVENT,
+  DEFAULT_FOOD_PREFERENCE_PRESETS,
+  normalizeFeaturedEvent,
+  parseFoodPreferenceOptions,
+} from "../lib/eventBooking";
 
 export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = false, isMobile = false, C, toast }) {
   const [filter, setFilter] = useState("all"); // all | event | party | table
@@ -68,6 +73,20 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
     } finally {
       setSaving(false);
     }
+  };
+
+  const activeFoodOptions = parseFoodPreferenceOptions(eventCfg.foodPreferenceOptions);
+  const toggleFoodPreset = (preset) => {
+    const current = parseFoodPreferenceOptions(eventCfg.foodPreferenceOptions);
+    const exists = current.some((o) => o.toLowerCase() === preset.toLowerCase());
+    const next = exists
+      ? current.filter((o) => o.toLowerCase() !== preset.toLowerCase())
+      : [...current, preset];
+    setEventCfg((p) => ({
+      ...p,
+      foodPreferenceEnabled: true,
+      foodPreferenceOptions: next.join(", "),
+    }));
   };
 
   const inputStyle = {
@@ -219,6 +238,81 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
               <label style={labelStyle}>Note</label>
               <input value={eventCfg.note} onChange={(e) => setEventCfg((p) => ({ ...p, note: e.target.value }))} style={inputStyle} />
             </div>
+
+            {/* Food Preference Section */}
+            <div style={{ gridColumn: isMobile ? "auto" : "span 3", background: C.bg, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: C.ink }}>🍽️ Food Preference</div>
+                  <div style={{ fontSize: 11, color: C.gray }}>
+                    Event booking form par customer apni food preference select kar sakega (receipt aur booking card par dikhega).
+                  </div>
+                </div>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: C.ink, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={eventCfg.foodPreferenceEnabled !== false}
+                    onChange={(e) => setEventCfg((p) => ({ ...p, foodPreferenceEnabled: e.target.checked }))}
+                  />
+                  <span>Enable on Booking Form</span>
+                </label>
+              </div>
+
+              {eventCfg.foodPreferenceEnabled !== false && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+                  <div>
+                    <label style={labelStyle}>Quick Presets (tap to add/remove)</label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {DEFAULT_FOOD_PREFERENCE_PRESETS.map((preset) => {
+                        const selected = activeFoodOptions.some((o) => o.toLowerCase() === preset.toLowerCase());
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => toggleFoodPreset(preset)}
+                            style={{
+                              padding: "5px 11px",
+                              borderRadius: 999,
+                              border: `1px solid ${selected ? "#16A34A" : C.line}`,
+                              background: selected ? C.greenLight : C.card,
+                              color: selected ? C.green : C.ink,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                              fontFamily: "inherit",
+                            }}
+                          >
+                            {selected ? "✓ " : "+ "}{preset}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 10 }}>
+                    <div>
+                      <label style={labelStyle}>Options (comma separated)</label>
+                      <input
+                        value={eventCfg.foodPreferenceOptions || ""}
+                        onChange={(e) => setEventCfg((p) => ({ ...p, foodPreferenceOptions: e.target.value }))}
+                        placeholder="Veg, Non-Veg, Both, Jain"
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Food Menu / Preference Note (optional)</label>
+                      <input
+                        value={eventCfg.foodPreferenceNote || ""}
+                        onChange={(e) => setEventCfg((p) => ({ ...p, foodPreferenceNote: e.target.value }))}
+                        placeholder="e.g. Unlimited Veg & Non-Veg starters included"
+                        style={inputStyle}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div style={{ gridColumn: isMobile ? "auto" : "span 3", display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button
                 type="button"
@@ -291,6 +385,13 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
                   Bill: ₹{Number(b.totalAmount) || 0}
                   <span style={{ fontWeight: 600, color: C.gray, fontSize: 11 }}>
                     {" "}({Number(b.pricePerGuest) > 0 ? `₹${b.pricePerGuest} × ${b.guests}` : "Free pass"})
+                  </span>
+                </div>
+              )}
+              {b.foodPreference && (
+                <div style={{ marginTop: 5 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 800, padding: "2px 9px", borderRadius: 999, background: C.greenLight, color: C.green, border: `1px solid ${C.green}` }}>
+                    🍽️ Food Pref: {b.foodPreference}
                   </span>
                 </div>
               )}
