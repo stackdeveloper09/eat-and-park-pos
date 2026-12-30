@@ -35,7 +35,7 @@ if (typeof window !== "undefined") {
 
 /* eslint-disable react-hooks/exhaustive-deps, no-unused-vars */
 
-import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
+import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo, useDeferredValue, memo } from "react";
 import { db, auth, authReady, functions } from "./firebase";
 import { isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { roundBillAmount } from "./lib/billing.js";
@@ -61,7 +61,7 @@ import CustomerHeroCard from "./customer/CustomerHeroCard";
 import DishDetailSheet from "./customer/DishDetailSheet";
 import StampPunchCard from "./customer/StampPunchCard";
 import SmartOrderTracker from "./customer/SmartOrderTracker";
-import { formatOrderShortId, getActiveCouponCandidates } from "./customer/orderTracking";
+import { formatOrderShortId, getActiveCouponCandidates, optimizeImageUrl } from "./customer/orderTracking";
 const DeliveryApp = lazy(() => import("./DeliveryApp"));
 const QRGenerator = lazy(() => import("./QRGenerator"));
 
@@ -1784,25 +1784,6 @@ const WaiterOrderPanel = memo(({ menu, table, setTable, onSubmit, onClose, onAdd
       <script>window.print();setTimeout(()=>window.close(),500)</script></body></html>`);
     w.document.close();
   };
-  const handlePrintKOTOld = (order) => {
-    const w = window.open('', '_blank', 'width=300,height=600');
-    if (!w) return;
-    const totalAmount = order.items.reduce((s, it) => s + (it.price * it.qty), 0);
-    w.document.write(`<html><head><title>KOT</title>
-      <style>body{font-family:monospace;font-size:13px;padding:12px;width:280px}
-      h2,h4{text-align:center;margin:4px 0}
-      .row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed #000}</style></head><body>
-      <h2>${RESTAURANT.name}</h2>
-      <h4>WAITER ORDER — TABLE ${(order && order.table)}</h4>
-      <p>Order: #${(order && order.id).toUpperCase()}<br/>Waiter: ${order.waiter || "-"}<br/>Customer: ${order.customer.name}</p>
-      <div style="margin-top:10px">
-        ${order.items.map(it => `<div class="row"><span>${it.qty}x ${it.name}</span><span>₹${it.price * it.qty}</span></div>`).join('')}
-      </div>
-      <div style="text-align:right;font-weight:bold;margin-top:12px;font-size:15px">Total: ₹${totalAmount}</div>
-      <p style="text-align:center;margin-top:12px;font-size:11px">— Thank You —</p>
-      <script>window.print();setTimeout(()=>window.close(),500)</script></body></html>`);
-    w.document.close();
-  };
 
   // Running Tables List Component
   const renderRunningTables = () => {
@@ -2989,6 +2970,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
   const [custExactAddress, setCustExactAddress] = useState("");
   const [notes, setNotes] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [vegOnly, setVegOnly] = useState(false);
   const [toast, setToast] = useState(null);
   const [toastType, setToastType] = useState('info');
@@ -3134,13 +3116,13 @@ useEffect(() => {
 }, [showWaiterMode]);
 
   const filteredItems = useMemo(() => {
-    const q = searchQuery.trim();
+    const q = deferredSearchQuery.trim();
     let items = q
       ? baseVisibleMenu.filter((m) => smartSearchScore(m, q) > 0)
       : baseVisibleMenu.filter((m) => resolveDisplayCategory(m) === category);
     if (q) items = [...items].sort((a, b) => smartSearchScore(b, q) - smartSearchScore(a, q));
     return items;
-  }, [baseVisibleMenu, category, searchQuery]);
+  }, [baseVisibleMenu, category, deferredSearchQuery]);
 
   let emptyReason = 'category_empty';
   if (vegOnly) emptyReason = 'veg_filtered';
@@ -4472,7 +4454,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
               {specialItems.slice(0, 6).map((item) => {
                 const qty = getCartQty(cart[item.id]);
-                const itemImg = item.image || item.imageUrl;
+                const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
                 const subtitle = [item.veg === true ? "Veg" : item.veg === false ? "Non-veg" : null, item.portion].filter(Boolean).join(" · ");
                 return (
                   <article key={item.id} style={{ minWidth: 0, border: "1px solid #EEEEEE", borderRadius: 16, background: "#fff", padding: 10, boxSizing: "border-box", boxShadow: "0 4px 14px rgba(31,31,31,0.04)" }}>
@@ -4588,7 +4570,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           {filteredItems.map((item) => {
             const qty = getCartQty(cart[item.id]);
             const fav = favorites.includes(item.id);
-            const itemImg = item.image || item.imageUrl;
+            const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
             return (
               <article key={item.id} className="ep-card" style={{ position: "relative", display: "flex", width: "100%", minWidth: 0, gap: showMenuImages ? 12 : 8, padding: showMenuImages ? 12 : "10px 12px", background: "#fff", border: "1px solid #EEEEEE", borderRadius: 16, opacity: item.available ? 1 : 0.62, alignItems: "center", color: "#1F1F1F", textAlign: "left", boxSizing: "border-box" }}>
                 {showMenuImages && (
@@ -6130,15 +6112,6 @@ function StaffView({ menu = [], orders, advanceStatus, requestPinPrompt, calls, 
     w.document.write(`<html><head><title>KOT</title><style>body{font-family:monospace;font-size:12px;padding:10px;width:260px}h2,h4{text-align:center;margin:4px 0}</style></head><body><h2>${escapeHtml(RESTAURANT.name)}</h2><h4>${(o && o.orderType) === 'parcel' ? 'PARCEL' : `TABLE ${escapeHtml((o && o.table))}`}</h4><p>Order: #${escapeHtml((o && o.id).toUpperCase())}<br/>Customer: ${escapeHtml(order.customer.name)}</p>${itemsHtml}<div style="text-align:right;font-weight:bold;margin-top:10px">Total: ₹${totalAmount}</div><script>window.print();setTimeout(()=>window.close(),500)</script></body></html>`);
     w.document.close();
   };
-  const handlePrintReceiptOld = (order) => {
-    const w = window.open('', '_blank', 'width=300,height=600');
-    if (!w) return;
-    const kots = order.kots?.length ? order.kots : [{ kotNumber: 1, items: order.items }];
-    const itemsHtml = kots.map(kot => `<div style="margin-top:10px;border-top:1px dashed #000;padding-top:6px"><strong>KOT #${kot.kotNumber}${kot.isRunning ? ' (RUNNING)' : ''}</strong>${kot.items.map(it => `<div>${it.qty}x ${it.name}</div>`).join('')}</div>`).join('');
-    const totalAmount = order.items.reduce((s, it) => s + (it.price * it.qty), 0) + (order.deliveryFee || 0) - (order.loyaltyDiscount || 0);
-    w.document.write(`<html><head><title>KOT</title><style>body{font-family:monospace;font-size:12px;padding:10px;width:260px}h2,h4{text-align:center;margin:4px 0}</style></head><body><h2>${RESTAURANT.name}</h2><h4>${(order && order.orderType) === 'parcel' ? 'PARCEL' : `TABLE ${(order && order.table)}`}</h4><p>Order: #${(order && order.id).toUpperCase()}<br/>Customer: ${order.customer.name}</p>${itemsHtml}<div style="text-align:right;font-weight:bold;margin-top:10px">Total: ₹${totalAmount}</div><script>window.print();setTimeout(()=>window.close(),500)</script></body></html>`);
-    w.document.close();
-  };
 
   // 🧾 OPEN BILL EDITOR
   const openBillEditor = (order) => {
@@ -7450,7 +7423,10 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
         calls++;
         if (!(key in cache)) {
           try {
-            const r = await fetch("/api/image?q=" + encodeURIComponent(key));
+            const authToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+            const r = await fetch("/api/image?q=" + encodeURIComponent(key), {
+              headers: authToken ? { Authorization: "Bearer " + authToken } : {},
+            });
             const d = await r.json();
             cache[key] = d.url || "";
           } catch (e) { cache[key] = ""; }

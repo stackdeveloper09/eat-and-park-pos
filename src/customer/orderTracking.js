@@ -14,6 +14,20 @@ export const WAITER_QUICK_ACTIONS = [
   { id: "bill", label: "Bill laao", icon: "🧾", reason: "Bill requested at table" },
 ];
 
+export function optimizeImageUrl(url, width = 480) {
+  if (typeof url !== "string" || !url.trim()) return "";
+  const trimmed = url.trim();
+  if (!trimmed.includes("res.cloudinary.com/") || !trimmed.includes("/image/upload/")) {
+    return trimmed;
+  }
+  const marker = "/image/upload/";
+  const idx = trimmed.indexOf(marker);
+  const after = trimmed.slice(idx + marker.length);
+  if (/^(f_auto|q_auto|w_\d+|c_)/.test(after)) return trimmed;
+  const safeWidth = Number.isInteger(width) && width > 0 ? Math.min(1200, width) : 480;
+  return `${trimmed.slice(0, idx + marker.length)}f_auto,q_auto,w_${safeWidth},c_limit/${after}`;
+}
+
 export function formatOrderShortId(id, orderNumber) {
   if (orderNumber != null && String(orderNumber).trim() !== "") {
     return `#${String(orderNumber).trim().replace(/^#/, "")}`;

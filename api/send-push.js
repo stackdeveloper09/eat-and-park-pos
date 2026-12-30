@@ -45,6 +45,36 @@ function sanitizeId(value) {
   return String(value || "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
 }
 
+const RATE_WINDOW_MS = 60_000;
+const MAX_PUSH_PER_WINDOW = 20;
+const MAX_RATE_KEYS = 500;
+const pushWindows = new Map();
+
+function allowPushRequest(uid) {
+  const now = Date.now();
+  for (const [key, entry] of pushWindows) {
+    if (now - entry.startedAt >= RATE_WINDOW_MS) pushWindows.delete(key);
+  }
+  const existing = pushWindows.get(uid);
+  if (!existing || now - existing.startedAt >= RATE_WINDOW_MS) {
+    if (pushWindows.size >= MAX_RATE_KEYS) {
+      const oldestKey = pushWindows.keys().next().value;
+      if (oldestKey !== undefined) pushWindows.delete(oldestKey);
+    }
+    pushWindows.set(uid, { startedAt: now, count: 1 });
+    return true;
+  }
+  if (existing.count >= MAX_PUSH_PER_WINDOW) return false;
+  existing.count += 1;
+  return true;
+}
+
+function sanitizeRelativeUrl(value) {
+  const raw = String(value || "").trim().slice(0, 300);
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return "/";
+  return raw;
+}
+
 function sanitizeRole(value) {
   const role = String(value || "").trim().toLowerCase();
   if (role === "admin" || role === "staff" || role === "vendor") return role;
@@ -81,12 +111,16 @@ export default async function handler(req, res) {
     return res.status(401).json({ success: false, error: "Invalid or expired auth token." });
   }
 
+  if (!allowPushRequest(decodedToken.uid)) {
+    return res.status(429).json({ success: false, error: "Too many notification requests." });
+  }
+
   const payload = parseBody(req.body);
   const targetRole = sanitizeRole(payload.targetRole);
   const targetId = sanitizeId(payload.targetId);
   const title = String(payload.title || "").trim().slice(0, 120);
   const body = String(payload.body || "").trim().slice(0, 500);
-  const url = String(payload.url || "/").trim().slice(0, 300) || "/";
+  const url = sanitizeRelativeUrl(payload.url);
 
   if (!targetRole || !targetId || !title) {
     return res.status(400).json({
@@ -124,7 +158,10 @@ export default async function handler(req, res) {
     if (targetRole === "vendor" && !isActiveStaff) {
       return res.status(403).json({ success: false, error: "Forbidden" });
     }
-    if ((targetRole === "admin" || targetRole === "staff") && !isActiveStaff && !isVendorCaller) {
+    if (targetRole === "staff" && !isActiveStaff) {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+    if (targetRole === "admin" && !isActiveStaff && !(isVendorCaller && targetId === "all")) {
       return res.status(403).json({ success: false, error: "Forbidden" });
     }
 

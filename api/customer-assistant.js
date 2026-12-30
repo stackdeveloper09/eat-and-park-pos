@@ -87,7 +87,10 @@ function allowRequest(uid) {
   }
   const previous = requestWindows.get(uid);
   if (!previous || now - previous.startedAt >= REQUEST_WINDOW_MS) {
-    if (requestWindows.size >= 1000) return false;
+    if (requestWindows.size >= 1000) {
+      const oldestKey = requestWindows.keys().next().value;
+      if (oldestKey !== undefined) requestWindows.delete(oldestKey);
+    }
     requestWindows.set(uid, { startedAt: now, count: 1 });
     return true;
   }

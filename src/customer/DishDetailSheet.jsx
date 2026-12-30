@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import { DISH_PREFERENCE_CHIPS, hasInstructionChip, toggleInstructionChip } from "./orderTracking";
+import { DISH_PREFERENCE_CHIPS, hasInstructionChip, optimizeImageUrl, toggleInstructionChip } from "./orderTracking";
 
 const DishDetailSheet = memo(function DishDetailSheet({
   item,
@@ -29,7 +29,7 @@ const DishDetailSheet = memo(function DishDetailSheet({
 
   if (!item) return null;
 
-  const imgSrc = item.image || item.imageUrl;
+  const imgSrc = optimizeImageUrl(item.image || item.imageUrl, 720);
   const unavailable = item.available === false;
   const totalPreview = displayPrice * selectedQty;
 

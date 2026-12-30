@@ -34,7 +34,7 @@ export default defineConfig({
   },
   build: {
     target: 'esnext',
-    sourcemap: true,
+    sourcemap: false,
     minify: 'esbuild',
     manifest: 'vite-manifest.json',
     rollupOptions: {

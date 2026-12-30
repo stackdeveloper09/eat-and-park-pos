@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <script src="https://upload-widget.cloudinary.com/global/all.js" async></script>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -17,8 +16,8 @@
 
     <title>Eat & Park Restaurant</title>
 
-    <!-- ⚠️ Cloudinary Widget — async NAHI lagana, warna window.cloudinary undefined rahega -->
-    <script src="https://upload-widget.cloudinary.com/latest/global/all.js"></script>
+    <!-- Cloudinary Widget loaded async (ImageUploadButton polls window.cloudinary) -->
+    <script src="https://upload-widget.cloudinary.com/latest/global/all.js" defer></script>
 
     <!-- PWA -->
     <link rel="manifest" href="/manifest.json">

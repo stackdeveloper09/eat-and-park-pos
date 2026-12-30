@@ -1357,13 +1357,37 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /feedback/{id} {
-      allow create: if isStaff() || signedIn();
+      function validFeedback(d) {
+        return d.keys().hasAll(['rating', 'createdAt'])
+          && d.keys().hasOnly([
+            'orderId', 'table', 'rating', 'comment', 'items',
+            'customer', 'phone', 'waiter', 'createdAt'
+          ])
+          && d.rating is number && d.rating >= 1 && d.rating <= 5
+          && d.createdAt is int
+          && (!('orderId' in d) || (d.orderId is string && d.orderId.size() <= 64))
+          && (!('table' in d) || d.table == null || d.table is int || (d.table is string && d.table.size() <= 20))
+          && (!('comment' in d) || (d.comment is string && d.comment.size() <= 1000))
+          && (!('items' in d) || (d.items is list && d.items.size() <= 80))
+          && (!('customer' in d) || (d.customer is string && d.customer.size() <= 100))
+          && (!('phone' in d) || (d.phone is string && d.phone.size() <= 20))
+          && (!('waiter' in d) || (d.waiter is string && d.waiter.size() <= 80));
+      }
+      allow create: if (isStaff() || signedIn()) && validFeedback(request.resource.data);
       allow read: if isAdmin();
     }
 
     match /couponUsage/{id} {
+      function validCouponUsage(d) {
+        return d.keys().hasAll(['code', 'orderId', 'usedAt'])
+          && d.keys().hasOnly(['code', 'orderId', 'phone', 'usedAt'])
+          && d.code is string && d.code.size() > 0 && d.code.size() <= 40
+          && d.orderId is string && d.orderId.size() > 0 && d.orderId.size() <= 64
+          && (!('phone' in d) || (d.phone is string && d.phone.size() <= 20))
+          && d.usedAt is int;
+      }
       allow read: if isAdmin();
-      allow create: if signedIn();
+      allow create: if signedIn() && validCouponUsage(request.resource.data);
       allow update, delete: if isAdmin();
     }
 

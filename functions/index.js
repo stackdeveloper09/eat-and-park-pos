@@ -735,7 +735,7 @@ exports.deleteStaffAccount = functions.https.onCall(async (data, context) => {
 exports.completeStaffPasswordChange = functions.https.onCall(async (data, context) => {
   try {
     if (!context.auth) {
-      throw new VendorHttpsError("unauthenticated", "Login required.");
+      throw new functions.https.HttpsError("unauthenticated", "Login required.");
     }
 
     const newPassword = data && data.newPassword;

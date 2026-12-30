@@ -6,6 +6,7 @@ import {
   getRestaurantOpenStatus,
   getTrackingSteps,
   hasInstructionChip,
+  optimizeImageUrl,
   toggleInstructionChip,
 } from "./orderTracking";
 
@@ -81,5 +82,15 @@ describe("customer orderTracking helpers", () => {
       "2026-12-30",
     );
     expect(unlocked[0]).toMatchObject({ code: "SAVE20", eligible: true, reason: "" });
+  });
+
+  test("optimizeImageUrl injects WebP/auto quality transforms for Cloudinary URLs only", () => {
+    expect(optimizeImageUrl("https://res.cloudinary.com/nnddxvcn/image/upload/v123/dish.jpg", 400))
+      .toBe("https://res.cloudinary.com/nnddxvcn/image/upload/f_auto,q_auto,w_400,c_limit/v123/dish.jpg");
+    expect(optimizeImageUrl("https://res.cloudinary.com/nnddxvcn/image/upload/f_auto,q_auto/v123/dish.jpg"))
+      .toBe("https://res.cloudinary.com/nnddxvcn/image/upload/f_auto,q_auto/v123/dish.jpg");
+    expect(optimizeImageUrl("https://example.com/photo.jpg"))
+      .toBe("https://example.com/photo.jpg");
+    expect(optimizeImageUrl("")).toBe("");
   });
 });
