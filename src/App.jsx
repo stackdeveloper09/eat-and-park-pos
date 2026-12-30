@@ -3281,23 +3281,55 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
   const [myLoyalty, setMyLoyalty] = useState(null);
   const [stampRewardThreshold, setStampRewardThreshold] = useState(DEFAULT_STAMP_REWARD_THRESHOLD);
   useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, "settings", "customerLoyalty"),
+      (snap) => {
+        setStampRewardThreshold(normalizeStampRewardThreshold(
+          snap.exists() ? snap.data().stampRewardThreshold : DEFAULT_STAMP_REWARD_THRESHOLD,
+        ));
+      },
+      () => {},
+    );
+    return () => unsub();
+  }, []);
+  useEffect(() => {
     const _p = HX.cleanPhone(custPhone);
     if (!HX.isValidPhone(_p)) { setMyLoyalty(null); return; }
-    let off = false;
-    Promise.all([
-      getDoc(doc(db, "loyaltyUsers", _p)),
-      getDoc(doc(db, "customers", _p)),
-      getDoc(doc(db, "settings", "customerLoyalty")).catch(() => null),
-    ]).then(([loyaltySnap, customerSnap, rewardSettingsSnap]) => {
-      if (off) return;
-      const loyalty = loyaltySnap.exists() ? loyaltySnap.data() : {};
-      const customer = customerSnap.exists() ? customerSnap.data() : {};
-      setMyLoyalty(loyaltySnap.exists() || customerSnap.exists() ? { ...loyalty, ...customer, phone: _p } : null);
-      setStampRewardThreshold(normalizeStampRewardThreshold(
-        rewardSettingsSnap?.exists() ? rewardSettingsSnap.data().stampRewardThreshold : DEFAULT_STAMP_REWARD_THRESHOLD,
-      ));
-    }).catch(() => {});
-    return () => { off = true; };
+    let loyaltyData = null;
+    let customerData = null;
+    const syncMyLoyalty = () => {
+      if (loyaltyData || customerData) {
+        setMyLoyalty({ ...(loyaltyData || {}), ...(customerData || {}), phone: _p });
+      } else {
+        setMyLoyalty(null);
+      }
+    };
+    const unsubLoyalty = onSnapshot(
+      doc(db, "loyaltyUsers", _p),
+      (snap) => {
+        loyaltyData = snap.exists() ? snap.data() : null;
+        syncMyLoyalty();
+      },
+      () => {
+        loyaltyData = null;
+        syncMyLoyalty();
+      },
+    );
+    const unsubCustomer = onSnapshot(
+      doc(db, "customers", _p),
+      (snap) => {
+        customerData = snap.exists() ? snap.data() : null;
+        syncMyLoyalty();
+      },
+      () => {
+        customerData = null;
+        syncMyLoyalty();
+      },
+    );
+    return () => {
+      unsubLoyalty();
+      unsubCustomer();
+    };
   }, [custPhone]);
   const activePhone = HX.cleanPhone(custPhone);
   const stampCount = Number(myLoyalty?.stamps) || 0;

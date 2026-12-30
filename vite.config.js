@@ -23,7 +23,7 @@ export default defineConfig({
         globIgnores: ['**/node_modules/**/*', 'firebase-messaging-sw.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/firebase-messaging-sw\.js$/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /^\/firebase-messaging-sw\.js$/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,

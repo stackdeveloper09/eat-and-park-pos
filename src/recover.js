@@ -20,16 +20,23 @@ export function isChunkLoadError(err) {
 
 async function clearAppCachesAndUpdateSW() {
   try {
-    if ("serviceWorker" in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((reg) => reg.update().catch(() => {})));
-    }
     if ("caches" in window) {
       const names = await caches.keys();
       await Promise.all(
         names
           .filter((name) => /workbox|eat-and-park-shell|precache/i.test(name))
           .map((name) => caches.delete(name).catch(() => {})),
+      );
+    }
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        regs.map(async (reg) => {
+          try {
+            await reg.update();
+            if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+          } catch (_) {}
+        }),
       );
     }
   } catch (e) { console.warn("[recover] cache clear failed:", e); }
@@ -99,12 +106,26 @@ function showRuntimeBanner(message) {
 }
 
 if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (e) => {
+    e.preventDefault();
+    showRuntimeBanner("Naya update load ho raha hai...");
+    tryRecover(e.payload || "Failed to fetch dynamically imported module");
+  });
   window.addEventListener("error", (e) => {
-    tryRecover(e.error || e.message);
-    showRuntimeBanner("Kuch galat hua. Page ab bhi chalega; dobara try karein.");
+    const err = e.error || e.message;
+    tryRecover(err);
+    showRuntimeBanner(
+      isChunkLoadError(err)
+        ? "Naya update load ho raha hai..."
+        : "Kuch galat hua. Page ab bhi chalega; dobara try karein."
+    );
   });
   window.addEventListener("unhandledrejection", (e) => {
     tryRecover(e.reason);
-    showRuntimeBanner("Network ya app action fail hua. Dobara try karein.");
+    showRuntimeBanner(
+      isChunkLoadError(e.reason)
+        ? "Naya update load ho raha hai..."
+        : "Network ya app action fail hua. Dobara try karein."
+    );
   });
 }
