@@ -2,12 +2,7 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, setPersistence, browserLocalPersistence, onAuthStateChanged } from "firebase/auth";
 import { getFunctions } from "firebase/functions";
-import {
-  initializeFirestore,
-  memoryLocalCache,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-} from "firebase/firestore";
+import { initializeFirestore, memoryLocalCache } from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -27,22 +22,13 @@ export const persistenceReady = setPersistence(auth, browserLocalPersistence).ca
   console.error("Auth persistence error:", error);
 });
 
-// Enable multi-tab IndexedDB offline persistence with safe fallback to memory cache
-// for restricted environments (e.g., private browsing where IndexedDB is unavailable).
-let firestore;
-try {
-  firestore = initializeFirestore(app, {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
-  });
-} catch (error) {
-  console.warn("Firestore IndexedDB persistence unavailable; using memory cache:", error);
-  firestore = initializeFirestore(app, {
-    localCache: memoryLocalCache(),
-  });
-}
-export const db = firestore;
+// Use isolated per-tab memory cache so multi-tab anonymous/customer sessions on "/"
+// never desync Staff/Admin Auth tokens over a shared IndexedDB WebChannel (fixes
+// "REST 200 OK; SDK WebChannel blocked" permission-denied errors on login).
+// Do NOT switch back to persistentMultipleTabManager() while Auth shares origin state.
+export const db = initializeFirestore(app, {
+  localCache: memoryLocalCache(),
+});
 
 // authReady promise — App.js isko await karta hai
 export const authReady = new Promise((resolve) => {
