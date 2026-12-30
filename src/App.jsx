@@ -3340,7 +3340,6 @@ const myActiveOrders = orders.filter(o => myOrderIds.includes(o.id) && o.takenBy
   const myOrders = [...pastOrders.filter(p => !orders.some(o => o.id === p.id)), ...orders.filter(o => myOrderIds.includes(o.id))].sort((a, b) => a.createdAt - b.createdAt);
   const myCoinLogs = coinHistory.filter(c => c.phone === custPhone);
   const cartQrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`upi://pay?pa=${RESTAURANT.upiId}&pn=${encodeURIComponent(RESTAURANT.name)}&am=${finalTotal}&cu=INR`)}`;
-  const loyaltyQrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`upi://pay?pa=${RESTAURANT.upiId}&pn=${encodeURIComponent(RESTAURANT.name)}&am=999&cu=INR`)}`;
 
   const toastTimerRef = useRef(null);
 
@@ -4994,7 +4993,6 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             rewardAvailable={stampRewardAvailable}
             isLoggedIn={isLoggedIn}
             noteAdded={notes.includes("Redeem Stamp Reward")}
-            variant="home"
             onToggleRedeem={() => {
               const note = "Redeem Stamp Reward";
               setNotes((previous) => previous.includes(note)

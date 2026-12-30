@@ -233,7 +233,6 @@ const WalletCreditsView = memo(function WalletCreditsView({
           threshold={stampThreshold}
           rewardAvailable={stampRewardAvailable}
           isLoggedIn={isLoggedIn}
-          variant="home"
           onOrderNow={onClose}
         />
       </div>
