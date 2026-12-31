@@ -242,4 +242,56 @@ describe("customer assistant Vercel API", () => {
       { type: "open_cart" },
     ]);
   });
+
+  it("guarantees a Table Booking action button when customer asks to book a table even if model omits it", async () => {
+    const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const kid = `customer-ai-book-${Date.now()}`;
+    const publicPem = keys.publicKey.export({ type: "spki", format: "pem" }).toString();
+    const projectId = "customer-assistant-book-test";
+    const token = signJwt({
+      aud: projectId,
+      iss: `https://securetoken.google.com/${projectId}`,
+      sub: `customer-book-${Date.now()}`,
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    }, kid, keys);
+    vi.stubEnv("FIREBASE_PROJECT_ID", projectId);
+    vi.stubEnv("GEMINI_API_KEY", "test-customer-gemini-key");
+
+    vi.stubGlobal("fetch", vi.fn(async (input) => {
+      const url = new URL(input);
+      if (url.href.startsWith("https://www.googleapis.com/robot/v1/metadata/x509/")) {
+        return Response.json({ [kid]: publicPem });
+      }
+      if (url.hostname === "generativelanguage.googleapis.com") {
+        return Response.json({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  reply: "Table book karne ke liye niche diye gaye button par click karein!",
+                  actions: [],
+                }),
+              }],
+            },
+          }],
+        });
+      }
+      throw new Error(`Unexpected request: ${url.href}`);
+    }));
+
+    const response = createResponse();
+    await customerAssistantHandler({
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: {
+        message: "Mujhe table book karna hai",
+        menu: [{ id: "samosa", name: "Veg Samosa", category: "Snacks", price: 30, veg: true, available: true }],
+        restaurant: { name: "Eat & Park", location: "Girja More, Arrah" },
+      },
+    }, response);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.actions).toEqual([{ type: "open_booking", bookingType: "table" }]);
+  });
 });

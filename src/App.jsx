@@ -3032,6 +3032,7 @@ function CustomerAIAssistant({
     color: "#F8F3EB",
     boxShadow: "0 22px 70px rgba(0,0,0,.5)",
     fontFamily: "Poppins, system-ui, sans-serif",
+    textAlign: "left",
   };
 
   const renderNavPill = (index, action, label, accent = false) => (
@@ -3060,8 +3061,11 @@ function CustomerAIAssistant({
       {open && (
         <section id="ep-customer-ai-drawer" className="ep-customer-ai" role="dialog" aria-modal="false" aria-label="Eat & Park Customer AI Assistant" style={shellStyle}>
           <style>{`
-            .ep-customer-ui .ep-customer-ai input { min-height: 44px !important; height: 44px !important; background: #1B1B1B !important; color: #F8F3EB !important; border: 1px solid #554832 !important; }
-            .ep-customer-ui .ep-customer-ai input::placeholder { color: #B7AA96 !important; }
+            #ep-customer-ai-drawer, #ep-customer-ai-drawer * { box-sizing: border-box; text-align: left; }
+            #ep-customer-ai-drawer button, #ep-customer-ai-drawer a { text-align: center; }
+            #ep-customer-ai-drawer input:not([type="checkbox"]):not([type="radio"]) { min-height: 44px !important; height: 44px !important; background: #1B1B1B !important; color: #F8F3EB !important; border: 1px solid #554832 !important; border-radius: 10px !important; color-scheme: dark; text-align: left !important; }
+            #ep-customer-ai-drawer input::placeholder { color: #B7AA96 !important; }
+            #ep-customer-ai-drawer input:focus { outline: 2px solid #F97316 !important; outline-offset: 0; border-color: #F97316 !important; }
           `}</style>
           <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "12px 14px", borderBottom: "1px solid #3B3022", background: "linear-gradient(135deg,#1C1712,#111111)" }}>
             <div style={{ minWidth: 0 }}>

@@ -422,6 +422,23 @@ export default async function handler(req, res) {
       if (verifiedPhones.has(phone)) actionsByKey.set(`call:${phone}`, { type: "call_restaurant", phone });
     }
   });
+  const intentText = `${message} ${reply}`.toLowerCase();
+  if (/table\s*book|book\s*(a\s*)?table|reserve|reservation|table\s*reserve|table\s*chahiye/.test(intentText)
+    && !actionsByKey.has("booking:table")) {
+    actionsByKey.set("booking:table", { type: "open_booking", bookingType: "table" });
+  }
+  if (/party\s*book|book\s*(a\s*)?party|birthday\s*party|anniversary/.test(intentText)
+    && !actionsByKey.has("booking:party")) {
+    actionsByKey.set("booking:party", { type: "open_booking", bookingType: "party" });
+  }
+  if (/order\s*status|track\s*order|mera\s*order|kaha\s*pahuncha|kahan\s*pahuncha/.test(intentText)
+    && !actionsByKey.has("open_orders")) {
+    actionsByKey.set("open_orders", { type: "open_orders" });
+  }
+  if (/(call|phone|contact).*(restaurant|hotel|number)|niche.*call/.test(intentText)
+    && phones.length > 0 && ![...actionsByKey.keys()].some((k) => k.startsWith("call:"))) {
+    actionsByKey.set(`call:${phones[0]}`, { type: "call_restaurant", phone: phones[0] });
+  }
   const actions = [...actionsByKey.values()].slice(0, MAX_ACTIONS);
   const suggestions = actions
     .filter((action) => action.type === "add_item")
