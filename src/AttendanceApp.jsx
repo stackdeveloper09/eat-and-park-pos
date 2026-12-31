@@ -349,8 +349,17 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     [advanceRecords, legacyAdvanceRecords, uidAdvanceRecords],
   );
   const payrollAdvanceHistory = useMemo(
-    () => [...payrollAdvanceRecords, ...legacyPayrollAdvanceRecords],
-    [payrollAdvanceRecords, legacyPayrollAdvanceRecords],
+    () => {
+      const seen = new Set();
+      return [...advanceHistory, ...payrollAdvanceRecords, ...legacyPayrollAdvanceRecords].filter((advance) => {
+        if (!advance?.id) return true;
+        const key = `${advance.collectionName || "adv"}_${advance.id}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    },
+    [advanceHistory, payrollAdvanceRecords, legacyPayrollAdvanceRecords],
   );
   const overlappingLeaveRequests = leaveRequests.filter((leave) => (
     ["pending", "approved"].includes(String(leave.status || "").toLowerCase())

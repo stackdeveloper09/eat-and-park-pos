@@ -71,6 +71,20 @@ describe("staff salary", () => {
     });
   });
 
+  test("deducts Dec 31 advance once even if duplicated across queries and supports legacy month fallback", () => {
+    const dec31 = { id: "adv1", collectionName: "advances", amount: 1000, date: "2026-12-31", status: "Approved" };
+    const legacy = { id: "adv2", collectionName: "staffAdvances", amount: 500, month: "2026-12", status: "approved" };
+    expect(getSalaryAdvanceBreakdown([dec31, { ...dec31 }, legacy], "2026-12")).toEqual({
+      currentMonth: 1500,
+      nextMonthFirstTwelveDays: 0,
+    });
+  });
+
+  test("uses IST date when falling back to createdAt around midnight on the 13th", () => {
+    // 2026-12-12T19:00:00Z is 2026-12-13 00:30 AM IST -> belongs to 2026-12 payroll
+    expect(getAdvancePayrollMonth({ createdAt: "2026-12-12T19:00:00.000Z" })).toBe("2026-12");
+  });
+
   test("uses the 13th through the following 12th as the salary advance range", () => {
     expect(getSalaryAdvanceDateRange("2026-11")).toEqual({
       startDate: "2026-11-13",

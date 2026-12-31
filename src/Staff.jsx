@@ -1327,18 +1327,23 @@ export default function Staff({ C, isMobile }) {
           rejectedAt: Date.now(),
           adminNote: (advanceNoteDrafts[advance.id] || "").trim(),
         };
-      const batch = writeBatch(db);
-      batch.update(doc(db, advance.collectionName, advance.id), update);
-      batch.set(doc(collection(db, "notifications")), {
-        userId: getStaffId(advance),
-        title: `Advance ${status.toLowerCase()}`,
-        message: status === "Approved"
-          ? `Your advance request for ${formatCurrency(Number(advance.amount || 0))} was approved.`
-          : `Your advance request was rejected.${update.adminNote ? ` Admin note: ${update.adminNote}` : ""}`,
-        read: false,
-        createdAt: Date.now(),
-      });
-      await batch.commit();
+      await updateDoc(doc(db, advance.collectionName, advance.id), update);
+      const canonicalStaffId = resolveCanonicalStaffId(getStaffId(advance));
+      if (canonicalStaffId && membersById.has(canonicalStaffId)) {
+        try {
+          await setDoc(doc(collection(db, "notifications")), {
+            userId: canonicalStaffId,
+            title: `Advance ${status.toLowerCase()}`,
+            message: status === "Approved"
+              ? `Your advance request for ${formatCurrency(Number(advance.amount || 0))} was approved.`
+              : `Your advance request was rejected.${update.adminNote ? ` Admin note: ${update.adminNote}` : ""}`,
+            read: false,
+            createdAt: Date.now(),
+          });
+        } catch (notifError) {
+          console.warn("Advance notification skipped:", notifError);
+        }
+      }
     } catch (error) {
       reportError(`Advance ${status === "Approved" ? "approve" : "reject"} nahi hua`, error);
     } finally {
@@ -1369,7 +1374,7 @@ export default function Staff({ C, isMobile }) {
         staffName: displayStaffName(member),
         amount,
         date: advanceForm.date,
-        month: advanceForm.date.slice(0, 7),
+        month: getAdvancePayrollMonth({ date: advanceForm.date }),
         note,
         reason: note || "Manual advance",
         source: "manual",
@@ -1828,7 +1833,7 @@ export default function Staff({ C, isMobile }) {
       attendanceForm.date,
       attendanceForm.status,
       attendanceForm.checkInTime,
-      { autoHalfDay: Boolean(attendanceForm.checkInTime) },
+      { autoHalfDay: false },
     );
   };
 

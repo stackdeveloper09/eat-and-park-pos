@@ -75,9 +75,16 @@ export function getAdvancePayrollMonth(advance) {
       ? new Date(createdAt)
       : null;
   if (!createdDate || Number.isNaN(createdDate.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(createdDate);
+  const partMap = Object.fromEntries(parts.map(({ type, value }) => [type, Number(value)]));
   const payrollMonth = new Date(Date.UTC(
-    createdDate.getUTCFullYear(),
-    createdDate.getUTCMonth() - (createdDate.getUTCDate() <= 12 ? 1 : 0),
+    partMap.year,
+    partMap.month - 1 - (partMap.day <= 12 ? 1 : 0),
     1,
   ));
   return `${payrollMonth.getUTCFullYear()}-${String(payrollMonth.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -104,17 +111,26 @@ export function getSalaryAdvanceBreakdown(advances, salaryMonth) {
 
   const { startDate, endDate } = getSalaryAdvanceDateRange(salaryMonth);
   const nextMonth = endDate.slice(0, 7);
+  const seen = new Set();
   return advances.reduce((totals, advance) => {
+    if (!advance || typeof advance !== "object") return totals;
+    if (advance.id) {
+      const dedupeKey = `${advance.collectionName || "adv"}_${advance.id}`;
+      if (seen.has(dedupeKey)) return totals;
+      seen.add(dedupeKey);
+    }
     if (String(advance.status || "").toLowerCase() !== "approved") return totals;
     const amount = Number(advance.amount || 0);
     if (!Number.isFinite(amount) || amount < 0) return totals;
 
-    if (!isValidDateKey(advance.date)
-      || getAdvancePayrollMonth(advance) !== salaryMonth
-      || advance.date < startDate
-      || advance.date > endDate) return totals;
-    if (advance.date.startsWith(nextMonth)) totals.nextMonthFirstTwelveDays += amount;
-    else totals.currentMonth += amount;
+    if (getAdvancePayrollMonth(advance) !== salaryMonth) return totals;
+    if (isValidDateKey(advance.date)) {
+      if (advance.date < startDate || advance.date > endDate) return totals;
+      if (advance.date.startsWith(nextMonth)) totals.nextMonthFirstTwelveDays += amount;
+      else totals.currentMonth += amount;
+      return totals;
+    }
+    totals.currentMonth += amount;
     return totals;
   }, { currentMonth: 0, nextMonthFirstTwelveDays: 0 });
 }
