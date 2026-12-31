@@ -159,4 +159,87 @@ describe("customer assistant Vercel API", () => {
     expect(response.statusCode).toBe(401);
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it("passes live offers, coupons, orders, loyalty context and allow-lists safe interactive actions", async () => {
+    const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const kid = `customer-ai-rich-${Date.now()}`;
+    const publicPem = keys.publicKey.export({ type: "spki", format: "pem" }).toString();
+    const projectId = "customer-assistant-rich-test";
+    const token = signJwt({
+      aud: projectId,
+      iss: `https://securetoken.google.com/${projectId}`,
+      sub: `customer-rich-${Date.now()}`,
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    }, kid, keys);
+    vi.stubEnv("FIREBASE_PROJECT_ID", projectId);
+    vi.stubEnv("GEMINI_API_KEY", "test-customer-gemini-key");
+
+    let sentContext;
+    vi.stubGlobal("fetch", vi.fn(async (input, options) => {
+      const url = new URL(input);
+      if (url.href.startsWith("https://www.googleapis.com/robot/v1/metadata/x509/")) {
+        return Response.json({ [kid]: publicPem });
+      }
+      if (url.hostname === "generativelanguage.googleapis.com") {
+        const request = JSON.parse(options.body);
+        sentContext = JSON.parse(request.contents.at(-1).parts[0].text);
+        return Response.json({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  reply: "SAVE10 coupon lagao aur cart check karo!",
+                  actions: [
+                    { type: "apply_coupon", code: "save10" },
+                    { type: "apply_coupon", code: "FAKE99" },
+                    { type: "remove_item", id: "paneer" },
+                    { type: "remove_item", id: "not-in-cart" },
+                    { type: "filter_menu", veg: "veg", query: "Paneer" },
+                    { type: "open_booking", bookingType: "party" },
+                    { type: "open_events" },
+                    { type: "call_restaurant", phone: "7303267750" },
+                    { type: "call_restaurant", phone: "9999999999" },
+                    { type: "open_cart" },
+                  ],
+                }),
+              }],
+            },
+          }],
+        });
+      }
+      throw new Error(`Unexpected request: ${url.href}`);
+    }));
+
+    const response = createResponse();
+    await customerAssistantHandler({
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: {
+        message: "Koi coupon hai aur party book karni hai",
+        menu: [{ id: "paneer", name: "Paneer Tikka", category: "Tandoor", price: 240, flashPrice: 199, veg: true, available: true }],
+        offers: [{ title: "Happy Hour", desc: "10% off drinks" }],
+        coupons: [{ code: "SAVE10", discount: 10, min: 200, active: true }],
+        activeOrders: [{ id: "ord1", status: "preparing", orderType: "parcel", total: 240, itemsSummary: "1× Paneer Tikka" }],
+        loyaltySummary: { loggedIn: true, coins: 120, tier: "Silver", discountPct: 5, stamps: 4, stampTarget: 10, rewardUnlocked: false, isVip: false },
+        cartSummary: { items: [{ id: "paneer", name: "Paneer Tikka", quantity: 1, variant: "", lineTotal: 199 }], subtotal: 199, finalTotal: 209 },
+        restaurant: { name: "Eat & Park", location: "Girja More, Arrah", phones: ["7303267750"], parcelOpenNow: true, hasActiveEvent: false },
+      },
+    }, response);
+
+    expect(response.statusCode).toBe(200);
+    expect(sentContext.menu[0].flashPrice).toBe(199);
+    expect(sentContext.offers).toEqual([{ title: "Happy Hour", description: "10% off drinks" }]);
+    expect(sentContext.coupons).toEqual([{ code: "SAVE10", discountPct: 10, minOrder: 200 }]);
+    expect(sentContext.activeOrders[0].status).toBe("preparing");
+    expect(sentContext.loyaltySummary).toMatchObject({ loggedIn: true, coins: 120, tier: "Silver", stampTarget: 10 });
+    expect(response.body.actions).toEqual([
+      { type: "apply_coupon", code: "SAVE10" },
+      { type: "remove_item", id: "paneer" },
+      { type: "filter_menu", veg: "veg", query: "Paneer" },
+      { type: "open_booking", bookingType: "party" },
+      { type: "call_restaurant", phone: "7303267750" },
+      { type: "open_cart" },
+    ]);
+  });
 });
