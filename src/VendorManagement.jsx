@@ -59,6 +59,7 @@ import {
 } from "./lib/vendorRateStore";
 import VendorReceiptButton, { RateSpikeBadge } from "./features/VendorQuickReceipts";
 import RecipeInventoryTools from "./features/RecipeInventoryTools";
+import "./AdminShell.css";
 import "./VendorManagement.css";
 
 const todayKey = () => {
@@ -2579,24 +2580,35 @@ export default function VendorManagement({
         </section>
       )}
       {loading && <div role="status" style={{ color: "#9ba8ba", padding: 18 }}>Loading vendor ledger…</div>}
-      <nav className="vendor-section-tabs" aria-label="Vendor management sections">
+      <nav className="adm-tabs vendor-section-tabs" aria-label="Vendor management sections">
         {[
           ["overview", "Overview"],
           ["payments", "Pay & Requests"],
           ["ledger", "Ledgers & History"],
           ["requirements", "Stock & Categories"],
           ["settings", "Settings"],
-        ].map(([id, label]) => (
-          <button key={id} type="button" className={`${button} vendor-section-tab ${sectionTab === id ? "primary" : ""}`}
-            aria-current={sectionTab === id ? "page" : undefined}
-            onClick={() => navigateVendorSection(id)}>{label}</button>
-        ))}
-        {canManageVendorAccess && <button type="button" className={`${button} vendor-section-tab ${sectionTab === "messages" ? "primary" : ""}`}
+        ].map(([id, label]) => {
+          const badge = id === "payments"
+            ? pendingPaymentRequestCount
+            : id === "requirements"
+              ? pendingVendorApprovalCount
+              : 0;
+          return (
+            <button key={id} type="button" className={`adm-tab vendor-section-tab${sectionTab === id ? " is-active primary" : ""}`}
+              aria-current={sectionTab === id ? "page" : undefined}
+              onClick={() => navigateVendorSection(id)}>
+              <span>{label}</span>
+              {badge > 0 && <span className="adm-tab-badge">{badge}</span>}
+            </button>
+          );
+        })}
+        {canManageVendorAccess && <button type="button" className={`adm-tab vendor-section-tab${sectionTab === "messages" ? " is-active primary" : ""}`}
           aria-current={sectionTab === "messages" ? "page" : undefined}
           onClick={() => navigateVendorSection("messages")}>
-          Messages &amp; Notifications{unreadAdminMessageCount > 0 && <span className="vendor-message-nav-badge">{unreadAdminMessageCount}</span>}
+          <span>Messages &amp; Notifications</span>
+          {unreadAdminMessageCount > 0 && <span className="adm-tab-badge vendor-message-nav-badge">{unreadAdminMessageCount}</span>}
         </button>}
-        <button type="button" className={`${button} vendor-section-tab ${sectionTab === "rates" ? "primary" : ""}`}
+        <button type="button" className={`adm-tab vendor-section-tab${sectionTab === "rates" ? " is-active primary" : ""}`}
           aria-current={sectionTab === "rates" ? "page" : undefined}
           onClick={() => navigateVendorSection("rates")}>Saved Rates</button>
       </nav>

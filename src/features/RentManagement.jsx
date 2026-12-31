@@ -26,6 +26,7 @@ import {
   shiftMonthKey,
   toNonNegativeNumber as nonNegativeMoney,
 } from "../lib/rentManagement";
+import "../AdminShell.css";
 
 const normalizeDueDay = (value) => {
   const num = Number(value);
@@ -679,10 +680,11 @@ function RentManagementInner({ C, isMobile }) {
       <RentPrintStyles />
 
       {/* Header & Month-Year Selector */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <div className="adm-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", background: "radial-gradient(ellipse at 92% 0%, rgba(249,115,22,0.14), transparent 52%), #181310" }}>
         <div>
-          <h3 style={{ margin: 0, color: C.ink, fontSize: 17 }}>Month-Wise Rent Management</h3>
-          <div style={{ marginTop: 3, color: C.gray, fontSize: 12 }}>
+          <span className="adm-eyebrow">OUTLET FINANCE</span>
+          <h3 className="adm-card-title" style={{ fontSize: 19 }}>Month-Wise Rent Management</h3>
+          <div style={{ marginTop: 4, color: "var(--adm-muted)", fontSize: 12 }}>
             Outlet rent setup, monthly payment tracking, past month corrections, receipts &amp; WhatsApp reminders.
           </div>
         </div>
@@ -691,7 +693,7 @@ function RentManagementInner({ C, isMobile }) {
             type="button"
             aria-label="Previous month"
             onClick={() => setSelectedMonth((m) => shiftMonthKey(m, -1))}
-            style={{ ...secondaryButtonStyle, padding: "8px 11px" }}
+            className="adm-btn adm-btn-sm"
           >
             ‹
           </button>
@@ -702,13 +704,13 @@ function RentManagementInner({ C, isMobile }) {
             onChange={(event) => {
               if (isValidMonthKey(event.target.value)) setSelectedMonth(event.target.value);
             }}
-            style={{ ...inputStyle, width: 160 }}
+            style={{ ...inputStyle, width: 158, minHeight: 34, padding: "5px 9px" }}
           />
           <button
             type="button"
             aria-label="Next month"
             onClick={() => setSelectedMonth((m) => shiftMonthKey(m, 1))}
-            style={{ ...secondaryButtonStyle, padding: "8px 11px" }}
+            className="adm-btn adm-btn-sm"
           >
             ›
           </button>
@@ -718,7 +720,7 @@ function RentManagementInner({ C, isMobile }) {
               setPropertyForm(EMPTY_PROPERTY_FORM);
               setSetupOpen((open) => !open);
             }}
-            style={setupOpen ? secondaryButtonStyle : buttonStyle}
+            className={`adm-btn ${setupOpen ? "" : "adm-btn-primary"}`}
           >
             {setupOpen ? "✕ Close Setup" : "+ Add Outlet / Landlord"}
           </button>
@@ -903,16 +905,16 @@ function RentManagementInner({ C, isMobile }) {
       )}
 
       {/* KPI Strip for Selected Month */}
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 9 }}>
+      <div className="adm-kpi-grid" style={{ gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))" }}>
         {[
-          [`Total Rent · ${formatMonthYear(selectedMonth)}`, formatRentCurrency(monthSummary.totalDue), C.ink],
-          ["Total Paid", formatRentCurrency(monthSummary.totalPaid), C.green || "#4ADE80"],
-          ["Balance Due", formatRentCurrency(monthSummary.balanceDue), monthSummary.balanceDue > 0 ? "#FCA5A5" : (C.green || "#4ADE80")],
-          ["Outlets Paid", `${monthSummary.paidCount} / ${monthRows.length}`, C.gold],
-        ].map(([label, value, color]) => (
-          <div key={label} style={cardStyle}>
-            <div style={{ color: C.gray, fontSize: 11 }}>{label}</div>
-            <strong style={{ display: "block", color, fontSize: 17, marginTop: 5 }}>{value}</strong>
+          [`Total Rent · ${formatMonthYear(selectedMonth)}`, formatRentCurrency(monthSummary.totalDue), "is-blue"],
+          ["Total Paid", formatRentCurrency(monthSummary.totalPaid), "is-green"],
+          ["Balance Due", formatRentCurrency(monthSummary.balanceDue), monthSummary.balanceDue > 0 ? "is-red" : "is-green"],
+          ["Outlets Paid", `${monthSummary.paidCount} / ${monthRows.length}`, "is-accent is-highlight"],
+        ].map(([label, value, tone]) => (
+          <div key={label} className={`adm-kpi-card ${tone}`}>
+            <span className="adm-kpi-label">{label}</span>
+            <strong className="adm-kpi-value">{value}</strong>
           </div>
         ))}
       </div>

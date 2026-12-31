@@ -226,11 +226,14 @@
 .attendance-vendor .vendor-section-tabs {
   display: flex;
   flex-wrap: nowrap;
-  gap: 7px;
+  gap: 6px;
   overflow-x: auto;
   overflow-y: hidden;
   margin: 14px 0;
-  padding: 4px 2px 8px;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--vendor-border, #332720);
+  background: var(--vendor-surface, #181310);
   white-space: nowrap;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
@@ -242,9 +245,9 @@
 
 .attendance-vendor .vendor-section-tab {
   flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 999px;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 10px;
   white-space: nowrap;
 }
 
@@ -1340,24 +1343,28 @@
 }
 
 .attendance-vendor .vendor-section-tabs {
-  gap: 8px;
+  gap: 6px;
   margin: 0 0 14px;
-  padding: 4px 1px 9px;
+  padding: 6px;
+  border: 1px solid var(--adm-border, var(--vendor-border));
+  border-radius: 14px;
+  background: var(--adm-surface, var(--vendor-surface));
   overscroll-behavior-x: contain;
 }
 
 .attendance-vendor .vendor-section-tab {
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--vendor-border);
-  border-radius: 999px;
-  background: var(--vendor-surface);
-  color: var(--vendor-muted);
-  font-size: 11px;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 12px;
 }
 
+.attendance-vendor .vendor-section-tab.is-active,
 .attendance-vendor .vendor-section-tab.primary {
   color: #fff;
+  background: linear-gradient(135deg, #ea580c, #f97316);
+  border-color: rgba(251, 146, 60, 0.5);
+  box-shadow: 0 4px 14px rgba(249, 115, 22, 0.28);
 }
 
 .attendance-vendor .vendor-card,

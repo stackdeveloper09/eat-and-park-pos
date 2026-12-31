@@ -1,5 +1,7 @@
-/* Unified Admin Design System — Eat & Park POS (Phase 1: Staff & Payroll) */
-.adm-shell {
+/* Unified Admin Design System — Eat & Park POS */
+:root,
+.adm-shell,
+.attendance-vendor {
   --adm-canvas: #0f0c0a;
   --adm-surface: #181310;
   --adm-surface-2: #211a15;
@@ -20,7 +22,9 @@
   --adm-blue-soft: rgba(59, 130, 246, 0.14);
   --adm-amber: #fbbf24;
   --adm-amber-soft: rgba(245, 158, 11, 0.14);
+}
 
+.adm-shell {
   margin-top: 18px;
   color: var(--adm-ink);
   font-family: Inter, "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
