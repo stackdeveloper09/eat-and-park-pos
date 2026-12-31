@@ -43,27 +43,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           const moduleId = id.replace(/\\/g, '/');
-          if (moduleId.includes('/node_modules/react-dom/')
-            || moduleId.includes('/node_modules/react/')
-            || moduleId.includes('/node_modules/scheduler/')) {
-            return 'react-vendor';
-          }
-          if (moduleId.includes('/node_modules/react-dom/')
-            || moduleId.includes('/node_modules/react/')
-            || moduleId.includes('/node_modules/scheduler/')) {
-            return 'react-vendor';
-          }
-          if (moduleId.includes('/node_modules/@firebase/firestore/')) {
-            return 'firebase-firestore';
-          }
-          if (moduleId.includes('/node_modules/@firebase/auth/')) {
-            return 'firebase-auth';
-          }
           if (moduleId.includes('/node_modules/firebase/') || moduleId.includes('/node_modules/@firebase/')) {
-            return 'firebase-core';
-          }
-          if (moduleId.includes('/node_modules/qrcode.react/')) {
-            return 'qrcode';
+            return 'firebase';
           }
         },
       },
