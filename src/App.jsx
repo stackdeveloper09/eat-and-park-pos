@@ -37,7 +37,7 @@ if (typeof window !== "undefined") {
 
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo, useDeferredValue, memo } from "react";
 import { db, auth, authReady, functions } from "./firebase";
-import { isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
+import { canCustomerCancelOrder, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
 import { roundBillAmount } from "./lib/billing.js";
 import { calcBillTotals, printBill as printInvoice } from "./billPrint";
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged, signInAnonymously, RecaptchaVerifier, signInWithPhoneNumber, getIdTokenResult, linkWithPhoneNumber, PhoneAuthProvider, signInWithCredential, setPersistence, browserLocalPersistence } from "firebase/auth";
@@ -3848,7 +3848,11 @@ const mine = orders.filter((o) => o.createdBy === uid && o.takenBy !== "waiter")
         const ref = doc(db, "orders", orderId);
         const snap = await tx.get(ref);
         if (!snap.exists()) throw new Error("Order not found");
-        if (snap.data().status !== "new") throw new Error("Kitchen ne khana banana shuru kar diya hai. Ab cancel nahi ho sakta.");
+        const data = snap.data();
+        if (data.status !== "new") throw new Error("Kitchen ne khana banana shuru kar diya hai. Ab cancel nahi ho sakta.");
+        if (String(data.approvalStatus || "").toLowerCase() !== "pending") {
+          throw new Error("Admin ne order accept kar liya hai. Ab cancel karne ke liye restaurant ko call karein.");
+        }
         tx.update(ref, { status: "cancelled", cancelledAt: Date.now(), cancelledBy: "customer" });
       });
       setOrdersState(prev => prev.map(o => o.id === orderId ? { ...o, status: "cancelled", cancelledBy: "customer" } : o));
@@ -4652,6 +4656,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         payment: paymentMethod,
         paymentStatus: paymentInfo.status, paymentId: paymentInfo.paymentId,
         status: "new", paid: false,
+        source: "customer_app",
+        approvalStatus: "pending",
         createdAt: Date.now(),
         scheduledDate: isScheduled ? scheduleDate : null,
         scheduledTime: isScheduled ? scheduleTime : null,
@@ -6633,7 +6639,9 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                         <div key={o.id} style={{ background: "#fff", border: "1px solid #EEEEEE", color: "#1F1F1F", padding: 12, borderRadius: 16 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontWeight: 800 }}>
                             <span>{formatOrderShortId(o.id, o.orderNumber)}</span>
-                            <span style={{ fontSize: 11, color: isCancelled ? "#B91C1C" : isCompleted ? "#15803D" : "#C2410C" }}>{isCancelled ? "❌ Cancelled" : isCompleted ? "✅ Done" : o.status}</span>
+                            <span style={{ fontSize: 11, color: isCancelled ? "#B91C1C" : isCompleted ? "#15803D" : o.approvalStatus === "pending" ? "#B45309" : "#C2410C" }}>
+                              {isCancelled ? "❌ Cancelled" : isCompleted ? "✅ Done" : o.approvalStatus === "pending" ? "⏳ Waiting Approval" : o.approvalStatus === "approved" ? `✅ Accepted${o.orderType === "parcel" ? " · Parcel" : o.table ? ` · Table ${o.table}` : ""}` : o.status}
+                            </span>
                           </div>
                           <div style={{ fontSize: 12, color: COLORS.textLight, marginBottom: 8 }}>{new Date(o.createdAt).toLocaleString('en-IN')}</div>
                           <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{o.items.map(i => `${i.qty}× ${i.name}`).join(", ")}</div>
@@ -6651,7 +6659,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                                 </button>
                               )}
                               <GoogleReviewButton variant="primary" size="sm" />
-                              {o.status === "new" && (
+                              {canCustomerCancelOrder(o) && (
                                 <button onClick={() => cancelOrder(o.id)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 14, border: "1.5px solid #B91C1C", background: "#fff", color: "#B91C1C", fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>❌ Cancel</button>
                               )}
                             </div>

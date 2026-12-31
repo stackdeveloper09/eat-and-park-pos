@@ -52,7 +52,7 @@ import {
   getConfirmedVendorPaymentTotal,
 } from "./lib/vendorLedger";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
-import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus } from "./lib/orderRules";
+import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus, isPendingOnlineApproval } from "./lib/orderRules";
 import { getCustomerOrderFeatures } from "./lib/customerOrderSync";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
 import { paymentBreakdown, orderCollectedBreakdown, partialPayment, splitPayment, roundBillAmount, outstandingDue, collectedAmount, partyCreditSalesMovement, partyLedgerTenderMovement } from "./lib/billing";
@@ -3623,6 +3623,16 @@ function StaffAppInner() {
   </div>
 )}
 
+<OnlineOrderApprovalBar
+  C={C}
+  isMobile={isMobile}
+  orders={orders}
+  setOrders={setOrders}
+  tableOptions={Array.isArray(tableLayout?.tables) && tableLayout.tables.length ? tableLayout.tables : DEFAULT_TABLES}
+  waiterName={waiterName}
+  toast={toast}
+/>
+
 {activeTab === "tables" && (
   <>
           {roleAllowedTabs == null && (
@@ -6079,6 +6089,210 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
   const prev = kots.slice(0, -1).flatMap((k) => k.items || []).map((i) => ({ ...i, _old: true }));
   return [...fresh, ...gone, ...prev];
 }
+function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions = DEFAULT_TABLES, waiterName, toast }) {
+  const [tableChoices, setTableChoices] = useState({});
+  const [busyOrderId, setBusyOrderId] = useState("");
+  const pendingOrders = useMemo(() => (orders || []).filter(
+    (order) => isPendingOnlineApproval(order) && Date.now() - (Number(order.createdAt) || 0) < OPEN_WINDOW_MS,
+  ).sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)), [orders]);
+
+  if (pendingOrders.length === 0) return null;
+
+  const normalizedTables = (Array.isArray(tableOptions) && tableOptions.length ? tableOptions : DEFAULT_TABLES)
+    .map((entry) => (typeof entry === "object" && entry !== null ? Number(entry.id ?? entry.table ?? entry.number) : Number(entry)))
+    .filter((num) => Number.isFinite(num) && num >= 1);
+  const uniqueTables = [...new Set(normalizedTables)].sort((a, b) => a - b);
+
+  const selectedValueFor = (order) => {
+    if (tableChoices[order.id] != null) return tableChoices[order.id];
+    if (order.orderType === "parcel" || !order.table || Number(order.table) === 0) return "parcel";
+    return String(order.table);
+  };
+
+  const acceptOrder = async (order) => {
+    if (busyOrderId) return;
+    if (isBrowserOffline()) {
+      toast("Order accept karne ke liye internet chahiye.", "warning");
+      return;
+    }
+    const choice = selectedValueFor(order);
+    const isParcel = choice === "parcel";
+    const assignedTable = isParcel ? 0 : Number(choice);
+    const patch = {
+      approvalStatus: "approved",
+      approvedAt: Date.now(),
+      approvedBy: waiterName || "Admin",
+      orderType: isParcel ? "parcel" : "dine_in",
+      table: assignedTable,
+      updatedAt: Date.now(),
+    };
+    setBusyOrderId(order.id);
+    try {
+      await updateDoc(doc(db, "orders", order.id), patch);
+      setOrders((prev) => prev.map((item) => item.id === order.id ? { ...item, ...patch } : item));
+      toast(`✅ Order #${String(order.id || "").slice(1, 5).toUpperCase()} accepted → ${isParcel ? "Parcel" : `Table ${assignedTable}`}`, "success");
+    } catch (err) {
+      toast(`❌ Order accept nahi hua: ${err.message}`, "error");
+    } finally {
+      setBusyOrderId("");
+    }
+  };
+
+  const rejectOrder = async (order) => {
+    if (busyOrderId) return;
+    if (!window.confirm(`Reject online order #${String(order.id || "").slice(1, 5).toUpperCase()}?`)) return;
+    if (isBrowserOffline()) {
+      toast("Order reject karne ke liye internet chahiye.", "warning");
+      return;
+    }
+    const patch = {
+      status: "cancelled",
+      approvalStatus: "rejected",
+      cancelledAt: Date.now(),
+      cancelledBy: "staff",
+      updatedAt: Date.now(),
+    };
+    setBusyOrderId(order.id);
+    try {
+      await updateDoc(doc(db, "orders", order.id), patch);
+      setOrders((prev) => prev.map((item) => item.id === order.id ? { ...item, ...patch } : item));
+      toast(`Order #${String(order.id || "").slice(1, 5).toUpperCase()} rejected`, "warning");
+    } catch (err) {
+      toast(`❌ Order reject nahi hua: ${err.message}`, "error");
+    } finally {
+      setBusyOrderId("");
+    }
+  };
+
+  return (
+    <section
+      aria-label="Pending online app orders"
+      style={{
+        background: "linear-gradient(135deg, rgba(249,115,22,0.18), rgba(234,88,12,0.10))",
+        borderBottom: "2px solid #F97316",
+        padding: isMobile ? "10px 12px" : "12px 18px",
+        display: "grid",
+        gap: 8,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <strong style={{ color: "#FDBA74", fontSize: 13 }}>
+          🛎️ Pending Online Orders ({pendingOrders.length}) — Accept karke Table assign karein
+        </strong>
+        <span style={{ fontSize: 11, color: C.gray || "#CBD5E1" }}>
+          Accept hone ke baad hi Kitchen Display (KOT) mein jayega &amp; customer cancel nahi kar payega.
+        </span>
+      </div>
+      <div style={{ display: "grid", gap: 8 }}>
+        {pendingOrders.map((order) => {
+          const choice = selectedValueFor(order);
+          const phone = String(order.customer?.phone || "").replace(/\D/g, "").slice(-10);
+          const itemText = (order.items || []).slice(0, 4).map((it) => `${it.qty || 1}× ${it.name}`).join(", ")
+            + ((order.items || []).length > 4 ? ` +${order.items.length - 4} more` : "");
+          const busyThis = busyOrderId === order.id;
+          return (
+            <div
+              key={order.id}
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                padding: "10px 12px",
+                borderRadius: 12,
+                background: C.card || "#181310",
+                border: "1px solid rgba(249,115,22,0.45)",
+              }}
+            >
+              <div style={{ minWidth: 200, flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ color: C.ink || "#fff", fontSize: 13 }}>
+                    #{String(order.id || "").slice(1, 5).toUpperCase()} · {order.customer?.name || "Guest"}
+                  </strong>
+                  {phone.length === 10 && (
+                    <a href={`tel:${phone}`} style={{ color: "#FDBA74", fontSize: 11.5, fontWeight: 700, textDecoration: "none" }}>
+                      📞 {phone}
+                    </a>
+                  )}
+                  <span style={{ fontSize: 10.5, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: "rgba(249,115,22,0.2)", color: "#FDBA74" }}>
+                    Requested: {order.orderType === "parcel" ? "Parcel" : `Table ${order.table || 1}`}
+                  </span>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: "#86EFAC" }}>
+                    ₹{Number(order.finalTotal || 0).toLocaleString("en-IN")} · {String(order.payment || "cash").toUpperCase()}
+                  </span>
+                </div>
+                <div style={{ fontSize: 11.5, color: C.gray || "#CBD5E1", marginTop: 3 }}>{itemText}</div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                <select
+                  aria-label={`Assign table for order ${String(order.id || "").slice(1, 5).toUpperCase()}`}
+                  value={choice}
+                  onChange={(event) => setTableChoices((prev) => ({ ...prev, [order.id]: event.target.value }))}
+                  style={{
+                    minHeight: 36,
+                    padding: "6px 10px",
+                    borderRadius: 8,
+                    border: `1px solid ${C.line || "#334155"}`,
+                    background: C.bg || "#0F172A",
+                    color: C.ink || "#fff",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    fontFamily: "inherit",
+                  }}
+                >
+                  <option value="parcel">🛍️ Parcel / Takeaway</option>
+                  {uniqueTables.map((num) => (
+                    <option key={num} value={String(num)}>🪑 Table {num}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={busyOrderId !== ""}
+                  onClick={() => void acceptOrder(order)}
+                  style={{
+                    minHeight: 36,
+                    padding: "6px 12px",
+                    border: 0,
+                    borderRadius: 8,
+                    background: "#16A34A",
+                    color: "#fff",
+                    fontWeight: 800,
+                    fontSize: 12,
+                    cursor: busyOrderId !== "" ? "wait" : "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {busyThis ? "Saving…" : "✓ Accept & Assign"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyOrderId !== ""}
+                  onClick={() => void rejectOrder(order)}
+                  style={{
+                    minHeight: 36,
+                    padding: "6px 11px",
+                    border: "1px solid #EF4444",
+                    borderRadius: 8,
+                    background: "rgba(239,68,68,0.14)",
+                    color: "#FCA5A5",
+                    fontWeight: 800,
+                    fontSize: 12,
+                    cursor: busyOrderId !== "" ? "wait" : "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  ✕ Reject
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function KOTView({ C, isMobile, orders, setOrders, readOnly = false }) {
   const toast = useToast();
   const haptic = useHaptic();
@@ -6086,7 +6300,7 @@ function KOTView({ C, isMobile, orders, setOrders, readOnly = false }) {
   const prevKotIds = useRef(null);
   useEffect(() => {
     if (readOnly) return;
-    const activeKots = orders.filter(o => (o.status === "new" || o.status === "preparing") && Date.now() - (o.createdAt || 0) < OPEN_WINDOW_MS);
+    const activeKots = orders.filter(o => (o.status === "new" || o.status === "preparing") && !isPendingOnlineApproval(o) && Date.now() - (o.createdAt || 0) < OPEN_WINDOW_MS);
     const ids = activeKots.map(o => o.id).sort().join(",");
     if (prevKotIds.current === null) { prevKotIds.current = ids; return; }
     if (prevKotIds.current !== ids) {
@@ -6112,6 +6326,7 @@ function KOTView({ C, isMobile, orders, setOrders, readOnly = false }) {
   const TWELVE_HOURS = 12 * 60 * 60 * 1000;
   const kotOrders = orders.filter(o => {
     if (o.status !== "new" && o.status !== "preparing") return false;
+    if (isPendingOnlineApproval(o)) return false;
     return Date.now() - (o.createdAt || 0) < TWELVE_HOURS;
   });
   const advanceOrder = async (order) => {

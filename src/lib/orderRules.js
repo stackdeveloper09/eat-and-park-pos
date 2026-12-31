@@ -6,6 +6,12 @@ export const PAID_STATUSES = ["paid"];
 
 export const isCancelled = (o) => o.status === "cancelled";
 
+export const isPendingOnlineApproval = (order) =>
+  Boolean(order && !isCancelled(order) && !order.paid && String(order.approvalStatus || "").toLowerCase() === "pending");
+
+export const canCustomerCancelOrder = (order) =>
+  Boolean(order && !order.paid && order.status === "new" && String(order.approvalStatus || "").toLowerCase() === "pending");
+
 const orderCreatedAt = (order) => {
   const value = order?.createdAt;
   if (typeof value === "number") return value;

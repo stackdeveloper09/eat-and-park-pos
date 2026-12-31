@@ -925,6 +925,7 @@ service cloud.firestore {
                 || resource.data.status == 'out_for_delivery'))
         || (signedIn() && resource.data.createdBy == request.auth.uid
             && resource.data.status == 'new' && resource.data.paid == false
+            && resource.data.get('approvalStatus', 'approved') == 'pending'
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['status', 'cancelledAt', 'cancelledBy'])
             && request.resource.data.status == 'cancelled')

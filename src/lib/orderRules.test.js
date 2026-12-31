@@ -1,7 +1,7 @@
 import { describe, test, expect } from "vitest";
 import {
   isActiveOrder, isOpenDineIn, isOpenParcel, isDue, paidOrders, paidRevenue, buildPaidPatch, isDeliveryOrder, nextKitchenStatus, OPEN_WINDOW_MS,
-  getOrderMetrics,
+  getOrderMetrics, isPendingOnlineApproval, canCustomerCancelOrder,
 } from "./orderRules.js";
 
 const now = () => Date.now();
@@ -159,5 +159,17 @@ describe("order rules", () => {
   });
   test("buildPaidPatch: cancelled order ka status nahi badalta", () => {
     expect(buildPaidPatch(mk({ status: "cancelled" }), "cash")).not.toHaveProperty("status");
+  });
+  test("online order approval barrier blocks cancel after admin accepts", () => {
+    const pending = mk({ source: "customer_app", approvalStatus: "pending" });
+    const approved = mk({ source: "customer_app", approvalStatus: "approved" });
+    const legacy = mk({});
+    expect(isPendingOnlineApproval(pending)).toBe(true);
+    expect(canCustomerCancelOrder(pending)).toBe(true);
+    expect(isPendingOnlineApproval(approved)).toBe(false);
+    expect(canCustomerCancelOrder(approved)).toBe(false);
+    expect(isPendingOnlineApproval(legacy)).toBe(false);
+    expect(canCustomerCancelOrder(legacy)).toBe(false);
+    expect(isPendingOnlineApproval({ ...pending, status: "cancelled" })).toBe(false);
   });
 });
