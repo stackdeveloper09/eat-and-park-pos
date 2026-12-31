@@ -12,12 +12,14 @@
     <meta name="apple-mobile-web-app-title" content="Eat & Park" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
+    <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+    <link rel="dns-prefetch" href="https://identitytoolkit.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
     <title>Eat & Park Restaurant</title>
 
-    <!-- Cloudinary Widget loaded async (ImageUploadButton polls window.cloudinary) -->
-    <script src="https://upload-widget.cloudinary.com/latest/global/all.js" defer></script>
+    <!-- Cloudinary Widget is lazy-loaded inside ImageUploadButton when needed -->
 
     <!-- PWA -->
     <link rel="manifest" href="/manifest.json">

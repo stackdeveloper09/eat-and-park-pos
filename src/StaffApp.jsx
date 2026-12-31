@@ -8,7 +8,7 @@ import DailyTargetWidget from "./DailyTargetWidget";
 import WhatsAppBillModal from "./components/WhatsAppBillModal";
 import SyncStatusBadge from "./components/SyncStatusBadge";
 import StaffPasswordChange from "./StaffPasswordChange";
-import StaffEventBookingsPanel from "./features/StaffEventBookingsPanel";
+const StaffEventBookingsPanel = lazy(() => import("./features/StaffEventBookingsPanel"));
 const StaffPayroll = lazy(() => import("./Staff"));
 const ProfitLossView = lazy(() => import("./ProfitLossView"));
 const ManagementAgent = lazy(() => import("./ManagementAgent"));
@@ -3672,6 +3672,7 @@ function StaffAppInner() {
         )}
         
 {activeTab === "bookings" && (
+  <Suspense fallback={<LazyViewFallback />}>
   <StaffEventBookingsPanel
     db={db}
     bookings={bookings || []}
@@ -3680,6 +3681,7 @@ function StaffAppInner() {
     C={C}
     toast={toast}
   />
+  </Suspense>
 )}
 
 {(activeTab === "orders" || activeTab === "parcel") && (
@@ -3927,11 +3929,16 @@ function StaffAppInner() {
 // PARCEL VIEW (chalu parcel orders ek jagah)
 // ===========================================================================
 function ParcelView({ C, isMobile, orders, onNew, onBill, onAdd, onOpenOrder }) {
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
-  useEffect(() => { const iv = setInterval(() => setTick(x => x + 1), 30000); return () => clearInterval(iv); }, []);
-  const list = orders.filter(isOpenParcel).sort((a, b) => b.createdAt - a.createdAt);
-  const total = list.reduce((s, o) => s + (Number(o.finalTotal) || 0), 0);
+  useEffect(() => {
+    const iv = setInterval(() => { if (!document.hidden) setTick(x => x + 1); }, 30000);
+    return () => clearInterval(iv);
+  }, []);
+  const { list, total } = useMemo(() => {
+    const open = orders.filter(isOpenParcel).sort((a, b) => b.createdAt - a.createdAt);
+    return { list: open, total: open.reduce((s, o) => s + (Number(o.finalTotal) || 0), 0) };
+  }, [orders, tick]);
   return (
     <section className="ep-parcel">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
@@ -4365,7 +4372,10 @@ function TablesView({ C, isMobile, orders, onTableClick, onEditBill, onAddMore, 
   const [layoutError, setLayoutError] = useState("");
   const [savingLayout, setSavingLayout] = useState(false);
   const [showTableQrModal, setShowTableQrModal] = useState(false);
-  useEffect(() => { const iv = setInterval(() => setTick((x) => x + 1), 30000); return () => clearInterval(iv); }, []);
+  useEffect(() => {
+    const iv = setInterval(() => { if (!document.hidden) setTick((x) => x + 1); }, 30000);
+    return () => clearInterval(iv);
+  }, []);
 
   const metrics = useMemo(() => getOrderMetrics(orders), [orders, tick]);
   const dineInMetrics = useMemo(() => getOrderMetrics(orders.filter(isOpenDineIn)), [orders, tick]);
@@ -6331,15 +6341,21 @@ function KOTView({ C, isMobile, orders, setOrders, readOnly = false }) {
     }
     prevKotIds.current = ids;
   }, [orders, readOnly]);
-  const [, setTick] = useState(0);
-  useEffect(() => { const iv = setInterval(() => setTick(x => x + 1), 15000); return () => clearInterval(iv); }, []);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const iv = setInterval(() => { if (!document.hidden) setTick(x => x + 1); }, 15000);
+    return () => clearInterval(iv);
+  }, []);
   // FIX: Sirf 12 ghante ke andar ke orders dikhao
-  const TWELVE_HOURS = 12 * 60 * 60 * 1000;
-  const kotOrders = orders.filter(o => {
-    if (o.status !== "new" && o.status !== "preparing") return false;
-    if (isPendingOnlineApproval(o)) return false;
-    return Date.now() - (o.createdAt || 0) < TWELVE_HOURS;
-  });
+  const kotOrders = useMemo(() => {
+    const TWELVE_HOURS = 12 * 60 * 60 * 1000;
+    const now = Date.now();
+    return orders.filter(o => {
+      if (o.status !== "new" && o.status !== "preparing") return false;
+      if (isPendingOnlineApproval(o)) return false;
+      return now - (o.createdAt || 0) < TWELVE_HOURS;
+    });
+  }, [orders, tick]);
   const advanceOrder = async (order) => {
     if (order.orderType === "parcel" && order.status === "ready") {
       toast("Parcel order delivery boy handle karega", "warning");
@@ -8836,19 +8852,6 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         duePaymentMode: existingOrder.duePaymentMode || existingOrder.payment || "cash",
         duePaymentSplit: existingOrder.duePaymentSplit || existingOrder.paymentSplit,
       });
-      const actualTenders = mode === "cash"
-        ? { cash: receivedCash, online: 0, card: 0 }
-        : mode === "upi"
-          ? { cash: 0, online: applied.preSettlementTotals.balance, card: 0 }
-          : mode === "card"
-            ? { cash: 0, online: 0, card: applied.preSettlementTotals.balance }
-            : { cash: splitAmounts.cash, online: splitAmounts.online, card: 0 };
-      const settledTenders = {
-        cash: priorTenders.cash + actualTenders.cash,
-        online: priorTenders.upi + actualTenders.online,
-        card: priorTenders.card + actualTenders.card,
-      };
-      const paidPatch = buildPaidPatch(existingOrder, mode, waiterName);
       // status "served" ka rule: buildPaidPatch (orderRules.js) - billing
       await updateDoc(doc(db, "orders", existingOrder.id), {
         ...paidPatch,
