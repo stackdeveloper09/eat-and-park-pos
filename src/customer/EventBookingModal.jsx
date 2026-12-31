@@ -316,6 +316,29 @@ export default function EventBookingModal({
 
   return (
     <div style={{ fontFamily: "Poppins, system-ui, -apple-system, sans-serif", color: "#111827" }}>
+      <style>{`
+        .ep-customer-ui .ep-event-stepper input[type="number"],
+        .ep-event-stepper input[type="number"] {
+          min-height: 0 !important;
+          height: 32px !important;
+          padding: 0 !important;
+          border: 0 !important;
+          border-radius: 0 !important;
+          background: transparent !important;
+          outline: none !important;
+          box-shadow: none !important;
+        }
+        .ep-event-stepper input[type="number"]::-webkit-outer-spin-button,
+        .ep-event-stepper input[type="number"]::-webkit-inner-spin-button {
+          -webkit-appearance: none;
+          margin: 0;
+        }
+        .ep-customer-ui .ep-event-stepper button,
+        .ep-event-stepper button {
+          min-height: 0 !important;
+          padding: 0 !important;
+        }
+      `}</style>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: 12 }}>
         <div>
           <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.05em", color: "#C2410C", textTransform: "uppercase" }}>
@@ -427,24 +450,26 @@ export default function EventBookingModal({
                             ₹{tier.price} {tier.guests > 1 ? `· ${tier.guests} Guests` : "· 1 Guest"}
                           </div>
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 10, overflow: "hidden", background: "#FFFFFF", flexShrink: 0 }}>
+                        <div className="ep-event-stepper" style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 10, overflow: "hidden", background: "#FFFFFF", flexShrink: 0 }}>
                           <button
                             type="button"
+                            className="ep-z-compact"
                             aria-label={`Decrease ${tier.label}`}
                             disabled={qty <= 0}
                             onClick={() => updatePassQty(tier.id, qty - 1)}
-                            style={{ width: 34, height: 36, border: 0, background: qty <= 0 ? "#F3F4F6" : "#FFFFFF", color: qty <= 0 ? "#9CA3AF" : "#111827", fontSize: 18, fontWeight: 800, cursor: qty <= 0 ? "not-allowed" : "pointer" }}
+                            style={{ width: 34, height: 34, border: 0, background: qty <= 0 ? "#F3F4F6" : "#FFFFFF", color: qty <= 0 ? "#9CA3AF" : "#111827", fontSize: 18, fontWeight: 800, cursor: qty <= 0 ? "not-allowed" : "pointer" }}
                           >
                             −
                           </button>
-                          <span style={{ width: 32, textAlign: "center", fontSize: 14, fontWeight: 800, color: "#111827" }}>
+                          <span style={{ width: 30, textAlign: "center", fontSize: 14, fontWeight: 800, color: "#111827" }}>
                             {qty}
                           </span>
                           <button
                             type="button"
+                            className="ep-z-compact"
                             aria-label={`Increase ${tier.label}`}
                             onClick={() => updatePassQty(tier.id, qty + 1)}
-                            style={{ width: 34, height: 36, border: 0, background: "#FFFFFF", color: "#111827", fontSize: 18, fontWeight: 800, cursor: "pointer" }}
+                            style={{ width: 34, height: 34, border: 0, background: "#FFFFFF", color: "#111827", fontSize: 18, fontWeight: 800, cursor: "pointer" }}
                           >
                             +
                           </button>
@@ -469,9 +494,10 @@ export default function EventBookingModal({
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div>
                 <label style={labelStyle}>Guests / Passes *</label>
-                <div style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
+                <div className="ep-event-stepper" style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 12, overflow: "hidden", background: "#fff", height: 42 }}>
                   <button
                     type="button"
+                    className="ep-z-compact"
                     onClick={() => updateGuestsAndFood(Number(guests) - 1, true)}
                     style={{ width: 38, height: 42, border: 0, background: "#F3F4F6", fontSize: 18, fontWeight: 800, cursor: "pointer", color: "#111827" }}
                   >
@@ -488,6 +514,7 @@ export default function EventBookingModal({
                   />
                   <button
                     type="button"
+                    className="ep-z-compact"
                     onClick={() => updateGuestsAndFood(Number(guests) + 1, true)}
                     style={{ width: 38, height: 42, border: 0, background: "#F3F4F6", fontSize: 18, fontWeight: 800, cursor: "pointer", color: "#111827" }}
                   >
@@ -602,26 +629,32 @@ export default function EventBookingModal({
                           {count !== foodTargetGuests && (
                             <button
                               type="button"
+                              className="ep-z-compact"
                               onClick={() => setTargetFood({ [opt]: foodTargetGuests })}
                               style={{
-                                padding: "2px 7px",
+                                height: 22,
+                                minHeight: 22,
+                                padding: "0 9px",
                                 borderRadius: 999,
                                 border: "1px solid #D1D5DB",
                                 background: "#FFFFFF",
                                 color: "#4B5563",
-                                fontSize: 10,
+                                fontSize: 10.5,
                                 fontWeight: 700,
                                 cursor: "pointer",
                                 fontFamily: "inherit",
+                                whiteSpace: "nowrap",
+                                lineHeight: 1,
                               }}
                             >
                               All {foodTargetGuests}
                             </button>
                           )}
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 9, overflow: "hidden", background: "#FFFFFF", flexShrink: 0 }}>
+                        <div className="ep-event-stepper" style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 9, overflow: "hidden", background: "#FFFFFF", flexShrink: 0, height: 32 }}>
                           <button
                             type="button"
+                            className="ep-z-compact"
                             aria-label={`Decrease ${opt}`}
                             disabled={count <= 0}
                             onClick={() => setTargetFood((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, count - 1, foodTargetGuests))}
@@ -648,10 +681,11 @@ export default function EventBookingModal({
                               const raw = e.target.value === "" ? 0 : Number(e.target.value);
                               setTargetFood((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, raw, foodTargetGuests));
                             }}
-                            style={{ width: 38, height: 32, textAlign: "center", border: 0, outline: "none", fontSize: 13.5, fontWeight: 800, color: "#111827", background: "#fff" }}
+                            style={{ width: 34, height: 32, textAlign: "center", border: 0, outline: "none", fontSize: 13.5, fontWeight: 800, color: "#111827", background: "transparent" }}
                           />
                           <button
                             type="button"
+                            className="ep-z-compact"
                             aria-label={`Increase ${opt}`}
                             disabled={remainingFoodGuests <= 0}
                             onClick={() => setTargetFood((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, count + 1, foodTargetGuests))}
@@ -674,7 +708,8 @@ export default function EventBookingModal({
                   })}
                   {foodSummaryText && (
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: remainingFoodGuests === 0 ? "#15803D" : "#4B5563", padding: "2px 4px 0" }}>
-                      Meal Split: {foodSummaryText}
+                      {usePassPricing ? "Total Meal Split (all passes): " : "Selected: "}
+                      {foodSummaryText}
                     </div>
                   )}
                 </div>
@@ -694,7 +729,7 @@ export default function EventBookingModal({
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Veg preference, cake, seating request"
+              placeholder="e.g. cake, seating request"
               style={fieldStyle}
             />
           </div>
