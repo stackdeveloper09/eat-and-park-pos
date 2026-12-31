@@ -50,6 +50,7 @@ import { ROLES } from "./lib/roles";
 import StaffBillingUpgrades from "./features/StaffBillingUpgrades";
 import SalarySlipTools from "./features/SalarySlipTools";
 import RentManagement from "./features/RentManagement";
+import "./AdminShell.css";
 
 const ATTENDANCE_STATUSES = ["Present", "Half Day", "Late", "Absent", "Paid Leave"];
 const NOTIFICATION_RECIPIENT_ROLES = ["chef", "cashier", "waiter", "delivery", "staff"];
@@ -115,6 +116,11 @@ function getStaffId(record) {
 
 function displayStaffName(member) {
   return String(member?.name || member?.fullName || member?.displayName || member?.staffName || "").trim();
+}
+
+function staffInitials(member) {
+  const name = displayStaffName(member) || member?.email || "ST";
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 }
 
 function dutyRoleIdFromName(name) {
@@ -257,6 +263,9 @@ export default function Staff({ C, isMobile }) {
   const [staffDrafts, setStaffDrafts] = useState({});
   const [staffSaveStates, setStaffSaveStates] = useState({});
   const [addStaffOpen, setAddStaffOpen] = useState(false);
+  const [staffSearch, setStaffSearch] = useState("");
+  const [staffViewMode, setStaffViewMode] = useState("cards");
+  const [payrollSearch, setPayrollSearch] = useState("");
   const [createdStaffCredentials, setCreatedStaffCredentials] = useState(null);
   const [selectedMemberId, setSelectedMemberId] = useState("");
   const [paymentMemberId, setPaymentMemberId] = useState("");
@@ -2252,50 +2261,95 @@ export default function Staff({ C, isMobile }) {
     return <small role="alert" style={{ color: "#FCA5A5" }}>{state.message}</small>;
   };
 
+  const pendingLeaveCount = useMemo(
+    () => leaveRequests.filter((leave) => String(leave.status || "").toLowerCase() === "pending").length,
+    [leaveRequests],
+  );
+  const filteredStaffMembers = useMemo(() => {
+    const q = staffSearch.trim().toLowerCase();
+    if (!q) return members;
+    return members.filter((member) => [
+      displayStaffName(member),
+      member.role,
+      dutyRoleLabels[member.dutyRole],
+      staffPhone(member),
+      shifts[staffShiftId(member)]?.name,
+      member.id,
+    ].filter(Boolean).join(" ").toLowerCase().includes(q));
+  }, [members, staffSearch, dutyRoleLabels, shifts]);
+  const visiblePayrollRows = useMemo(() => {
+    const q = payrollSearch.trim().toLowerCase();
+    if (!q) return payrollRows;
+    return payrollRows.filter(({ member, status }) => [
+      displayStaffName(member),
+      member.role,
+      dutyRoleLabels[member.dutyRole],
+      status,
+    ].filter(Boolean).join(" ").toLowerCase().includes(q));
+  }, [payrollRows, payrollSearch, dutyRoleLabels]);
+
   return (
-    <section style={{ marginTop: 24 }}>
-      <header style={{ marginBottom: 16 }}>
-        <h2 style={{ margin: 0, color: C.ink, fontSize: isMobile ? 19 : 23 }}>Staff Admin Dashboard</h2>
-        <div style={{ marginTop: 9 }}><StaffBillingUpgrades canConfigure={canManageDutyTasks} /></div>
-        <div style={{ marginTop: 5, color: C.gray, fontSize: 12 }}>
-          Staff profiles, restaurant geofence, advance approvals, and monthly payroll.
+    <section className="adm-shell">
+      <header className="adm-header">
+        <div className="adm-header-top">
+          <div>
+            <span className="adm-eyebrow">TEAM &amp; OPERATIONS</span>
+            <h2 className="adm-title">Staff &amp; Payroll Dashboard</h2>
+            <p className="adm-subtitle">
+              Manage team profiles, shifts, duty tasks, attendance, advances, leaves &amp; monthly payroll.
+            </p>
+          </div>
+          <div className="adm-header-stats">
+            <span className="adm-stat-chip is-ok">
+              Active Staff <strong>{activeMembers.length}</strong>
+            </span>
+            {pendingRequests.length > 0 && (
+              <span className="adm-stat-chip is-warn">
+                Advances <strong>{pendingRequests.length}</strong>
+              </span>
+            )}
+            {pendingLeaveCount > 0 && (
+              <span className="adm-stat-chip is-warn">
+                Leaves <strong>{pendingLeaveCount}</strong>
+              </span>
+            )}
+            {pendingApprovalAttendance.length > 0 && (
+              <span className="adm-stat-chip is-warn">
+                Attendance <strong>{pendingApprovalAttendance.length}</strong>
+              </span>
+            )}
+          </div>
         </div>
+        <div><StaffBillingUpgrades canConfigure={canManageDutyTasks} /></div>
       </header>
 
-      <nav aria-label="Staff admin sections" style={{
-        display: "flex",
-        gap: 6,
-        overflowX: "auto",
-        borderBottom: `1px solid ${C.line}`,
-        marginBottom: 16,
-      }}>
-        {TABS.filter((tab) => tab.id !== "notifications" || canSendStaffNotifications).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => {
-              if (tab.id !== "staff") {
-                setCreatedStaffCredentials(null);
-              }
-              setActiveTab(tab.id);
-            }}
-            aria-pressed={activeTab === tab.id}
-            style={{
-              flexShrink: 0,
-              border: 0,
-              borderBottom: activeTab === tab.id ? `3px solid ${C.gold}` : "3px solid transparent",
-              padding: "11px 13px",
-              background: "transparent",
-              color: activeTab === tab.id ? C.gold : C.gray,
-              fontWeight: 800,
-              cursor: "pointer",
-              font: "inherit",
-              fontSize: 12,
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <nav className="adm-tabs" aria-label="Staff admin sections">
+        {TABS.filter((tab) => tab.id !== "notifications" || canSendStaffNotifications).map((tab) => {
+          const badgeCount = tab.id === "advances"
+            ? pendingRequests.length
+            : tab.id === "leaves"
+              ? pendingLeaveCount
+              : tab.id === "payroll"
+                ? pendingApprovalAttendance.length
+                : 0;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              className={`adm-tab${activeTab === tab.id ? " is-active" : ""}`}
+              onClick={() => {
+                if (tab.id !== "staff") {
+                  setCreatedStaffCredentials(null);
+                }
+                setActiveTab(tab.id);
+              }}
+              aria-pressed={activeTab === tab.id}
+            >
+              <span>{tab.label}</span>
+              {badgeCount > 0 && <span className="adm-tab-badge">{badgeCount}</span>}
+            </button>
+          );
+        })}
       </nav>
 
       {actionError && (
@@ -2342,12 +2396,29 @@ export default function Staff({ C, isMobile }) {
 
       {activeTab === "staff" && (
         <div>
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
-            <button type="button" onClick={() => setAddStaffOpen((open) => !open)}
-              aria-expanded={addStaffOpen}
-              style={{ ...buttonStyle, width: "auto", background: addStaffOpen ? C.cardAlt : C.gold }}>
-              {addStaffOpen ? "✕ Close staff profile" : "+ Add staff profile"}
-            </button>
+          <div className="adm-toolbar">
+            <input
+              type="search"
+              className="adm-search"
+              aria-label="Search staff directory"
+              placeholder="Search name, phone, role, shift…"
+              value={staffSearch}
+              onChange={(event) => setStaffSearch(event.target.value)}
+            />
+            <div className="adm-toolbar-group">
+              <div className="adm-view-toggle" role="group" aria-label="Staff layout view">
+                <button type="button" className={staffViewMode === "cards" ? "is-active" : ""} onClick={() => setStaffViewMode("cards")}>Cards</button>
+                <button type="button" className={staffViewMode === "table" ? "is-active" : ""} onClick={() => setStaffViewMode("table")}>Table</button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddStaffOpen((open) => !open)}
+                aria-expanded={addStaffOpen}
+                className={`adm-btn ${addStaffOpen ? "" : "adm-btn-primary"}`}
+              >
+                {addStaffOpen ? "✕ Close form" : "+ Add staff profile"}
+              </button>
+            </div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: isMobile || !addStaffOpen ? "1fr" : "minmax(280px, 360px) 1fr", gap: 14 }}>
           {addStaffOpen && (
@@ -2417,27 +2488,177 @@ export default function Staff({ C, isMobile }) {
             </form>
           )}
 
-          <section style={cardStyle}>
-            <h3 style={{ margin: "0 0 12px", color: C.ink, fontSize: 16 }}>Existing staff ({members.length})</h3>
+          <section className="adm-card">
+            <div className="adm-toolbar" style={{ marginBottom: 12 }}>
+              <h3 className="adm-card-title">Existing staff ({filteredStaffMembers.length}{staffSearch ? ` / ${members.length}` : ""})</h3>
+            </div>
             {staffLoadError && (
               <div role="alert" style={{ marginBottom: 8, color: "#FCA5A5", fontSize: 12 }}>
                 {staffLoadError}
               </div>
             )}
-            {members.length === 0
-              ? <div style={{ color: C.gray, fontSize: 13 }}>No staff profiles found.</div>
-              : (
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1320, color: C.ink, fontSize: 13 }}>
+            {filteredStaffMembers.length === 0
+              ? <div style={{ color: "var(--adm-muted)", fontSize: 13 }}>{members.length ? "No staff match your search." : "No staff profiles found."}</div>
+              : staffViewMode === "cards" ? (
+                <div className="adm-staff-grid">
+                  {filteredStaffMembers.map((member) => {
+                    const rowState = staffSaveStates[`${member.id}-row`];
+                    const welcomeUrl = staffWelcomeWhatsAppUrl(
+                      member,
+                      staffDrafts[member.id]?.name ?? displayStaffName(member),
+                      staffDrafts[member.id]?.phone ?? staffPhone(member),
+                    );
+                    const isActive = member.active !== false;
+                    return (
+                      <article key={member.id} className={`adm-staff-card${isActive ? "" : " is-inactive"}`}>
+                        <div className="adm-staff-card-head">
+                          <div className="adm-staff-identity">
+                            <span className="adm-avatar" aria-hidden="true">{staffInitials(member)}</span>
+                            <div className="adm-staff-name-wrap">
+                              <h4 className="adm-staff-name">{displayStaffName(member) || "Unnamed Staff"}</h4>
+                              <div className="adm-staff-meta">
+                                <span className="adm-badge is-orange">{member.role || "staff"}</span>
+                                {member.dutyRole && <span className="adm-badge is-blue">{dutyRoleLabels[member.dutyRole] || member.dutyRole}</span>}
+                                {!member.shiftId && <span className="adm-badge is-red">No shift</span>}
+                              </div>
+                            </div>
+                          </div>
+                          <span className={`adm-badge ${isActive ? "is-green" : "is-red"}`}>{isActive ? "Active" : "Inactive"}</span>
+                        </div>
+
+                        <div className="adm-staff-fields">
+                          <label className="adm-staff-field">Name
+                            <input
+                              aria-label={`Name for ${member.id}`}
+                              maxLength={80}
+                              placeholder="Naam daalo"
+                              value={staffDrafts[member.id]?.name ?? displayStaffName(member) ?? ""}
+                              onChange={(event) => setStaffDrafts((current) => ({ ...current, [member.id]: { ...current[member.id], name: event.target.value } }))}
+                            />
+                            {renderStaffSaveStatus(member, "name")}
+                          </label>
+                          <label className="adm-staff-field">WhatsApp
+                            <input
+                              aria-label={`WhatsApp number for ${member.id}`}
+                              type="tel"
+                              autoComplete="tel"
+                              value={staffDrafts[member.id]?.phone ?? staffPhone(member) ?? ""}
+                              onChange={(event) => setStaffDrafts((current) => ({ ...current, [member.id]: { ...current[member.id], phone: event.target.value } }))}
+                              placeholder="+91..."
+                            />
+                            {renderStaffSaveStatus(member, "phone")}
+                          </label>
+                          <label className="adm-staff-field">Shift
+                            <select
+                              aria-label={`Shift for ${member.id}`}
+                              value={staffDrafts[member.id]?.shiftId ?? staffShiftId(member) ?? ""}
+                              onChange={(event) => setStaffDrafts((current) => ({ ...current, [member.id]: { ...current[member.id], shiftId: event.target.value } }))}
+                            >
+                              <option value="">No shift</option>
+                              {Object.entries(shifts).map(([shiftId, shift]) => <option key={shiftId} value={shiftId}>{shift.name}</option>)}
+                            </select>
+                            {renderStaffSaveStatus(member, "shiftId")}
+                          </label>
+                          <label className="adm-staff-field">Monthly Salary (₹)
+                            <input
+                              aria-label={`Monthly salary for ${member.id}`}
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={staffDrafts[member.id]?.monthlySalary ?? legacyPayroll[member.id]?.monthlySalary ?? (staffMonthlySalary(member) || "")}
+                              onChange={(event) => setStaffDrafts((current) => ({ ...current, [member.id]: { ...current[member.id], monthlySalary: event.target.value } }))}
+                            />
+                            {renderStaffSaveStatus(member, "monthlySalary")}
+                          </label>
+                          <label className="adm-staff-field">Role
+                            <select
+                              aria-label={`Role for ${member.id}`}
+                              value={staffDrafts[member.id]?.role ?? member.role ?? "staff"}
+                              onChange={(event) => setStaffDrafts((current) => ({ ...current, [member.id]: { ...current[member.id], role: event.target.value } }))}
+                            >
+                              {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
+                            </select>
+                            {renderStaffSaveStatus(member, "role")}
+                          </label>
+                          <label className="adm-staff-field">Duty Role
+                            <select
+                              aria-label={`Duty role for ${member.id}`}
+                              value={staffDrafts[member.id]?.dutyRole ?? member.dutyRole ?? ""}
+                              onChange={(event) => setStaffDrafts((current) => ({ ...current, [member.id]: { ...current[member.id], dutyRole: event.target.value } }))}
+                            >
+                              <option value="">Unassigned</option>
+                              {member.dutyRole && !dutyRoles.some((entry) => entry.id === member.dutyRole && entry.active !== false)
+                                && <option value={member.dutyRole}>{dutyRoleLabels[member.dutyRole] || member.dutyRole} (Inactive)</option>}
+                              {dutyRoles.filter((entry) => entry.active !== false).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                            </select>
+                            {renderStaffSaveStatus(member, "dutyRole")}
+                          </label>
+                        </div>
+
+                        <div className="adm-staff-toggles">
+                          <label style={{ color: isActive ? "#86efac" : "var(--adm-muted)" }}>
+                            <input type="checkbox" checked={isActive} onChange={(event) => handleToggleActive(member, event.target.checked)} />
+                            Active
+                          </label>
+                          <label>
+                            <input
+                              type="checkbox"
+                              aria-label={`Skip geofence for ${member.id}`}
+                              checked={staffDrafts[member.id]?.skipGeofence ?? member.skipGeofence === true}
+                              onChange={(event) => setStaffDrafts((current) => ({
+                                ...current,
+                                [member.id]: { ...current[member.id], skipGeofence: event.target.checked },
+                              }))}
+                            />
+                            Skip geofence
+                          </label>
+                        </div>
+
+                        <div className="adm-staff-actions">
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <button
+                              type="button"
+                              disabled={rowState?.status === "saving"}
+                              onClick={() => void handleSaveStaffRow(member)}
+                              className="adm-btn adm-btn-primary adm-btn-sm"
+                            >
+                              {rowState?.status === "saving" ? "Saving…" : "Save Changes"}
+                            </button>
+                            {welcomeUrl ? (
+                              <a
+                                href={welcomeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="adm-btn adm-btn-green adm-btn-sm"
+                              >
+                                WhatsApp
+                              </a>
+                            ) : (
+                              <button type="button" disabled className="adm-btn adm-btn-sm">
+                                No Phone
+                              </button>
+                            )}
+                          </div>
+                          {rowState?.status === "saved" && <small style={{ color: "#86efac", fontWeight: 700 }}>Saved ✓</small>}
+                          {rowState?.status === "error" && <small role="alert" style={{ color: "#FCA5A5" }}>{rowState.message}</small>}
+                        </div>
+                        <div className="adm-staff-uid" title={member.id}>UID: {member.id}</div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="adm-table-wrap">
+                  <table className="adm-table" style={{ minWidth: 1320 }}>
                     <thead>
-                      <tr style={{ color: C.gray, textAlign: "left" }}>
+                      <tr>
                         {["Name", "WhatsApp number", "Shift", "Role", "Duty role", "Monthly salary", "Status", "Skip geofence", "Auth UID", "Save", "WhatsApp welcome"].map((heading) => (
-                          <th key={heading} style={{ padding: "9px 8px", borderBottom: `1px solid ${C.line}` }}>{heading}</th>
+                          <th key={heading}>{heading}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
-                      {members.map((member) => (
+                      {filteredStaffMembers.map((member) => (
                         <tr key={member.id}>
                           <td style={{ padding: "8px", borderBottom: `1px solid ${C.line}` }}>
                             <input
@@ -3187,61 +3408,82 @@ export default function Staff({ C, isMobile }) {
               {!members.length && <div style={{ color: C.gray, fontSize: 12 }}>Staff profiles available nahi hain.</div>}
             </div>
           </section>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+          <div className="adm-toolbar">
             <div>
-              <h3 style={{ margin: 0, color: C.ink, fontSize: 16 }}>Payroll calculation</h3>
-              <div style={{ marginTop: 4, color: C.gray, fontSize: 12 }}>GPS and manually marked attendance are combined by unique staff/date.</div>
+              <h3 className="adm-card-title" style={{ fontSize: 17 }}>Payroll &amp; Attendance</h3>
+              <div style={{ marginTop: 3, color: "var(--adm-muted)", fontSize: 12 }}>GPS and manually marked attendance combined by unique staff/date.</div>
             </div>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, color: C.gray, fontSize: 12, fontWeight: 700 }}>
-              Salary month
+            <div className="adm-toolbar-group">
               <input
-                type="month"
-                value={month}
-                onChange={(event) => {
-                  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) {
-                    setGpsAttendanceLoading(true);
-                    setManualAttendanceLoading(true);
-                    setMonth(event.target.value);
-                  }
-                }}
-                style={{ ...inputStyle, width: 170 }}
+                type="search"
+                className="adm-search"
+                aria-label="Search payroll staff"
+                placeholder="Search staff, role or status…"
+                value={payrollSearch}
+                onChange={(event) => setPayrollSearch(event.target.value)}
+                style={{ minWidth: 180 }}
               />
-            </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "var(--adm-muted)", fontSize: 12, fontWeight: 700 }}>
+                Month
+                <input
+                  type="month"
+                  value={month}
+                  onChange={(event) => {
+                    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) {
+                      setGpsAttendanceLoading(true);
+                      setManualAttendanceLoading(true);
+                      setMonth(event.target.value);
+                    }
+                  }}
+                  style={{ ...inputStyle, width: 158, minHeight: 38, padding: "6px 10px" }}
+                />
+              </label>
+            </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(5, 1fr)", gap: 9, marginBottom: 14 }}>
+          <div className="adm-kpi-grid">
             {[
-              ["Total Gross", payrollSummary.gross],
-              ["Total Late Fines", payrollSummary.lateFine],
-              ["Total Advances", payrollSummary.advances],
-              ["Total Paid", payrollSummary.paid],
-              ["Total Payable", payrollSummary.payable],
-            ].map(([label, amount]) => (
-              <div key={label} style={cardStyle}>
-                <div style={{ color: C.gray, fontSize: 11 }}>{label} · {month}</div>
-                <strong style={{ display: "block", color: label === "Total Payable" ? C.gold : label === "Total Late Fines" && amount > 0 ? "#FCA5A5" : C.ink, fontSize: 17, marginTop: 5 }}>{formatCurrency(amount)}</strong>
+              ["Total Gross", payrollSummary.gross, "is-blue"],
+              ["Late Fines", payrollSummary.lateFine, payrollSummary.lateFine > 0 ? "is-red" : ""],
+              ["Advances", payrollSummary.advances, "is-gold"],
+              ["Total Paid", payrollSummary.paid, "is-green"],
+              ["Total Payable", payrollSummary.payable, "is-accent is-highlight"],
+            ].map(([label, amount, tone]) => (
+              <div key={label} className={`adm-kpi-card ${tone}`}>
+                <span className="adm-kpi-label">{label} · {month}</span>
+                <strong className="adm-kpi-value">{formatCurrency(amount)}</strong>
               </div>
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(6, minmax(0, 1fr))", gap: 8, marginBottom: 14 }}>
+          <div className="adm-att-strip">
             {[
-              ["Present", attendanceMonthlySummary.present],
-              ["Half", attendanceMonthlySummary.halfDay],
-              ["Absent", attendanceMonthlySummary.absent],
-              ["Leave", attendanceMonthlySummary.leave],
-              ["Late", attendanceMonthlySummary.late],
-              ["Pending", attendanceMonthlySummary.pending],
-            ].map(([label, count]) => (
-              <div key={label} style={{ ...cardStyle, padding: 10 }}>
-                <div style={{ color: C.gray, fontSize: 10 }}>{label} · {month}</div>
-                <strong style={{ display: "block", color: label === "Late" ? C.gold : C.ink, fontSize: 16, marginTop: 4 }}>{count}</strong>
+              ["Present", attendanceMonthlySummary.present, "is-green"],
+              ["Half Day", attendanceMonthlySummary.halfDay, "is-amber"],
+              ["Absent", attendanceMonthlySummary.absent, "is-red"],
+              ["Leave", attendanceMonthlySummary.leave, "is-blue"],
+              ["Late", attendanceMonthlySummary.late, "is-orange"],
+              ["Pending", attendanceMonthlySummary.pending, attendanceMonthlySummary.pending > 0 ? "is-amber" : ""],
+            ].map(([label, count, dotTone]) => (
+              <div key={label} className="adm-att-pill">
+                <span className="adm-att-pill-label">
+                  <span className={`adm-att-dot ${dotTone}`} aria-hidden="true" />
+                  {label}
+                </span>
+                <strong>{count}</strong>
               </div>
             ))}
           </div>
 
-          <section style={{ ...cardStyle, marginBottom: 14 }}>
-            <h4 style={{ margin: "0 0 10px", color: C.ink }}>Pending approval</h4>
+          <section className={`adm-card${pendingApprovalAttendance.length > 0 ? " adm-attention-card" : ""}`} style={{ marginBottom: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: pendingApprovalAttendance.length ? 10 : 0 }}>
+              <h4 className="adm-card-title" style={{ fontSize: 14 }}>
+                Pending Attendance Approvals
+              </h4>
+              <span className={`adm-badge ${pendingApprovalAttendance.length > 0 ? "is-amber" : "is-green"}`}>
+                {pendingApprovalAttendance.length > 0 ? `${pendingApprovalAttendance.length} Pending` : "All Clear"}
+              </span>
+            </div>
             {pendingAttendanceError && (
               <div role="status" style={{ marginBottom: 8, color: C.gold, fontSize: 12 }}>
                 {pendingAttendanceError}
@@ -3336,22 +3578,24 @@ export default function Staff({ C, isMobile }) {
           {(gpsAttendanceLoading || manualAttendanceLoading) && (
             <div style={{ color: C.gray, padding: 12 }}>Attendance data load ho raha hai...</div>
           )}
-          <div style={{ ...cardStyle, overflowX: "auto", padding: 0 }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1120, color: C.ink, fontSize: 12 }}>
+          <div className="adm-table-wrap">
+            <table className="adm-table" style={{ minWidth: 1120 }}>
               <thead>
-                <tr style={{ background: C.cardAlt, textAlign: "left", color: C.gray }}>
-                  {["Staff", "Present days", "Paid leave", "Earned leaves", "Paid days", "Monthly salary", "Per day", "Gross salary", "Late fine", "Approved advances", "Carry forward advance", "Final payable", "Paid", "Balance due", "Status", "Payment"].map((heading) => (
-                    <th key={heading} style={{ padding: 11, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{heading}</th>
+                <tr>
+                  {["Staff", "Present", "Paid Leave", "Earned", "Paid Days", "Monthly", "Per Day", "Gross", "Late Fine", "Advances", "Carry Fwd", "Payable", "Paid", "Balance Due", "Status", "Actions"].map((heading) => (
+                    <th key={heading}>{heading}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {payrollRows.map((payrollRow) => {
+                {visiblePayrollRows.map((payrollRow) => {
                   const { member, monthlySalary, stats, salary, approvedAdvance } = payrollRow;
                   const { presentDays, paidLeaveDays } = stats;
                   const dateValue = presentDays.toLocaleString("en-IN", { maximumFractionDigits: 1 });
-                  const statusColor = payrollRow.status === "Paid" ? C.green
-                    : payrollRow.status === "Partial" ? C.gold : "#FCA5A5";
+                  const statusTone = payrollRow.status === "Paid" ? "is-green"
+                    : payrollRow.status === "Partial" ? "is-amber" : "is-red";
+                  const taskStats = monthlyTaskProgressByStaff.get(member.id);
+                  const taskPct = taskStats?.total ? Math.round((taskStats.done / taskStats.total) * 100) : 0;
                   return (
                     <tr
                       key={member.id}
@@ -3366,69 +3610,85 @@ export default function Staff({ C, isMobile }) {
                       aria-label={`View payroll details for ${displayStaffName(member)}`}
                       style={{ cursor: "pointer" }}
                     >
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, fontWeight: 800, whiteSpace: "nowrap" }}>
-                        {displayStaffName(member) || member.email || member.phone || member.id}
-                        <small style={{ display: "block", marginTop: 4, color: C.gray, fontWeight: 500 }}>
-                          {dutyRoleLabels[member.dutyRole] || "Unassigned"} · Monthly tasks {monthlyTaskProgressByStaff.get(member.id)?.total
-                            ? `${Math.round((monthlyTaskProgressByStaff.get(member.id).done / monthlyTaskProgressByStaff.get(member.id).total) * 100)}%`
-                            : "0%"}
-                        </small>
+                      <td style={{ fontWeight: 800, whiteSpace: "nowrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                          <span className="adm-avatar" style={{ width: 32, height: 32, flexBasis: 32, fontSize: 11, borderRadius: 9 }} aria-hidden="true">
+                            {staffInitials(member)}
+                          </span>
+                          <div>
+                            <div style={{ color: "#fff" }}>{displayStaffName(member) || member.email || member.phone || member.id}</div>
+                            <div className="adm-mini-progress">
+                              <small style={{ color: "var(--adm-muted)", fontSize: 10, fontWeight: 600 }}>
+                                {dutyRoleLabels[member.dutyRole] || "Unassigned"} · {taskPct}%
+                              </small>
+                              <span className="adm-mini-progress-track" aria-hidden="true">
+                                <span className="adm-mini-progress-fill" style={{ width: `${Math.min(100, taskPct)}%` }} />
+                              </span>
+                            </div>
+                          </div>
+                        </div>
                       </td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}` }}>{dateValue}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}` }}>{paidLeaveDays}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}` }}>{salary.earnedLeaves}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}` }}>{salary.totalPaidDays}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{formatCurrency(monthlySalary)}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{formatCurrency(salary.perDaySalary)}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{formatCurrency(salary.grossSalary)}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: salary.lateFineAmount > 0 ? "#FCA5A5" : C.gray }}>
+                      <td>{dateValue}</td>
+                      <td>{paidLeaveDays}</td>
+                      <td>{salary.earnedLeaves}</td>
+                      <td><strong>{salary.totalPaidDays}</strong></td>
+                      <td style={{ whiteSpace: "nowrap" }}>{formatCurrency(monthlySalary)}</td>
+                      <td style={{ whiteSpace: "nowrap", color: "var(--adm-muted)" }}>{formatCurrency(salary.perDaySalary)}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{formatCurrency(salary.grossSalary)}</td>
+                      <td style={{ whiteSpace: "nowrap", color: salary.lateFineAmount > 0 ? "#FCA5A5" : "var(--adm-muted)" }}>
                         {salary.lateFineAmount > 0 ? `− ${formatCurrency(salary.lateFineAmount)}` : formatCurrency(0)}
-                        {salary.lateFineDays > 0 && <small style={{ display: "block" }}>{salary.lateFineDays} × ₹{LATE_FINE_PER_DAY}</small>}
+                        {salary.lateFineDays > 0 && <small style={{ display: "block", fontSize: 10 }}>{salary.lateFineDays} × ₹{LATE_FINE_PER_DAY}</small>}
                       </td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>− {formatCurrency(approvedAdvance)}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: payrollRow.carryForwardIn > 0 ? C.gold : C.gray }}>{formatCurrency(payrollRow.carryForwardIn)}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: C.gold, fontWeight: 900 }}>{formatCurrency(payrollRow.payable)}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{formatCurrency(payrollRow.paid)}</td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: payrollRow.balanceDue > 0 ? "#FCA5A5" : C.green }}>
-                        {formatCurrency(payrollRow.balanceDue)}{payrollRow.balanceDue > 0 && <small style={{ display: "block" }}>Pending</small>}
+                      <td style={{ whiteSpace: "nowrap" }}>− {formatCurrency(approvedAdvance)}</td>
+                      <td style={{ whiteSpace: "nowrap", color: payrollRow.carryForwardIn > 0 ? "#fbbf24" : "var(--adm-muted)" }}>{formatCurrency(payrollRow.carryForwardIn)}</td>
+                      <td style={{ whiteSpace: "nowrap", color: "#fdba74", fontWeight: 900 }}>{formatCurrency(payrollRow.payable)}</td>
+                      <td style={{ whiteSpace: "nowrap", color: "#86efac" }}>{formatCurrency(payrollRow.paid)}</td>
+                      <td style={{ whiteSpace: "nowrap", color: payrollRow.balanceDue > 0 ? "#FCA5A5" : "#86efac", fontWeight: 800 }}>
+                        {formatCurrency(payrollRow.balanceDue)}
                       </td>
-                      <td style={{ padding: 10, borderBottom: `1px solid ${C.line}`, color: statusColor, fontWeight: 800 }}>{payrollRow.status}</td>
-                      <td style={{ padding: 8, borderBottom: `1px solid ${C.line}` }}>
-                        <SalarySlipTools
-                          staffName={displayStaffName(member)}
-                          staffRole={member.role || dutyRoleLabels[member.dutyRole] || "Staff"}
-                          month={month}
-                          monthlySalary={monthlySalary}
-                          perDayRate={salary.perDaySalary}
-                          attendanceDays={presentDays}
-                          paidLeaveDays={paidLeaveDays}
-                          grossSalary={salary.grossSalary}
-                          lateFineDays={salary.lateFineDays}
-                          lateFineDeduction={salary.lateFineAmount}
-                          advanceDeduction={approvedAdvance}
-                          netPayout={payrollRow.payable}
-                          payoutDate={`${nextMonthKey(month)}-12`}
-                          paidAmount={payrollRow.paid}
-                          balanceDue={payrollRow.balanceDue}
-                          phone={member.phone}
-                        />
-                        <button
-                          type="button"
-                          disabled={payrollRow.balanceDue <= 0}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            openPaymentModal(payrollRow);
-                          }}
-                          style={{ ...buttonStyle, padding: "7px 10px", opacity: payrollRow.balanceDue <= 0 ? 0.5 : 1 }}
-                        >
-                          Pay
-                        </button>
+                      <td>
+                        <span className={`adm-badge ${statusTone}`}>{payrollRow.status}</span>
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "nowrap" }}>
+                          <SalarySlipTools
+                            staffName={displayStaffName(member)}
+                            staffRole={member.role || dutyRoleLabels[member.dutyRole] || "Staff"}
+                            month={month}
+                            monthlySalary={monthlySalary}
+                            perDayRate={salary.perDaySalary}
+                            attendanceDays={presentDays}
+                            paidLeaveDays={paidLeaveDays}
+                            grossSalary={salary.grossSalary}
+                            lateFineDays={salary.lateFineDays}
+                            lateFineDeduction={salary.lateFineAmount}
+                            advanceDeduction={approvedAdvance}
+                            netPayout={payrollRow.payable}
+                            payoutDate={`${nextMonthKey(month)}-12`}
+                            paidAmount={payrollRow.paid}
+                            balanceDue={payrollRow.balanceDue}
+                            phone={member.phone}
+                          />
+                          <button
+                            type="button"
+                            disabled={payrollRow.balanceDue <= 0}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openPaymentModal(payrollRow);
+                            }}
+                            className="adm-btn adm-btn-primary adm-btn-sm"
+                          >
+                            Pay
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
                 })}
-                {!payrollRows.length && (
-                  <tr><td colSpan={16} style={{ padding: 18, color: C.gray, textAlign: "center" }}>No staff profiles available for this month.</td></tr>
+                {!visiblePayrollRows.length && (
+                  <tr><td colSpan={16} style={{ padding: 20, color: "var(--adm-muted)", textAlign: "center" }}>
+                    {payrollRows.length ? "No staff match your search." : "No staff profiles available for this month."}
+                  </td></tr>
                 )}
               </tbody>
             </table>
@@ -3463,15 +3723,15 @@ export default function Staff({ C, isMobile }) {
             return (
               <div
                 role="presentation"
+                className="adm-modal-backdrop"
                 onClick={() => setSelectedMemberId("")}
-                style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.72)", display: "grid", placeItems: "center", padding: 14 }}
               >
                 <section
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="payroll-detail-title"
+                  className="adm-modal-panel"
                   onClick={(event) => event.stopPropagation()}
-                  style={{ ...cardStyle, width: "min(900px, 100%)", maxHeight: "90vh", overflowY: "auto", boxSizing: "border-box", paddingBottom: 24 }}
                 >
                   <header style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "start" }}>
                     <div>
@@ -3627,16 +3887,18 @@ export default function Staff({ C, isMobile }) {
             return (
               <div
                 role="presentation"
+                className="adm-modal-backdrop"
+                style={{ zIndex: 1100 }}
                 onClick={() => setPaymentMemberId("")}
-                style={{ position: "fixed", inset: 0, zIndex: 1100, background: "rgba(0,0,0,0.76)", display: "grid", placeItems: "center", padding: 14 }}
               >
                 <form
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="salary-payment-title"
+                  className="adm-modal-panel is-narrow"
                   onSubmit={handleCreateSalaryPayment}
                   onClick={(event) => event.stopPropagation()}
-                  style={{ ...cardStyle, width: "min(480px, 100%)", display: "grid", gap: 12, boxSizing: "border-box" }}
+                  style={{ display: "grid", gap: 12 }}
                 >
                   <h3 id="salary-payment-title" style={{ margin: 0, color: C.ink }}>Salary payment · {displayStaffName(paymentRow.member)}</h3>
                   <label style={labelStyle}>
