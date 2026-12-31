@@ -338,31 +338,35 @@ const SmartOrderTracker = memo(function SmartOrderTracker({
 
                   {isUpiOpen && (
                     <div className="mt-3 rounded-xl border border-[#BBF7D0] bg-white p-3 text-center">
+                      <div className="mb-2.5 rounded-lg bg-[#FEF3C7] px-2.5 py-2 text-left text-[11px] font-medium leading-snug text-[#92400E]">
+                        <strong>Security tip:</strong> PhonePe / GPay kabhi-kabhi browser ke direct link ko block kar dete hain. Best tarika: <strong>UPI ID copy</strong> karke apne app mein paste karein ya <strong>QR scan</strong> karein.
+                      </div>
                       <div className="mx-auto inline-block rounded-xl border border-gray-100 bg-white p-2 shadow-xs">
                         <QRCodeSVG value={upiUrl} size={148} />
                       </div>
                       <div className="mt-2 text-[13px] font-extrabold text-[#1C1C1C]">
                         Amount: <span className="text-[#1C9D49]">{formatPrice(displayTotal)}</span>
                       </div>
-                      <div className="mt-1 flex items-center justify-center gap-2 text-[11.5px] text-[#4B5563]">
-                        <span className="truncate font-semibold">{upiId}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyUpiId(o.id)}
-                          className="ep-z-compact cursor-pointer rounded-lg border border-gray-200 bg-[#F4F5F7] px-2 py-0.5 text-[10.5px] font-bold text-[#1C1C1C]"
-                        >
-                          {copiedId === o.id ? "Copied ✓" : "Copy"}
-                        </button>
+                      <div className="mt-2 rounded-xl border border-gray-200 bg-[#F8FAFC] px-3 py-2 text-center">
+                        <div className="text-[10px] font-bold uppercase tracking-wide text-[#6B7280]">UPI ID</div>
+                        <div className="truncate text-[13px] font-extrabold text-[#1C1C1C]">{upiId}</div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => (onPayUpi ? onPayUpi(displayTotal, o.id) : (window.location.href = upiUrl))}
+                        onClick={() => handleCopyUpiId(o.id)}
                         className="ep-cust-press mt-2.5 h-11 w-full cursor-pointer rounded-xl border-0 bg-[#1C9D49] text-[13px] font-extrabold text-white shadow-sm"
                       >
-                        📱 Open GPay / PhonePe / Paytm
+                        {copiedId === o.id ? "✓ UPI ID Copied! Ab App mein Paste karein" : `📋 Copy UPI ID & Pay ${formatPrice(displayTotal)}`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => (onPayUpi ? onPayUpi(displayTotal, o.id) : (window.location.href = upiUrl))}
+                        className="ep-cust-press mt-2 h-10 w-full cursor-pointer rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] text-[12px] font-bold text-[#166534]"
+                      >
+                        📱 Try Direct App Open (GPay / PhonePe)
                       </button>
                       <div className="mt-1.5 text-[10.5px] font-medium text-[#6B7280]">
-                        Payment karne ke baad staff ko confirmation dikhayein.
+                        Agar direct link block ho, to GPay/PhonePe kholkar copied UPI ID paste karke <strong>{formatPrice(displayTotal)}</strong> pay karein aur staff ko confirmation dikhayein.
                       </div>
                     </div>
                   )}
