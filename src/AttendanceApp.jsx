@@ -43,12 +43,23 @@ import {
 } from "./lib/staffShifts";
 import { fetchFirebaseServerTime, getIndiaMinutes } from "./lib/attendanceServerTime";
 import "./AttendanceApp.css";
-import { STAFF_ROLES } from "./lib/roles";
+import { ATTENDANCE_BLOCKED_ROLES, isAttendanceRoleAllowed } from "./lib/roles";
 import { ATTENDANCE_STRINGS } from "./lib/attendanceStrings";
 import StaffPasswordChange from "./StaffPasswordChange";
 import SalarySlipTools from "./features/SalarySlipTools";
 
-const STAFF_ROLE_SET = new Set(STAFF_ROLES);
+const ATTENDANCE_BLOCKED_ROLE_SET = new Set(ATTENDANCE_BLOCKED_ROLES);
+
+function blockedAttendanceRoleMessage(role) {
+  const normalized = String(role || "").trim().toLowerCase();
+  if (normalized === "delivery") {
+    return "Delivery App account (/delivery) se Attendance login allowed nahi hai. Apna personal staff Attendance ID use karein.";
+  }
+  if (normalized === "admin" || normalized === "owner") {
+    return "Admin/Owner account se Attendance login allowed nahi hai. Admin POS (/staff) use karein ya apna personal staff Attendance ID login karein.";
+  }
+  return ATTENDANCE_STRINGS.en.profileVerifyError;
+}
 
 function getErrorMessage(error) {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
@@ -145,6 +156,8 @@ function buildPayslipPdf(items) {
 export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const [user, setUser] = useState(null);
   const [staff, setStaff] = useState(null);
+  const [blockedAccount, setBlockedAccount] = useState(null);
+  const loginAttemptRef = useRef(false);
   const [authInitialized, setAuthInitialized] = useState(false);
   const [payroll, setPayroll] = useState(null);
   const [salaryPayments, setSalaryPayments] = useState([]);
@@ -521,6 +534,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         if (active.value) {
           setUser(null);
           setStaff(null);
+          setBlockedAccount(null);
           setPayroll(null);
           setSalaryPayments([]);
           setSalaryCarryForwards([]);
@@ -583,16 +597,39 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
       try {
         const staffSnapshot = await getDoc(doc(db, "staff", currentUser.uid));
         const profile = staffSnapshot.exists() ? staffSnapshot.data() : null;
-        const role = String(profile?.role || "").toLowerCase();
-        if (!profile || profile.active === false || !STAFF_ROLE_SET.has(role)) {
+        const role = String(profile?.role || "").trim().toLowerCase();
+        const manualLoginAttempt = loginAttemptRef.current;
+        loginAttemptRef.current = false;
+        if (!profile || profile.active === false) {
           await signOut(auth);
           if (active.value) {
+            setBlockedAccount(null);
             setLoginError(ATTENDANCE_STRINGS[languageRef.current].profileVerifyError);
             setLoading(false);
           }
           return;
         }
+        if (ATTENDANCE_BLOCKED_ROLE_SET.has(role) || !isAttendanceRoleAllowed(role)) {
+          if (manualLoginAttempt || !ATTENDANCE_BLOCKED_ROLE_SET.has(role)) {
+            await signOut(auth);
+            if (active.value) {
+              setBlockedAccount(null);
+              setLoginError(blockedAttendanceRoleMessage(role));
+              setLoading(false);
+            }
+          } else if (active.value) {
+            setBlockedAccount({
+              role,
+              name: String(profile.name || "").trim(),
+              email: String(currentUser.email || profile.email || "").trim(),
+            });
+            setLoginError("");
+            setLoading(false);
+          }
+          return;
+        }
         if (active.value) {
+          setBlockedAccount(null);
           setUser(currentUser);
           setStaff(profile);
           setPhoneDraft(String(profile.phone || ""));
@@ -1178,14 +1215,17 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const login = async (event) => {
     event.preventDefault();
     setLoginError("");
+    setBlockedAccount(null);
     setLoading(true);
     try {
       setUser(null);
       setStaff(null);
+      loginAttemptRef.current = true;
       if (auth.currentUser) await signOut(auth);
       await setPersistence(auth, browserLocalPersistence);
       await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
     } catch (error) {
+      loginAttemptRef.current = false;
       console.error("Attendance login failed:", error);
       const loginErrorMessages = {
         "auth/invalid-credential": t("emailPasswordError"),
@@ -1897,6 +1937,51 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     return (
       <main className="attendance-app">
         <div className="attendance-loading"><span className="attendance-spinner" />{t("loading")}</div>
+      </main>
+    );
+  }
+
+  if (blockedAccount) {
+    const isDeliveryAccount = blockedAccount.role === "delivery";
+    const targetUrl = isDeliveryAccount ? "/delivery" : "/staff";
+    const targetLabel = isDeliveryAccount ? "Delivery App kholo" : "Admin POS kholo";
+    return (
+      <main className="attendance-app">
+        <section className="attendance-login-card" aria-label="Account not allowed for attendance">
+          <div className="attendance-brand attendance-login-brand">
+            <div className="attendance-brand-mark"><span>E<span>&</span>P</span></div>
+            <div><strong>Eat & Park</strong><small>STAFF ATTENDANCE</small></div>
+          </div>
+          <h1 style={{ margin: "12px 0 8px", fontSize: 20, color: "#fff" }}>
+            {isDeliveryAccount ? "Delivery account blocked hai" : "Admin / Owner account blocked hai"}
+          </h1>
+          <p className="attendance-login-copy" style={{ marginBottom: 14 }}>
+            {blockedAttendanceRoleMessage(blockedAccount.role)}
+          </p>
+          <div style={{ padding: 12, borderRadius: 12, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", fontSize: 13, color: "#e5e7eb", marginBottom: 16 }}>
+            Abhi login: <strong>{blockedAccount.name || blockedAccount.email || blockedAccount.role}</strong> ({blockedAccount.role})
+          </div>
+          <div style={{ display: "grid", gap: 10 }}>
+            <button
+              type="button"
+              className="attendance-primary-button"
+              onClick={() => window.location.assign(targetUrl)}
+            >
+              {targetLabel} <span>→</span>
+            </button>
+            <button
+              type="button"
+              style={{ ...dashboardButtonStyle, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.16)" }}
+              onClick={async () => {
+                setBlockedAccount(null);
+                setLoginError("");
+                await signOut(auth).catch(() => {});
+              }}
+            >
+              Logout & apna Attendance ID login karo
+            </button>
+          </div>
+        </section>
       </main>
     );
   }

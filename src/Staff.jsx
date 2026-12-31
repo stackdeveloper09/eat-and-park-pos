@@ -291,6 +291,8 @@ export default function Staff({ C, isMobile }) {
   });
   const [advanceFilterStaff, setAdvanceFilterStaff] = useState("all");
   const [advanceFilterMonth, setAdvanceFilterMonth] = useState(currentMonthKey);
+  const [advanceFilterStatus, setAdvanceFilterStatus] = useState("all");
+  const advanceHistoryRef = useRef(null);
   const [advanceNoteDrafts, setAdvanceNoteDrafts] = useState({});
   const [leaveNoteDrafts, setLeaveNoteDrafts] = useState({});
   const [legacyPayroll, setLegacyPayroll] = useState({});
@@ -1088,18 +1090,34 @@ export default function Staff({ C, isMobile }) {
   const advanceHistory = useMemo(() => allAdvances.filter((advance) => (
     (advanceFilterStaff === "all" || resolveCanonicalStaffId(getStaffId(advance)) === advanceFilterStaff)
     && (advanceFilterMonth === "all" || getAdvancePayrollMonth(advance) === advanceFilterMonth)
+    && (advanceFilterStatus === "all" || String(advance.status || "Pending").toLowerCase() === advanceFilterStatus.toLowerCase())
   )).sort((a, b) => String(b.date || getAdvancePayrollMonth(b)).localeCompare(String(a.date || getAdvancePayrollMonth(a)))), [
     advanceFilterMonth,
     advanceFilterStaff,
+    advanceFilterStatus,
     allAdvances,
     resolveCanonicalStaffId,
   ]);
+  const advanceHistoryTotal = useMemo(
+    () => advanceHistory.reduce((sum, advance) => {
+      const amount = Number(advance.amount || 0);
+      return Number.isFinite(amount) ? sum + amount : sum;
+    }, 0),
+    [advanceHistory],
+  );
   const approvedAdvanceSummary = useMemo(() => {
     const byStaff = new Map();
+    const seenNamesByStaff = new Map();
     allAdvances.forEach((advance) => {
-      if (String(advance.status || "").toLowerCase() !== "approved") return;
       const staffId = resolveCanonicalStaffId(getStaffId(advance));
       if (!staffId) return;
+      const rawName = String(advance.staffName || advance.name || "").trim();
+      if (rawName) {
+        const names = seenNamesByStaff.get(staffId) || new Set();
+        names.add(rawName);
+        seenNamesByStaff.set(staffId, names);
+      }
+      if (String(advance.status || "").toLowerCase() !== "approved") return;
       const amount = Number(advance.amount || 0);
       if (!Number.isFinite(amount) || amount < 0) return;
       const current = byStaff.get(staffId) || { month: 0, overall: 0 };
@@ -1109,10 +1127,19 @@ export default function Staff({ C, isMobile }) {
     });
     return {
       byStaff,
+      seenNamesByStaff,
       month: [...byStaff.values()].reduce((total, entry) => total + entry.month, 0),
       overall: [...byStaff.values()].reduce((total, entry) => total + entry.overall, 0),
     };
   }, [allAdvances, month, resolveCanonicalStaffId]);
+  const viewStaffAdvanceBreakdown = (staffId) => {
+    setAdvanceFilterStaff(staffId);
+    setAdvanceFilterMonth("all");
+    setAdvanceFilterStatus("Approved");
+    window.setTimeout(() => {
+      advanceHistoryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 0);
+  };
 
   const pendingRequests = useMemo(
     () => allAdvances
@@ -3162,20 +3189,49 @@ export default function Staff({ C, isMobile }) {
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", color: C.ink, fontSize: 12 }}>
                 <thead><tr style={{ textAlign: "left", color: C.gray }}>
-                  {["Staff", `${month} approved`, "Overall approved"].map((heading) => <th key={heading} style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{heading}</th>)}
+                  {["Staff", `${month} approved`, "Overall approved", "Breakdown"].map((heading) => <th key={heading} style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{heading}</th>)}
                 </tr></thead>
                 <tbody>{members.map((member) => {
                   const total = approvedAdvanceSummary.byStaff.get(member.id) || { month: 0, overall: 0 };
-                  return <tr key={member.id}><td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{displayStaffFallback(member)}</td><td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{formatCurrency(total.month)}</td><td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{formatCurrency(total.overall)}</td></tr>;
+                  const seenNames = !displayStaffName(member)
+                    ? [...(approvedAdvanceSummary.seenNamesByStaff.get(member.id) || [])]
+                    : [];
+                  return (
+                    <tr key={member.id}>
+                      <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>
+                        {displayStaffFallback(member)}
+                        {seenNames.length > 0 && (
+                          <span style={{ display: "block", fontSize: 10, color: "#fbbf24", marginTop: 2 }}>
+                            Seen in advances as: {seenNames.join(", ")}
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{formatCurrency(total.month)}</td>
+                      <td style={{ padding: 9, borderBottom: `1px solid ${C.line}`, fontWeight: total.overall > 0 ? 800 : 400 }}>{formatCurrency(total.overall)}</td>
+                      <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>
+                        {total.overall > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => viewStaffAdvanceBreakdown(member.id)}
+                            style={{ ...buttonStyle, padding: "5px 10px", fontSize: 11, background: "rgba(249,115,22,0.16)", color: "#fdba74", border: "1px solid rgba(249,115,22,0.35)" }}
+                          >
+                            View {formatCurrency(total.overall)}
+                          </button>
+                        ) : "—"}
+                      </td>
+                    </tr>
+                  );
                 })}</tbody>
               </table>
             </div>
           </section>
 
-          <section style={cardStyle}>
+          <section ref={advanceHistoryRef} style={cardStyle}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 10 }}>
-              <h3 style={{ margin: 0, color: C.ink, fontSize: 16 }}>Advance history ({advanceHistory.length})</h3>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <h3 style={{ margin: 0, color: C.ink, fontSize: 16 }}>
+                Advance history ({advanceHistory.length}{advanceHistory.length ? ` · Total ${formatCurrency(advanceHistoryTotal)}` : ""})
+              </h3>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <select aria-label="Filter advances by staff" value={advanceFilterStaff} onChange={(event) => setAdvanceFilterStaff(event.target.value)} style={{ ...inputStyle, width: 180 }}>
                   <option value="all">All staff</option>
                   {members.map((member) => <option key={member.id} value={member.id}>{displayStaffFallback(member)}</option>)}
@@ -3184,6 +3240,23 @@ export default function Staff({ C, isMobile }) {
                   <option value="all">All months</option>
                   {[...new Set(allAdvances.map(getAdvancePayrollMonth).filter(Boolean))].sort().reverse().map((entryMonth) => <option key={entryMonth} value={entryMonth}>{entryMonth}</option>)}
                 </select>
+                <select aria-label="Filter advances by status" value={advanceFilterStatus} onChange={(event) => setAdvanceFilterStatus(event.target.value)} style={{ ...inputStyle, width: 135 }}>
+                  <option value="all">All statuses</option>
+                  {["Approved", "Pending", "Rejected", "Cancelled"].map((statusOption) => <option key={statusOption} value={statusOption}>{statusOption}</option>)}
+                </select>
+                {(advanceFilterStaff !== "all" || advanceFilterMonth !== month || advanceFilterStatus !== "all") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdvanceFilterStaff("all");
+                      setAdvanceFilterMonth(month);
+                      setAdvanceFilterStatus("all");
+                    }}
+                    style={{ ...buttonStyle, padding: "7px 10px", fontSize: 11, background: "rgba(255,255,255,0.08)", color: C.ink }}
+                  >
+                    Reset
+                  </button>
+                )}
               </div>
             </div>
             <div style={{ overflowX: "auto" }}>
