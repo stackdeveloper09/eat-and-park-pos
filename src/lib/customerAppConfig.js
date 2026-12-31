@@ -17,16 +17,70 @@ export const DEFAULT_CUSTOMER_APP_CONFIG = {
   showReviewLink: true,
   showChat: true,
   showQrInSidebar: true,
+  heroTitle: "",
+  heroSubtitle: "",
+  tipAmounts: [10, 20, 30, 50],
+  tipLabel: "",
 };
+
+const BOOLEAN_CONTROL_KEYS = [
+  "showHeroBanner",
+  "showVegToggle",
+  "showCategoryStrip",
+  "showRecommended",
+  "showOrderAgain",
+  "showCombos",
+  "showFlashSale",
+  "showPairWith",
+  "showCoupons",
+  "showTipPills",
+  "showWalletView",
+  "showLoyaltyCard",
+  "showAiAssistant",
+  "showGallery",
+  "showBookings",
+  "showReviewLink",
+  "showChat",
+  "showQrInSidebar",
+];
+
+export function normalizeTipAmounts(raw) {
+  const source = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.split(/[\s,]+/)
+      : null;
+  if (!source) return [...DEFAULT_CUSTOMER_APP_CONFIG.tipAmounts];
+  const cleaned = [...new Set(
+    source
+      .map((value) => Math.round(Number(value)))
+      .filter((num) => Number.isFinite(num) && num >= 1 && num <= 5000),
+  )].slice(0, 6);
+  return cleaned.length ? cleaned : [...DEFAULT_CUSTOMER_APP_CONFIG.tipAmounts];
+}
 
 export function normalizeCustomerAppConfig(raw) {
   const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const result = {};
-  for (const [key, fallback] of Object.entries(DEFAULT_CUSTOMER_APP_CONFIG)) {
-    result[key] = typeof input[key] === "boolean" ? input[key] : fallback;
+  for (const key of BOOLEAN_CONTROL_KEYS) {
+    result[key] = typeof input[key] === "boolean" ? input[key] : DEFAULT_CUSTOMER_APP_CONFIG[key];
   }
+  result.heroTitle = typeof input.heroTitle === "string" ? input.heroTitle.trim().slice(0, 80) : "";
+  result.heroSubtitle = typeof input.heroSubtitle === "string" ? input.heroSubtitle.trim().slice(0, 140) : "";
+  result.tipLabel = typeof input.tipLabel === "string" ? input.tipLabel.trim().slice(0, 80) : "";
+  result.tipAmounts = normalizeTipAmounts(input.tipAmounts);
   return result;
 }
+
+export const EDITABLE_CUSTOMER_CONTROL_KEYS = new Set([
+  "showHeroBanner",
+  "showCombos",
+  "showFlashSale",
+  "showCoupons",
+  "showTipPills",
+  "showLoyaltyCard",
+  "showGallery",
+]);
 
 export const CUSTOMER_APP_CONTROL_GROUPS = [
   {

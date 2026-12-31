@@ -1,5 +1,5 @@
 import React, { Component, useEffect, useMemo, useRef, useState } from "react";
-import { doc, onSnapshot, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { doc, getDoc, onSnapshot, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
 import {
   STRUCTURED_CATEGORIES,
@@ -199,8 +199,11 @@ const DEFAULT_CABIN_PRICING = {
 import {
   CUSTOMER_APP_CONTROL_GROUPS,
   DEFAULT_CUSTOMER_APP_CONFIG,
+  EDITABLE_CUSTOMER_CONTROL_KEYS,
   normalizeCustomerAppConfig,
+  normalizeTipAmounts,
 } from "../lib/customerAppConfig";
+import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "../lib/stampRewards";
 
 function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEnabled = true, parcelMarkupPercent = 10, onSaveParcelPricing, cabinPricing = DEFAULT_CABIN_PRICING, onSaveCabinPricing, showMenuImages = true, onSaveShowMenuImages, customerAppConfig = DEFAULT_CUSTOMER_APP_CONFIG, onSaveCustomerAppConfig }) {
   const [search, setSearch] = useState("");
@@ -222,6 +225,7 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   const [priceDrafts, setPriceDrafts] = useState({});
   const [showImagesLocal, setShowImagesLocal] = useState(showMenuImages !== false);
   const [customerConfigLocal, setCustomerConfigLocal] = useState(() => normalizeCustomerAppConfig(customerAppConfig));
+  const [editingControl, setEditingControl] = useState(null);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [showDeleteAll, setShowDeleteAll] = useState(false);
   const [deleteAllConfirmation, setDeleteAllConfirmation] = useState("");
@@ -704,10 +708,9 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
     }
   };
 
-  const resetAllCustomerFeaturesOn = async () => {
-    if (busy) return;
-    const next = { ...DEFAULT_CUSTOMER_APP_CONFIG };
-    setBusy("cust-cfg:all");
+  const saveCustomerConfigObject = async (nextRaw, successMessage, busyKey) => {
+    const next = normalizeCustomerAppConfig(nextRaw);
+    setBusy(busyKey);
     setError("");
     setNotice("");
     try {
@@ -717,13 +720,27 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
         await setDoc(doc(db, "settings", "menu"), { customerAppConfig: next }, { merge: true });
       }
       setCustomerConfigLocal(next);
-      setNotice("All Customer App features turned ON.");
+      setNotice(successMessage);
+      return true;
     } catch (caught) {
-      console.error("Could not reset customerAppConfig:", caught);
-      setError(`Could not reset Customer App Controls: ${caught.message || "Firestore error"}`);
+      console.error("Could not update customerAppConfig:", caught);
+      setError(`Could not save Customer App Controls: ${caught.message || "Firestore error"}`);
+      return false;
     } finally {
       setBusy("");
     }
+  };
+
+  const resetAllCustomerFeaturesOn = async () => {
+    if (busy) return;
+    const next = {
+      ...DEFAULT_CUSTOMER_APP_CONFIG,
+      heroTitle: customerConfigLocal.heroTitle,
+      heroSubtitle: customerConfigLocal.heroSubtitle,
+      tipLabel: customerConfigLocal.tipLabel,
+      tipAmounts: customerConfigLocal.tipAmounts,
+    };
+    await saveCustomerConfigObject(next, "All Customer App features turned ON.", "cust-cfg:all");
   };
 
   const openCategoryMigrationPreview = () => {
@@ -1086,14 +1103,10 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                 {group.items.map((ctrl) => {
                   const enabled = customerConfigLocal[ctrl.key] !== false;
                   const savingThis = busy === `cust-cfg:${ctrl.key}`;
+                  const canEdit = EDITABLE_CUSTOMER_CONTROL_KEYS.has(ctrl.key);
                   return (
-                    <button
+                    <div
                       key={ctrl.key}
-                      type="button"
-                      role="switch"
-                      aria-checked={enabled}
-                      disabled={busy !== ""}
-                      onClick={() => void toggleCustomerFeature(ctrl.key, ctrl.label)}
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -1105,29 +1118,60 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
                         border: `1px solid ${enabled ? C.green : C.line}`,
                         background: enabled ? "rgba(22, 163, 74, 0.14)" : C.cardAlt,
                         color: "#F8FAFC",
-                        cursor: busy !== "" ? "wait" : "pointer",
                         opacity: busy !== "" && !savingThis ? 0.68 : 1,
                         fontFamily: "inherit",
                       }}
                     >
-                      <span style={{ minWidth: 0 }}>
+                      <span style={{ minWidth: 0, flex: 1 }}>
                         <strong style={{ display: "block", fontSize: 12.5, color: "#F8FAFC" }}>{ctrl.label}</strong>
                         <span style={{ display: "block", fontSize: 11, color: "#CBD5E1", marginTop: 2 }}>{ctrl.desc}</span>
                       </span>
-                      <span
-                        style={{
-                          flexShrink: 0,
-                          padding: "4px 9px",
-                          borderRadius: 999,
-                          fontSize: 11,
-                          fontWeight: 800,
-                          background: enabled ? C.green : "#334155",
-                          color: "#fff",
-                        }}
-                      >
-                        {savingThis ? "…" : enabled ? "ON" : "OFF"}
-                      </span>
-                    </button>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            disabled={busy !== ""}
+                            aria-label={`Edit ${ctrl.label}`}
+                            onClick={() => setEditingControl(ctrl)}
+                            style={{
+                              padding: "5px 9px",
+                              borderRadius: 999,
+                              border: `1px solid ${C.line}`,
+                              background: "#1E293B",
+                              color: "#F8FAFC",
+                              fontSize: 11,
+                              fontWeight: 700,
+                              cursor: busy !== "" ? "wait" : "pointer",
+                              fontFamily: "inherit",
+                            }}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          aria-label={`${ctrl.label} ${enabled ? "ON" : "OFF"}`}
+                          disabled={busy !== ""}
+                          onClick={() => void toggleCustomerFeature(ctrl.key, ctrl.label)}
+                          style={{
+                            flexShrink: 0,
+                            padding: "5px 10px",
+                            border: 0,
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 800,
+                            background: enabled ? C.green : "#334155",
+                            color: "#fff",
+                            cursor: busy !== "" ? "wait" : "pointer",
+                            fontFamily: "inherit",
+                          }}
+                        >
+                          {savingThis ? "…" : enabled ? "ON" : "OFF"}
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
@@ -1860,8 +1904,352 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
             </section>
           </div>
         )}
+        {editingControl && (
+          <CustomerControlEditModal
+            control={editingControl}
+            C={C}
+            menu={menu}
+            customerConfig={customerConfigLocal}
+            onClose={() => setEditingControl(null)}
+            onSaveConfig={async (patch, label) => {
+              const ok = await saveCustomerConfigObject(
+                { ...customerConfigLocal, ...patch },
+                `${label} updated live on Customer App.`,
+                `cust-edit:${editingControl.key}`,
+              );
+              if (ok) setEditingControl(null);
+            }}
+            onNotice={(msg) => setNotice(msg)}
+          />
+        )}
       </div>
     </FeatureErrorBoundary>
+  );
+}
+
+function CustomerControlEditModal({ control, C, menu = [], customerConfig, onClose, onSaveConfig, onNotice }) {
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [localError, setLocalError] = useState("");
+  const [heroTitle, setHeroTitle] = useState(customerConfig.heroTitle || "");
+  const [heroSubtitle, setHeroSubtitle] = useState(customerConfig.heroSubtitle || "");
+  const [tipLabel, setTipLabel] = useState(customerConfig.tipLabel || "");
+  const [tipAmountsText, setTipAmountsText] = useState((customerConfig.tipAmounts || [10, 20, 30, 50]).join(", "));
+  const [coupons, setCoupons] = useState([]);
+  const [newCoupon, setNewCoupon] = useState({ code: "", discount: "10", min: "0", endDate: "", firstOrderOnly: false });
+  const [flashSale, setFlashSale] = useState([]);
+  const [combos, setCombos] = useState([]);
+  const [gallery, setGallery] = useState([]);
+  const [newPhotoUrl, setNewPhotoUrl] = useState("");
+  const [stampThreshold, setStampThreshold] = useState(String(DEFAULT_STAMP_REWARD_THRESHOLD));
+  const [newFlashItemId, setNewFlashItemId] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const loadData = async () => {
+      if (["showHeroBanner", "showTipPills"].includes(control.key)) return;
+      setLoading(true);
+      setLocalError("");
+      try {
+        if (control.key === "showCoupons") {
+          const snap = await getDoc(doc(db, "settings", "coupons"));
+          if (active) setCoupons(snap.exists() && Array.isArray(snap.data().items) ? snap.data().items : []);
+        } else if (control.key === "showFlashSale" || control.key === "showCombos") {
+          const snap = await getDoc(doc(db, "settings", "promotions"));
+          if (active) {
+            const data = snap.exists() ? snap.data() : {};
+            setFlashSale(Array.isArray(data.flashSale) ? data.flashSale : []);
+            setCombos(Array.isArray(data.comboOffers) ? data.comboOffers : []);
+          }
+        } else if (control.key === "showGallery") {
+          const snap = await getDoc(doc(db, "settings", "gallery"));
+          if (active) setGallery(snap.exists() && Array.isArray(snap.data().images) ? snap.data().images : []);
+        } else if (control.key === "showLoyaltyCard") {
+          const snap = await getDoc(doc(db, "settings", "customerLoyalty"));
+          if (active) {
+            const threshold = normalizeStampRewardThreshold(
+              snap.exists() ? snap.data().stampRewardThreshold : DEFAULT_STAMP_REWARD_THRESHOLD,
+            );
+            setStampThreshold(String(threshold));
+          }
+        }
+      } catch (err) {
+        if (active) setLocalError(err.message || "Could not load settings.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void loadData();
+    return () => { active = false; };
+  }, [control.key]);
+
+  const handleSave = async () => {
+    setSaving(true);
+    setLocalError("");
+    try {
+      if (control.key === "showHeroBanner") {
+        await onSaveConfig({ heroTitle: heroTitle.trim(), heroSubtitle: heroSubtitle.trim() }, "Hero Promo Banner");
+      } else if (control.key === "showTipPills") {
+        const cleaned = normalizeTipAmounts(tipAmountsText);
+        await onSaveConfig({ tipLabel: tipLabel.trim(), tipAmounts: cleaned }, "Quick Tip Pills");
+      } else if (control.key === "showCoupons") {
+        await setDoc(doc(db, "settings", "coupons"), { items: coupons });
+        onNotice("Coupons updated live on Customer App.");
+        onClose();
+      } else if (control.key === "showFlashSale" || control.key === "showCombos") {
+        await setDoc(doc(db, "settings", "promotions"), { flashSale, comboOffers: combos }, { merge: true });
+        onNotice(`${control.label} updated live on Customer App.`);
+        onClose();
+      } else if (control.key === "showGallery") {
+        await setDoc(doc(db, "settings", "gallery"), { images: gallery });
+        onNotice("Photo Gallery updated live on Customer App.");
+        onClose();
+      } else if (control.key === "showLoyaltyCard") {
+        const threshold = normalizeStampRewardThreshold(stampThreshold);
+        await setDoc(doc(db, "settings", "customerLoyalty"), { stampRewardThreshold: threshold, updatedAt: Date.now() }, { merge: true });
+        onNotice(`Stamp reward limit saved (${threshold} stamps).`);
+        onClose();
+      }
+    } catch (err) {
+      setLocalError(err.message || "Could not save changes.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addCoupon = () => {
+    const code = String(newCoupon.code || "").trim().toUpperCase();
+    const discount = Math.min(100, Math.max(1, Number(newCoupon.discount) || 0));
+    if (!code || !discount) {
+      setLocalError("Enter a valid coupon code and discount %.");
+      return;
+    }
+    setLocalError("");
+    setCoupons((prev) => [
+      ...prev,
+      {
+        id: `cpn_${Date.now()}`,
+        code,
+        discount,
+        min: Math.max(0, Number(newCoupon.min) || 0),
+        endDate: newCoupon.endDate || "",
+        firstOrderOnly: Boolean(newCoupon.firstOrderOnly),
+        active: true,
+      },
+    ]);
+    setNewCoupon({ code: "", discount: "10", min: "0", endDate: "", firstOrderOnly: false });
+  };
+
+  const addFlashSaleItem = () => {
+    const item = menu.find((entry) => entry.id === newFlashItemId);
+    if (!item || flashSale.some((f) => f.id === item.id)) return;
+    const basePrice = Number(item.price) || 0;
+    setFlashSale((prev) => [
+      ...prev,
+      {
+        id: item.id,
+        name: item.name,
+        originalPrice: basePrice,
+        discountPrice: Math.max(1, Math.round(basePrice * 0.8)),
+        stock: 10,
+        active: true,
+      },
+    ]);
+    setNewFlashItemId("");
+  };
+
+  return (
+    <div
+      role="presentation"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 1200,
+        display: "grid",
+        placeItems: "center",
+        padding: 14,
+        background: "rgba(0,0,0,0.72)",
+      }}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Edit ${control.label}`}
+        style={{
+          width: "min(620px, 100%)",
+          maxHeight: "88dvh",
+          overflowY: "auto",
+          display: "grid",
+          gap: 14,
+          padding: 18,
+          borderRadius: 16,
+          background: "#151B2B",
+          border: `1px solid ${C.line || "#30394c"}`,
+          color: "#F8FAFC",
+          textAlign: "left",
+        }}
+      >
+        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+          <div>
+            <div style={{ fontSize: 10, fontWeight: 800, color: "#F59E0B", letterSpacing: "0.1em", textTransform: "uppercase" }}>Edit Customer Control</div>
+            <h3 style={{ margin: "2px 0 0", fontSize: 17, color: "#fff" }}>{control.label}</h3>
+            <div style={{ fontSize: 11.5, color: "#94A3B8", marginTop: 2 }}>{control.desc}</div>
+          </div>
+          <button type="button" aria-label="Close edit modal" onClick={onClose} style={{ ...buttonStyle, padding: "5px 10px" }}>×</button>
+        </header>
+
+        {localError && (
+          <div role="alert" style={{ padding: 10, borderRadius: 8, background: "#451A1A", color: "#FCA5A5", fontSize: 12 }}>{localError}</div>
+        )}
+        {loading && <div style={{ color: "#94A3B8", fontSize: 12 }}>Loading current settings…</div>}
+
+        {!loading && control.key === "showHeroBanner" && (
+          <div style={{ display: "grid", gap: 10 }}>
+            <label style={{ ...labelStyle, color: "#CBD5E1" }}>
+              Banner Heading (blank = default restaurant name)
+              <input value={heroTitle} maxLength={80} placeholder="Eat & Park Restaurant" onChange={(e) => setHeroTitle(e.target.value)} style={inputStyle} />
+            </label>
+            <label style={{ ...labelStyle, color: "#CBD5E1" }}>
+              Banner Subtitle (blank = default opening hours)
+              <input value={heroSubtitle} maxLength={140} placeholder="Freshly cooked to order · Open till 10 PM" onChange={(e) => setHeroSubtitle(e.target.value)} style={inputStyle} />
+            </label>
+            <div style={{ padding: 12, borderRadius: 12, background: "#EEF4FF", color: "#1C1C1C", border: "1px solid #D6E4FF" }}>
+              <div style={{ fontSize: 10, fontWeight: 800, color: "#2563EB", textTransform: "uppercase" }}>Live Preview</div>
+              <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>{heroTitle.trim() || "Eat & Park Restaurant"}</div>
+              <div style={{ fontSize: 11.5, color: "#4B5563", marginTop: 2 }}>{heroSubtitle.trim() || "Freshly cooked to order · Live hours"}</div>
+            </div>
+          </div>
+        )}
+
+        {!loading && control.key === "showTipPills" && (
+          <div style={{ display: "grid", gap: 10 }}>
+            <label style={{ ...labelStyle, color: "#CBD5E1" }}>
+              Section Heading
+              <input value={tipLabel} maxLength={80} placeholder="💛 Tip your server / rider" onChange={(e) => setTipLabel(e.target.value)} style={inputStyle} />
+            </label>
+            <label style={{ ...labelStyle, color: "#CBD5E1" }}>
+              Tip Amounts (₹, comma-separated, max 6)
+              <input value={tipAmountsText} placeholder="10, 20, 30, 50" onChange={(e) => setTipAmountsText(e.target.value)} style={inputStyle} />
+            </label>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {normalizeTipAmounts(tipAmountsText).map((amt) => (
+                <span key={amt} style={{ padding: "5px 12px", borderRadius: 999, background: "#1E293B", border: "1px solid #475569", fontSize: 12, fontWeight: 700 }}>₹{amt}</span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!loading && control.key === "showLoyaltyCard" && (
+          <div style={{ display: "grid", gap: 10 }}>
+            <label style={{ ...labelStyle, color: "#CBD5E1" }}>
+              Stamps Needed for Free Reward (1–100)
+              <input type="number" min="1" max="100" step="1" value={stampThreshold} onChange={(e) => setStampThreshold(e.target.value)} style={inputStyle} />
+            </label>
+            <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
+              Har WhatsApp bill par customer ko 1 stamp milta hai. {normalizeStampRewardThreshold(stampThreshold)} stamps par reward unlock ho jata hai.
+            </div>
+          </div>
+        )}
+
+        {!loading && control.key === "showCoupons" && (
+          <div style={{ display: "grid", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr 0.8fr auto", gap: 6, alignItems: "end" }}>
+              <label style={{ ...labelStyle, color: "#CBD5E1" }}>Code<input value={newCoupon.code} placeholder="SAVE10" onChange={(e) => setNewCoupon((c) => ({ ...c, code: e.target.value.toUpperCase() }))} style={inputStyle} /></label>
+              <label style={{ ...labelStyle, color: "#CBD5E1" }}>Off %<input type="number" min="1" max="100" value={newCoupon.discount} onChange={(e) => setNewCoupon((c) => ({ ...c, discount: e.target.value }))} style={inputStyle} /></label>
+              <label style={{ ...labelStyle, color: "#CBD5E1" }}>Min ₹<input type="number" min="0" value={newCoupon.min} onChange={(e) => setNewCoupon((c) => ({ ...c, min: e.target.value }))} style={inputStyle} /></label>
+              <button type="button" onClick={addCoupon} style={{ ...buttonStyle, background: C.gold, color: "#111", height: 38 }}>+ Add</button>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "#CBD5E1" }}>
+              <input type="checkbox" checked={newCoupon.firstOrderOnly} onChange={(e) => setNewCoupon((c) => ({ ...c, firstOrderOnly: e.target.checked }))} /> First order only
+            </label>
+            <div style={{ display: "grid", gap: 6 }}>
+              {coupons.length === 0 && <div style={{ color: "#94A3B8", fontSize: 12 }}>Abhi koi coupon nahi hai.</div>}
+              {coupons.map((cpn, idx) => (
+                <div key={cpn.id || `${cpn.code}-${idx}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", borderRadius: 10, background: "#0F172A", border: "1px solid #30394c" }}>
+                  <div style={{ fontSize: 12 }}>
+                    <strong style={{ color: "#FDE68A" }}>{cpn.code}</strong> · {cpn.discount}% OFF{Number(cpn.min) > 0 ? ` · Min ₹${cpn.min}` : ""}{cpn.firstOrderOnly ? " · 1st order" : ""}
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button type="button" onClick={() => setCoupons((list) => list.map((x, i) => i === idx ? { ...x, active: !x.active } : x))} style={{ ...buttonStyle, padding: "4px 9px", fontSize: 11, background: cpn.active ? C.green : "#334155", color: "#fff" }}>{cpn.active ? "ON" : "OFF"}</button>
+                    <button type="button" onClick={() => setCoupons((list) => list.filter((_, i) => i !== idx))} style={{ ...buttonStyle, padding: "4px 9px", fontSize: 11, color: "#FCA5A5" }}>Delete</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!loading && control.key === "showFlashSale" && (
+          <div style={{ display: "grid", gap: 10 }}>
+            <div style={{ display: "flex", gap: 6 }}>
+              <select value={newFlashItemId} onChange={(e) => setNewFlashItemId(e.target.value)} style={{ ...inputStyle, flex: 1 }}>
+                <option value="">Select menu item to add…</option>
+                {menu.filter((m) => m.available !== false).map((m) => (
+                  <option key={m.id} value={m.id}>{m.name} (₹{m.price})</option>
+                ))}
+              </select>
+              <button type="button" onClick={addFlashSaleItem} style={{ ...buttonStyle, background: C.gold, color: "#111" }}>+ Add</button>
+            </div>
+            {flashSale.length === 0 && <div style={{ color: "#94A3B8", fontSize: 12 }}>No flash sale items configured.</div>}
+            {flashSale.map((item, idx) => (
+              <div key={`${item.id}-${idx}`} style={{ display: "grid", gridTemplateColumns: "1fr 90px 70px auto auto", gap: 6, alignItems: "center", padding: "8px 10px", borderRadius: 10, background: "#0F172A", border: "1px solid #30394c", fontSize: 12 }}>
+                <strong>{item.name || item.id}</strong>
+                <input type="number" min="0" aria-label={`Flash price for ${item.name}`} value={item.discountPrice ?? ""} onChange={(e) => setFlashSale((list) => list.map((x, i) => i === idx ? { ...x, discountPrice: Number(e.target.value) } : x))} style={{ ...inputStyle, padding: "5px 7px" }} />
+                <input type="number" min="0" aria-label={`Flash stock for ${item.name}`} value={item.stock ?? ""} onChange={(e) => setFlashSale((list) => list.map((x, i) => i === idx ? { ...x, stock: Number(e.target.value) } : x))} style={{ ...inputStyle, padding: "5px 7px" }} />
+                <button type="button" onClick={() => setFlashSale((list) => list.map((x, i) => i === idx ? { ...x, active: !x.active } : x))} style={{ ...buttonStyle, padding: "4px 8px", fontSize: 11, background: item.active ? C.green : "#334155", color: "#fff" }}>{item.active ? "ON" : "OFF"}</button>
+                <button type="button" onClick={() => setFlashSale((list) => list.filter((_, i) => i !== idx))} style={{ ...buttonStyle, padding: "4px 8px", fontSize: 11, color: "#FCA5A5" }}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!loading && control.key === "showCombos" && (
+          <div style={{ display: "grid", gap: 8 }}>
+            {combos.length === 0 && <div style={{ color: "#94A3B8", fontSize: 12 }}>No combos found. Add new combos from Admin → Promotions.</div>}
+            {combos.map((combo, idx) => (
+              <div key={combo.id || idx} style={{ display: "grid", gridTemplateColumns: "1fr 80px auto auto", gap: 6, alignItems: "center", padding: "8px 10px", borderRadius: 10, background: "#0F172A", border: "1px solid #30394c", fontSize: 12 }}>
+                <input value={combo.name || ""} aria-label="Combo name" onChange={(e) => setCombos((list) => list.map((x, i) => i === idx ? { ...x, name: e.target.value } : x))} style={{ ...inputStyle, padding: "6px 8px" }} />
+                <input type="number" min="0" max="90" aria-label="Combo discount percent" value={combo.discount ?? 0} onChange={(e) => {
+                  const d = Number(e.target.value) || 0;
+                  setCombos((list) => list.map((x, i) => i === idx ? { ...x, discount: d, finalPrice: Math.round((Number(x.totalPrice) || 0) * (1 - d / 100)) } : x));
+                }} style={{ ...inputStyle, padding: "6px 8px" }} />
+                <button type="button" onClick={() => setCombos((list) => list.map((x, i) => i === idx ? { ...x, active: !x.active } : x))} style={{ ...buttonStyle, padding: "5px 9px", fontSize: 11, background: combo.active ? C.green : "#334155", color: "#fff" }}>{combo.active ? "ON" : "OFF"}</button>
+                <button type="button" onClick={() => setCombos((list) => list.filter((_, i) => i !== idx))} style={{ ...buttonStyle, padding: "5px 9px", fontSize: 11, color: "#FCA5A5" }}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!loading && control.key === "showGallery" && (
+          <div style={{ display: "grid", gap: 10 }}>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input value={newPhotoUrl} placeholder="https://... image URL" onChange={(e) => setNewPhotoUrl(e.target.value)} style={{ ...inputStyle, flex: 1 }} />
+              <button type="button" onClick={() => {
+                if (!newPhotoUrl.trim()) return;
+                setGallery((list) => [...list, newPhotoUrl.trim()]);
+                setNewPhotoUrl("");
+              }} style={{ ...buttonStyle, background: C.gold, color: "#111" }}>+ Add</button>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 8 }}>
+              {gallery.map((url, idx) => (
+                <div key={`${url}-${idx}`} style={{ position: "relative", borderRadius: 10, overflow: "hidden", border: "1px solid #30394c", background: "#0F172A" }}>
+                  <img src={url} alt={`Gallery ${idx + 1}`} style={{ width: "100%", height: 78, objectFit: "cover", display: "block" }} />
+                  <button type="button" aria-label={`Remove photo ${idx + 1}`} onClick={() => setGallery((list) => list.filter((_, i) => i !== idx))} style={{ position: "absolute", top: 4, right: 4, width: 22, height: 22, border: 0, borderRadius: "50%", background: "rgba(0,0,0,0.75)", color: "#FCA5A5", cursor: "pointer", fontSize: 12 }}>✕</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <footer style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 6, borderTop: "1px solid #30394c" }}>
+          <button type="button" disabled={saving} onClick={onClose} style={buttonStyle}>Cancel</button>
+          <button type="button" disabled={loading || saving} onClick={() => void handleSave()} style={{ ...buttonStyle, background: C.gold, color: "#111", fontWeight: 800 }}>
+            {saving ? "Saving…" : "Save Changes"}
+          </button>
+        </footer>
+      </section>
+    </div>
   );
 }
 

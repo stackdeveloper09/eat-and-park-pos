@@ -5294,6 +5294,8 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       {appCfg.showHeroBanner && (
       <CustomerHeroCard
         restaurantName={RESTAURANT.name}
+        heroTitle={appCfg.heroTitle}
+        heroSubtitle={appCfg.heroSubtitle}
         phone={RESTAURANT.phones[0]}
         reviewUrl={appCfg.showReviewLink ? GOOGLE_REVIEW_URL : ""}
         table={table}
@@ -6459,13 +6461,13 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 {appCfg.showTipPills && (
                 <div className="mb-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-[12.5px] font-bold text-[#1C1C1C]">💛 Tip your server / rider</div>
+                    <div className="text-[12.5px] font-bold text-[#1C1C1C]">{appCfg.tipLabel || "💛 Tip your server / rider"}</div>
                     {selectedTip > 0 && (
                       <button type="button" onClick={() => setSelectedTip(0)} className="ep-z-compact cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-[#E23744]">Clear</button>
                     )}
                   </div>
                   <div className="mt-2 flex gap-2">
-                    {[10, 20, 30, 50].map((tip) => {
+                    {(appCfg.tipAmounts || [10, 20, 30, 50]).map((tip) => {
                       const active = selectedTip === tip;
                       return (
                         <button

@@ -3,6 +3,8 @@ import { getRestaurantOpenStatus } from "./orderTracking";
 
 const CustomerHeroCard = memo(function CustomerHeroCard({
   restaurantName,
+  heroTitle,
+  heroSubtitle,
   phone,
   reviewUrl,
   table,
@@ -38,10 +40,10 @@ const CustomerHeroCard = memo(function CustomerHeroCard({
             </div>
           )}
           <div className="mt-0.5 text-[17px] font-bold leading-snug text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
-            {restaurantName}
+            {heroTitle || restaurantName}
           </div>
           <div className="mt-1 text-xs font-medium text-[#4B5563]">
-            Freshly cooked to order · {status.hoursText}
+            {heroSubtitle || `Freshly cooked to order · ${status.hoursText}`}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
