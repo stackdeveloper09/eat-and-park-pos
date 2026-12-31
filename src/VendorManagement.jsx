@@ -4765,14 +4765,41 @@ function VendorRateMaster({
 }) {
   const [rateDrafts, setRateDrafts] = useState({});
   const [mergeDrafts, setMergeDrafts] = useState({});
+  const [search, setSearch] = useState("");
+  const [vendorFilter, setVendorFilter] = useState("all");
+  const [showEmptyVendors, setShowEmptyVendors] = useState(false);
+  const [openHistoryId, setOpenHistoryId] = useState("");
+  const [openMergeId, setOpenMergeId] = useState("");
   const vendorById = new Map(vendors.map((vendor) => [vendor.id, vendor]));
-  const groupedRates = vendors.map((vendor) => ({
+  const normalizedSearch = search.trim().toLowerCase();
+
+  const allGroups = vendors.map((vendor) => ({
     vendor,
     rates: rates.filter((rate) => rate.vendorId === vendor.id)
       .sort((left, right) => String(left.itemName || "").localeCompare(String(right.itemName || ""))),
   }));
   const orphanRates = rates.filter((rate) => !vendorById.has(rate.vendorId));
-  if (orphanRates.length) groupedRates.push({ vendor: { id: "__unknown__", name: "Unknown vendor" }, rates: orphanRates });
+  if (orphanRates.length) allGroups.push({ vendor: { id: "__unknown__", name: "Unknown vendor" }, rates: orphanRates });
+
+  const emptyVendors = allGroups.filter((group) => group.rates.length === 0).map((group) => group.vendor);
+  const vendorsWithRatesCount = allGroups.filter((group) => group.rates.length > 0).length;
+
+  const groupedRates = allGroups
+    .filter(({ vendor }) => vendorFilter === "all" || vendor.id === vendorFilter)
+    .map(({ vendor, rates: vendorRateRows }) => {
+      const vendorMatches = !normalizedSearch
+        || String(vendor.name || "").toLowerCase().includes(normalizedSearch);
+      const filteredRows = normalizedSearch && !vendorMatches
+        ? vendorRateRows.filter((rate) => String(rate.itemName || "").toLowerCase().includes(normalizedSearch)
+          || String(rate.rateUnit || "").toLowerCase().includes(normalizedSearch))
+        : vendorRateRows;
+      return { vendor, rates: filteredRows, hasAnyRate: vendorRateRows.length > 0 };
+    })
+    .filter((group) => {
+      if (normalizedSearch) return group.rates.length > 0;
+      if (vendorFilter !== "all") return true;
+      return group.rates.length > 0 || showEmptyVendors;
+    });
 
   const saveRate = async (rate) => {
     const draft = rateDrafts[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
@@ -4828,6 +4855,7 @@ function VendorRateMaster({
     try {
       await mergeVendorRates(db, rate, target || null, targetItemName, auth.currentUser?.uid || "");
       setMergeDrafts((current) => ({ ...current, [rate.id]: "" }));
+      setOpenMergeId("");
       showNotice(`Merged saved rate as ${targetItemName}. Historical requirements were not changed.`);
     } catch (error) {
       showNotice(`Could not merge saved rate: ${error.message}`, "error");
@@ -4865,66 +4893,207 @@ function VendorRateMaster({
   };
 
   return (
-    <section className="vendor-card" aria-label="Saved vendor rates" style={{ display: "grid", gap: 14, marginTop: 14 }}>
-      <div className="vendor-overview-card-heading">
-        <div>
-          <span className="vendor-eyebrow">RATE MEMORY</span>
-          <h2 className="vendor-section-heading">Saved rates</h2>
+    <section className="vendor-rates-shell" aria-label="Saved vendor rates">
+      <div className="vendor-card" style={{ display: "grid", gap: 12 }}>
+        <div className="vendor-rates-header">
+          <div>
+            <span className="adm-eyebrow">RATE MEMORY</span>
+            <h2 className="vendor-section-heading" style={{ margin: 0, fontSize: 19 }}>Saved Rates</h2>
+            <div className="vendor-rates-stats">
+              <span className="adm-stat-chip"><strong>{rates.length}</strong> saved rates</span>
+              <span className="adm-stat-chip"><strong>{vendorsWithRatesCount}</strong> / {vendors.length} vendors</span>
+            </div>
+          </div>
+          {canManage && (
+            <button type="button" className="vendor-button primary" onClick={loadReceivedRates}
+              disabled={loading || migrationBusy}>
+              {migrationBusy ? "Importing…" : "Import from received"}
+            </button>
+          )}
         </div>
-        {canManage && <button type="button" className="vendor-button" onClick={loadReceivedRates}
-          disabled={loading || migrationBusy}>
-          {migrationBusy ? "Importing…" : "Load rates from previously received"}
-        </button>}
+
+        <p style={{ color: "var(--adm-muted, #a89f99)", fontSize: 11.5, margin: 0 }}>
+          Vendor-specific rate memory. Editing or merging a rate updates this master only — past requirements and bills are never altered.
+        </p>
+
+        <div className="vendor-rates-toolbar">
+          <input
+            type="search"
+            className="vendor-field vendor-rates-search"
+            aria-label="Search saved rates"
+            placeholder="Search item or vendor…"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <select
+            className="vendor-field"
+            aria-label="Filter saved rates by vendor"
+            value={vendorFilter}
+            onChange={(event) => setVendorFilter(event.target.value)}
+          >
+            <option value="all">All vendors</option>
+            {allGroups.map(({ vendor, rates: vRates }) => (
+              <option key={vendor.id} value={vendor.id}>
+                {formatVendorName(vendor.name)} ({vRates.length})
+              </option>
+            ))}
+          </select>
+          {emptyVendors.length > 0 && vendorFilter === "all" && !normalizedSearch && (
+            <label className="vendor-rates-toggle">
+              <input
+                type="checkbox"
+                checked={showEmptyVendors}
+                onChange={(event) => setShowEmptyVendors(event.target.checked)}
+              />
+              Show empty ({emptyVendors.length})
+            </label>
+          )}
+        </div>
+
+        {!showEmptyVendors && emptyVendors.length > 0 && vendorFilter === "all" && !normalizedSearch && (
+          <div className="vendor-rates-empty-vendors">
+            <span>No saved rates yet:</span>
+            {emptyVendors.map((vendor) => (
+              <span key={vendor.id} className="vendor-rates-empty-chip">{formatVendorName(vendor.name)}</span>
+            ))}
+          </div>
+        )}
       </div>
-      <p style={{ color: "#9ba8ba", fontSize: 11, margin: 0 }}>
-        Saved rates are vendor-specific. Renaming or merging a rate changes this master only, not past requirements or received totals.
-      </p>
-      {loading && <div role="status" style={{ color: "#9ba8ba" }}>Loading saved rates…</div>}
-      {!loading && !rates.length && <div style={{ color: "#9ba8ba" }}>No saved rates yet.</div>}
+
+      {loading && <div role="status" className="vendor-card" style={{ color: "var(--adm-muted, #a89f99)", fontSize: 12 }}>Loading saved rates…</div>}
+      {!loading && groupedRates.length === 0 && (
+        <div className="vendor-card" style={{ color: "var(--adm-muted, #a89f99)", fontSize: 12.5 }}>
+          {normalizedSearch ? `No saved rates match "${search}".` : "No saved rates yet. Click \"Import from received\" to populate from past received stock."}
+        </div>
+      )}
+
       {groupedRates.map(({ vendor, rates: vendorRateRows }) => (
-        <section key={vendor.id} className="vendor-card" aria-label={`Saved rates for ${vendor.name}`} style={{ display: "grid", gap: 10 }}>
-          <h3 style={{ margin: 0, fontSize: 14 }}>{formatVendorName(vendor.name)}</h3>
-          {!vendorRateRows.length && <span style={{ color: "#9ba8ba", fontSize: 11 }}>No saved rates for this vendor yet.</span>}
+        <section key={vendor.id} className="vendor-card vendor-rate-group" aria-label={`Saved rates for ${vendor.name}`}>
+          <div className="vendor-rate-group-head">
+            <h3>{formatVendorName(vendor.name)}</h3>
+            <span className="vendor-rate-count">{vendorRateRows.length} {vendorRateRows.length === 1 ? "item" : "items"}</span>
+          </div>
+          {!vendorRateRows.length && (
+            <div style={{ padding: "12px 16px", color: "var(--adm-muted, #a89f99)", fontSize: 11.5 }}>
+              No saved rates for this vendor yet.
+            </div>
+          )}
           {vendorRateRows.map((rate) => {
             const draft = rateDrafts[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
+            const isDirty = String(draft.rate) !== String(rate.rate) || String(draft.rateUnit) !== String(rate.rateUnit);
             const targetItemName = mergeDrafts[rate.id] || "";
             const history = Array.isArray(rate.history) ? [...rate.history].reverse() : [];
+            const historyOpen = openHistoryId === rate.id;
+            const mergeOpen = openMergeId === rate.id;
             return (
-              <article key={rate.id} style={{ borderTop: "1px solid #30394c", paddingTop: 10, display: "grid", gap: 7 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                  <strong>{rate.itemName}</strong>
-                  <span>{money(rate.rate)} / {rate.rateUnit} · updated {rateDateLabel(rate.updatedAt) || "date unavailable"}</span>
+              <article key={rate.id} className="vendor-rate-row">
+                <div className="vendor-rate-main">
+                  <div className="vendor-rate-info">
+                    <span className="vendor-rate-name">{rate.itemName}</span>
+                    <div className="vendor-rate-meta">
+                      <span className="vendor-rate-price-badge">{money(rate.rate)} / {rate.rateUnit}</span>
+                      <span>· {rateDateLabel(rate.updatedAt) || "date unavailable"}</span>
+                      <button
+                        type="button"
+                        className="vendor-rate-link-btn"
+                        onClick={() => setOpenHistoryId(historyOpen ? "" : rate.id)}
+                      >
+                        {historyOpen ? "▾" : "▸"} History ({history.length})
+                      </button>
+                      {canManage && (
+                        <button
+                          type="button"
+                          className="vendor-rate-link-btn"
+                          onClick={() => setOpenMergeId(mergeOpen ? "" : rate.id)}
+                        >
+                          ⇄ Merge
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {canManage && (
+                    <>
+                      <div className="vendor-rate-inputs">
+                        <input
+                          className="vendor-field vendor-rate-num"
+                          aria-label={`Edit rate for ${rate.itemName}`}
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          placeholder="₹ Rate"
+                          value={draft.rate}
+                          onChange={(event) => setRateDrafts((current) => {
+                            const latest = current[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
+                            return { ...current, [rate.id]: { ...latest, rate: event.target.value } };
+                          })}
+                        />
+                        <input
+                          className="vendor-field vendor-rate-unit"
+                          aria-label={`Edit rate unit for ${rate.itemName}`}
+                          maxLength={20}
+                          placeholder="Unit"
+                          value={draft.rateUnit}
+                          onChange={(event) => setRateDrafts((current) => {
+                            const latest = current[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
+                            return { ...current, [rate.id]: { ...latest, rateUnit: event.target.value } };
+                          })}
+                        />
+                      </div>
+                      <div className="vendor-rate-actions">
+                        <button
+                          type="button"
+                          className={`vendor-button${isDirty ? " primary" : ""}`}
+                          disabled={!isDirty}
+                          onClick={() => saveRate(rate)}
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          className="vendor-button danger"
+                          aria-label={`Delete rate for ${rate.itemName}`}
+                          onClick={() => deleteRate(rate)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
-                {canManage && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                  <input className="vendor-field" aria-label={`Edit rate for ${rate.itemName}`} type="number" min="0.01" step="0.01"
-                    value={draft.rate} onChange={(event) => setRateDrafts((current) => {
-                      const latest = current[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
-                      return { ...current, [rate.id]: { ...latest, rate: event.target.value } };
-                    })} />
-                  <input className="vendor-field" aria-label={`Edit rate unit for ${rate.itemName}`} maxLength={20}
-                    value={draft.rateUnit} onChange={(event) => setRateDrafts((current) => {
-                      const latest = current[rate.id] || { rate: String(rate.rate), rateUnit: rate.rateUnit };
-                      return { ...current, [rate.id]: { ...latest, rateUnit: event.target.value } };
-                    })} />
-                  <button type="button" className="vendor-button" onClick={() => saveRate(rate)}>Save</button>
-                  <button type="button" className="vendor-button" onClick={() => deleteRate(rate)}>Delete</button>
-                </div>}
-                <details>
-                  <summary style={{ cursor: "pointer", color: "#9ba8ba", fontSize: 11 }}>History ({history.length})</summary>
-                  {history.length
-                    ? <ul style={{ margin: "8px 0 0", paddingLeft: 20, color: "#9ba8ba", fontSize: 11 }}>
-                      {history.map((entry, index) => <li key={`${entry.at}-${index}`}>
-                        Rs {Number(entry.rate).toLocaleString("en-IN", { maximumFractionDigits: 2 })}/{entry.rateUnit} · {rateDateLabel(entry.at)}
-                      </li>)}
-                    </ul>
-                    : <p style={{ color: "#9ba8ba", fontSize: 11 }}>No previous rates.</p>}
-                </details>
-                {canManage && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <input className="vendor-field" aria-label={`Merge ${rate.itemName} into item name`}
-                    placeholder="Merge into item name" value={targetItemName}
-                    onChange={(event) => setMergeDrafts((current) => ({ ...current, [rate.id]: event.target.value }))} />
-                  <button type="button" className="vendor-button" onClick={() => mergeRate(rate)}>Merge name</button>
-                </div>}
+
+                {historyOpen && (
+                  <div className="vendor-rate-subpanel">
+                    {history.length
+                      ? (
+                        <div className="vendor-rate-history-list">
+                          {history.map((entry, index) => (
+                            <span key={`${entry.at}-${index}`} className="vendor-rate-history-chip">
+                              ₹{Number(entry.rate).toLocaleString("en-IN", { maximumFractionDigits: 2 })} / {entry.rateUnit} · {rateDateLabel(entry.at)}
+                            </span>
+                          ))}
+                        </div>
+                      )
+                      : <span style={{ color: "var(--adm-muted, #a89f99)", fontSize: 11 }}>No previous rate changes recorded.</span>}
+                  </div>
+                )}
+
+                {canManage && mergeOpen && (
+                  <div className="vendor-rate-subpanel">
+                    <input
+                      className="vendor-field"
+                      aria-label={`Merge ${rate.itemName} into item name`}
+                      placeholder={`Merge "${rate.itemName}" into item name…`}
+                      value={targetItemName}
+                      onChange={(event) => setMergeDrafts((current) => ({ ...current, [rate.id]: event.target.value }))}
+                    />
+                    <button type="button" className="vendor-button primary" style={{ minHeight: 34, padding: "0 12px" }} onClick={() => mergeRate(rate)}>
+                      Merge
+                    </button>
+                    <button type="button" className="vendor-button" style={{ minHeight: 34, padding: "0 10px" }} onClick={() => setOpenMergeId("")}>
+                      Cancel
+                    </button>
+                  </div>
+                )}
               </article>
             );
           })}

@@ -1245,6 +1245,7 @@
   color: #fff;
   font-family: Inter, "Plus Jakarta Sans", Poppins, ui-sans-serif, system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
+  text-align: left;
 }
 
 #root:has(.attendance-vendor) {
@@ -2525,5 +2526,303 @@
 
   .vendor-payreq-utr {
     grid-column: 1 / -1;
+  }
+}
+
+/* Saved Rates (Rate Memory) — Compact AdminShell Layout */
+.attendance-vendor .vendor-rates-shell {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+  text-align: left;
+}
+
+.attendance-vendor .vendor-rates-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--adm-border, var(--vendor-border));
+}
+
+.attendance-vendor .vendor-rates-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.attendance-vendor .vendor-rates-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.attendance-vendor .vendor-rates-toolbar .vendor-field {
+  width: auto;
+  min-height: 38px;
+  padding: 0 11px;
+  background: #120d0a;
+  border: 1px solid var(--adm-border, var(--vendor-border));
+  border-radius: 10px;
+  color: #f8f5f2;
+  font-size: 12px;
+}
+
+.attendance-vendor .vendor-rates-toolbar .vendor-rates-search {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.attendance-vendor .vendor-rates-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--adm-border, var(--vendor-border));
+  border-radius: 10px;
+  background: #120d0a;
+  color: var(--adm-muted, #a89f99);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.attendance-vendor .vendor-rates-toggle input {
+  accent-color: #f97316;
+  margin: 0;
+}
+
+.attendance-vendor .vendor-rates-empty-vendors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--adm-border, var(--vendor-border));
+  background: rgba(18, 13, 10, 0.55);
+  font-size: 11px;
+  color: var(--adm-muted, #a89f99);
+}
+
+.attendance-vendor .vendor-rates-empty-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #211a15;
+  border: 1px solid var(--adm-border, var(--vendor-border));
+  color: #c9bdab;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.attendance-vendor .vendor-rate-group {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.attendance-vendor .vendor-rate-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: linear-gradient(180deg, #211a15, #1b1511);
+  border-bottom: 1px solid var(--adm-border, var(--vendor-border));
+}
+
+.attendance-vendor .vendor-rate-group-head h3 {
+  margin: 0;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.attendance-vendor .vendor-rate-count {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(249, 115, 22, 0.14);
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  color: #fdba74;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.attendance-vendor .vendor-rate-row {
+  display: grid;
+  gap: 8px;
+  padding: 11px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  transition: background 0.12s ease;
+}
+
+.attendance-vendor .vendor-rate-row:first-of-type {
+  border-top: 0;
+}
+
+.attendance-vendor .vendor-rate-row:hover {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.attendance-vendor .vendor-rate-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) auto auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.attendance-vendor .vendor-rate-info {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.attendance-vendor .vendor-rate-name {
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attendance-vendor .vendor-rate-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--adm-muted, #a89f99);
+  font-size: 11px;
+}
+
+.attendance-vendor .vendor-rate-price-badge {
+  color: #fde68a;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.attendance-vendor .vendor-rate-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.attendance-vendor .vendor-rate-inputs .vendor-field {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 9px;
+  background: #120d0a;
+  border: 1px solid var(--adm-border, var(--vendor-border));
+  border-radius: 9px;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.attendance-vendor .vendor-rate-inputs .vendor-rate-num {
+  width: 96px;
+}
+
+.attendance-vendor .vendor-rate-inputs .vendor-rate-unit {
+  width: 72px;
+}
+
+.attendance-vendor .vendor-rate-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.attendance-vendor .vendor-rate-actions .vendor-button {
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-size: 11.5px;
+}
+
+.attendance-vendor .vendor-rate-link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fb923c;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.attendance-vendor .vendor-rate-link-btn:hover {
+  text-decoration: underline;
+}
+
+.attendance-vendor .vendor-rate-subpanel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--adm-border, var(--vendor-border));
+  background: #120d0a;
+}
+
+.attendance-vendor .vendor-rate-subpanel .vendor-field {
+  flex: 1 1 200px;
+  width: auto;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 10px;
+  background: #181310;
+  border: 1px solid var(--adm-border, var(--vendor-border));
+  border-radius: 8px;
+  color: #fff;
+  font-size: 12px;
+}
+
+.attendance-vendor .vendor-rate-history-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attendance-vendor .vendor-rate-history-chip {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #211a15;
+  border: 1px solid var(--adm-border, var(--vendor-border));
+  color: #d6cac0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .attendance-vendor .vendor-rate-main {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .attendance-vendor .vendor-rate-inputs .vendor-rate-num {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  .attendance-vendor .vendor-rate-inputs .vendor-rate-unit {
+    width: 82px;
+    flex: 0 0 82px;
+  }
+
+  .attendance-vendor .vendor-rate-actions {
+    justify-content: flex-end;
   }
 }
