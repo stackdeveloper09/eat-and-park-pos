@@ -28,6 +28,7 @@ import {
   calculateRateTotal,
   findVendorRate,
   rateDiffersByMoreThanThirtyPercent,
+  STANDARD_VENDOR_UNITS,
 } from "./lib/vendorRates";
 import { saveQuoteAndVendorRates } from "./lib/vendorRateStore";
 import "./AttendanceApp.css";
@@ -447,11 +448,12 @@ export default function VendorPortal() {
   const [requirementPhotos, setRequirementPhotos] = useState({});
   const [freeRequirements, setFreeRequirements] = useState({});
   const [directStockOpen, setDirectStockOpen] = useState(false);
+  const [editingDirectStockId, setEditingDirectStockId] = useState("");
   const [directStockSaving, setDirectStockSaving] = useState(false);
   const [directStockNotice, setDirectStockNotice] = useState("");
   const [directStockNote, setDirectStockNote] = useState("");
   const [directStockItems, setDirectStockItems] = useState([
-    { name: "", quantity: "", unit: "kg", unitPrice: "" },
+    { name: "", quantity: "", unit: "", unitPrice: "" },
   ]);
   const [adminWhatsAppNumber, setAdminWhatsAppNumber] = useState("");
   const [paymentRequestShareUrl, setPaymentRequestShareUrl] = useState("");
@@ -1052,6 +1054,29 @@ export default function VendorPortal() {
     }
   };
 
+  const openEditDirectStock = (entry) => {
+    if (!entry?.id || entry.status !== "pending_approval") return;
+    setEditingDirectStockId(entry.id);
+    setDirectStockItems(
+      (Array.isArray(entry.items) && entry.items.length
+        ? entry.items
+        : [{ name: "", quantity: "", unit: "", unitPrice: "" }]
+      ).map((row) => ({
+        name: String(row.name || ""),
+        quantity: String(row.quantity ?? ""),
+        unit: String(row.unit || ""),
+        unitPrice: row.unitPrice == null ? "" : String(row.unitPrice),
+      })),
+    );
+    setDirectStockNote(String(entry.note || ""));
+    setDirectStockNotice("");
+    setLedgerError("");
+    setDirectStockOpen(true);
+    try {
+      document.getElementById("vendor-stock-requests")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch { /* ignore */ }
+  };
+
   const submitDirectStockRequest = async (event) => {
     event.preventDefault();
     if (!vendor || directStockSaving) return;
@@ -1067,7 +1092,7 @@ export default function VendorPortal() {
       const unitPrice = hasRate ? Number(rawRate) : null;
       if (!name) continue;
       if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000 || !unit) {
-        setLedgerError(`Enter a valid quantity and unit for "${name}".`);
+        setLedgerError(`Enter a valid quantity and choose the unit for "${name}".`);
         return;
       }
       if (hasRate && (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 10000000)) {
@@ -1096,6 +1121,20 @@ export default function VendorPortal() {
     const note = String(directStockNote || "").trim().slice(0, 500);
     setDirectStockSaving(true);
     try {
+      if (editingDirectStockId) {
+        await updateDoc(doc(db, "vendorRequirements", editingDirectStockId), {
+          items: normalizedItems,
+          amount,
+          note,
+          updatedAt: nowMillis(),
+        });
+        setEditingDirectStockId("");
+        setDirectStockItems([{ name: "", quantity: "", unit: "", unitPrice: "" }]);
+        setDirectStockNote("");
+        setDirectStockOpen(false);
+        setDirectStockNotice("Stock request updated — still waiting for admin approval.");
+        return;
+      }
       await addDoc(collection(db, "vendorRequirements"), {
         vendorId: vendor.id,
         category: vendorCategory(vendor),
@@ -1109,7 +1148,7 @@ export default function VendorPortal() {
         createdBy: auth.currentUser?.uid || "",
         receiptRequired: false,
       });
-      setDirectStockItems([{ name: "", quantity: "", unit: "kg", unitPrice: "" }]);
+      setDirectStockItems([{ name: "", quantity: "", unit: "", unitPrice: "" }]);
       setDirectStockNote("");
       setDirectStockOpen(false);
       setDirectStockNotice("Direct stock request sent — waiting for admin approval.");
@@ -1125,7 +1164,9 @@ export default function VendorPortal() {
         console.warn("Could not trigger admin direct stock request push:", pushError);
       }
     } catch (submitError) {
-      setLedgerError("Could not send direct stock request: " + errorText(submitError));
+      setLedgerError(editingDirectStockId
+        ? "Could not update stock request: " + errorText(submitError)
+        : "Could not send direct stock request: " + errorText(submitError));
     } finally {
       setDirectStockSaving(false);
     }
@@ -1210,7 +1251,7 @@ export default function VendorPortal() {
         if (itemIndex !== index) return stock;
         const updated = { ...stock, [field]: value };
         const quantity = Number(updated.quantity);
-        if (field === "quantity" || field === "unitPrice" || field === "rateUnit") {
+        if (field === "quantity" || field === "unit" || field === "unitPrice" || field === "rateUnit") {
           const total = updated.unitPrice !== ""
             ? calculateRateTotal(quantity, updated.unit, Number(updated.unitPrice), updated.rateUnit)
             : null;
@@ -1572,12 +1613,18 @@ export default function VendorPortal() {
               {["stock", "ledger"].includes(activeSection) && portalFilters}
 
               {activeSection === "stock" && <section id="vendor-stock-requests" className="vendor-portal-section" aria-label={t("stockRequests")}>
+                <datalist id="vendor-quote-units">
+                  {STANDARD_VENDOR_UNITS.map((unitOpt) => <option key={unitOpt} value={unitOpt} />)}
+                </datalist>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
                   <h2 className="vendor-portal-section-title" style={{ margin: 0 }}>{t("stockRequests")}</h2>
                   <button
                     type="button"
                     className="attendance-primary-button"
                     onClick={() => {
+                      setEditingDirectStockId("");
+                      setDirectStockItems([{ name: "", quantity: "", unit: "", unitPrice: "" }]);
+                      setDirectStockNote("");
                       setDirectStockOpen((open) => !open);
                       setDirectStockNotice("");
                       setLedgerError("");
@@ -1593,79 +1640,85 @@ export default function VendorPortal() {
                 )}
                 {directStockOpen && (
                   <form className="vendor-portal-form" onSubmit={submitDirectStockRequest} style={{ padding: 14, borderRadius: 12, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.03)", marginBottom: 14 }}>
-                    <strong style={{ display: "block", marginBottom: 8 }}>Send Direct Stock Request</strong>
+                    <strong style={{ display: "block", marginBottom: 6 }}>
+                      {editingDirectStockId ? "Edit Sent Stock Request" : "Send Direct Stock Request"}
+                    </strong>
                     <p className="vendor-portal-muted" style={{ margin: "0 0 10px", fontSize: 12 }}>
-                      Stock & ledger will update only after Admin approves this request.
+                      Choose the exact unit (kg / pc / L / pkt). Stock &amp; ledger update only after Admin approves.
                     </p>
-                    <div style={{ display: "grid", gap: 8 }}>
+                    <div className="vendor-portal-direct-rows">
                       {directStockItems.map((row, index) => (
-                        <div key={`direct-stock-row-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.8fr) minmax(72px, 0.8fr) minmax(72px, 0.8fr) minmax(90px, 0.9fr) auto", gap: 6, alignItems: "center" }}>
-                          <input
-                            className="vendor-portal-field"
-                            aria-label={`Item name ${index + 1}`}
-                            placeholder="Item name *"
-                            value={row.name}
-                            maxLength={100}
-                            onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, name: event.target.value } : item))}
-                          />
-                          <input
-                            className="vendor-portal-field"
-                            aria-label={`Quantity ${index + 1}`}
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            placeholder="Qty *"
-                            value={row.quantity}
-                            onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, quantity: event.target.value } : item))}
-                          />
-                          <input
-                            className="vendor-portal-field"
-                            aria-label={`Unit ${index + 1}`}
-                            list="vendor-direct-stock-units"
-                            placeholder="Unit *"
-                            value={row.unit}
-                            maxLength={20}
-                            onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, unit: event.target.value } : item))}
-                          />
-                          <input
-                            className="vendor-portal-field"
-                            aria-label={`Optional rate ${index + 1}`}
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            placeholder="Rate ₹ (opt)"
-                            value={row.unitPrice}
-                            onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, unitPrice: event.target.value } : item))}
-                          />
-                          {directStockItems.length > 1 ? (
-                            <button
-                              type="button"
-                              className="vendor-portal-reject-button"
-                              aria-label={`Remove item ${index + 1}`}
-                              style={{ padding: "8px 10px" }}
-                              onClick={() => setDirectStockItems((rows) => rows.filter((_, i) => i !== index))}
+                        <div key={`direct-stock-row-${index}`} className="vendor-portal-direct-row">
+                          <div className="vendor-portal-direct-row-top">
+                            <input
+                              className="vendor-portal-field"
+                              aria-label={`Item name ${index + 1}`}
+                              placeholder="Item name *"
+                              value={row.name}
+                              maxLength={100}
+                              onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, name: event.target.value } : item))}
+                            />
+                            {directStockItems.length > 1 && (
+                              <button
+                                type="button"
+                                className="vendor-portal-reject-button"
+                                aria-label={`Remove item ${index + 1}`}
+                                style={{ padding: "8px 10px", flexShrink: 0 }}
+                                onClick={() => setDirectStockItems((rows) => rows.filter((_, i) => i !== index))}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                          <div className="vendor-portal-direct-row-grid">
+                            <input
+                              className="vendor-portal-field"
+                              aria-label={`Quantity ${index + 1}`}
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              placeholder="Qty *"
+                              value={row.quantity}
+                              onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, quantity: event.target.value } : item))}
+                            />
+                            <select
+                              className="vendor-portal-field"
+                              aria-label={`Unit ${index + 1}`}
+                              value={STANDARD_VENDOR_UNITS.includes(row.unit) ? row.unit : row.unit ? "__custom__" : ""}
+                              onChange={(event) => {
+                                const val = event.target.value;
+                                if (val === "__custom__") return;
+                                setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, unit: val } : item));
+                              }}
+                              required
                             >
-                              ✕
-                            </button>
-                          ) : <span />}
+                              <option value="">Unit *</option>
+                              {STANDARD_VENDOR_UNITS.map((unitOpt) => (
+                                <option key={unitOpt} value={unitOpt}>{unitOpt}</option>
+                              ))}
+                              {row.unit && !STANDARD_VENDOR_UNITS.includes(row.unit) && (
+                                <option value="__custom__">{row.unit}</option>
+                              )}
+                            </select>
+                            <input
+                              className="vendor-portal-field"
+                              aria-label={`Optional rate ${index + 1}`}
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="Rate ₹ (opt)"
+                              value={row.unitPrice}
+                              onChange={(event) => setDirectStockItems((rows) => rows.map((item, i) => i === index ? { ...item, unitPrice: event.target.value } : item))}
+                            />
+                          </div>
                         </div>
                       ))}
                     </div>
-                    <datalist id="vendor-direct-stock-units">
-                      <option value="kg" />
-                      <option value="g" />
-                      <option value="L" />
-                      <option value="ml" />
-                      <option value="pcs" />
-                      <option value="pkt" />
-                      <option value="box" />
-                      <option value="dozen" />
-                    </datalist>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                       <button
                         type="button"
                         className="vendor-portal-status-filter"
-                        onClick={() => setDirectStockItems((rows) => rows.length >= 50 ? rows : [...rows, { name: "", quantity: "", unit: "kg", unitPrice: "" }])}
+                        onClick={() => setDirectStockItems((rows) => rows.length >= 50 ? rows : [...rows, { name: "", quantity: "", unit: "", unitPrice: "" }])}
                       >
                         + Add Item
                       </button>
@@ -1686,9 +1739,9 @@ export default function VendorPortal() {
                     />
                     <div className="vendor-portal-quote-actions" style={{ marginTop: 10 }}>
                       <button type="submit" className="attendance-primary-button" disabled={directStockSaving}>
-                        <span>{directStockSaving ? t("sending") : "Submit for Admin Approval"}</span>
+                        <span>{directStockSaving ? t("sending") : editingDirectStockId ? "Save Changes" : "Submit for Admin Approval"}</span>
                       </button>
-                      <button type="button" className="vendor-portal-reject-button" disabled={directStockSaving} onClick={() => setDirectStockOpen(false)}>
+                      <button type="button" className="vendor-portal-reject-button" disabled={directStockSaving} onClick={() => { setEditingDirectStockId(""); setDirectStockOpen(false); }}>
                         Cancel
                       </button>
                     </div>
@@ -1714,8 +1767,17 @@ export default function VendorPortal() {
                       </div>
                       {item.note && <p className="vendor-portal-muted">{item.note}</p>}
                       {item.status === "pending_approval" && (
-                        <div className="vendor-portal-muted" style={{ fontSize: 12, color: "#fde68a", marginTop: 4 }}>
-                          Waiting for Admin Approval — inventory & ledger will update once approved.
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+                          <span className="vendor-portal-muted" style={{ fontSize: 12, color: "#fde68a" }}>
+                            Waiting for Admin Approval — inventory &amp; ledger update once approved.
+                          </span>
+                          <button
+                            type="button"
+                            className="vendor-portal-status-filter"
+                            onClick={() => openEditDirectStock(item)}
+                          >
+                            Edit Request
+                          </button>
                         </div>
                       )}
                       {String(item.status || "").toLowerCase() === "rejected" && item.rejectionReason && (
@@ -1748,7 +1810,9 @@ export default function VendorPortal() {
                             const savedRate = findVendorRate(vendorRates, vendor.id, stock.name);
                             return (
                               <Fragment key={`${item.id}-${index}`}>
-                                <strong className="vendor-portal-quote-name">{stock.name} · {stock.unit}</strong>
+                                <strong className="vendor-portal-quote-name">{stock.name}</strong>
+                                <input className="vendor-portal-field" aria-label={`Unit ${stock.name}`} list="vendor-quote-units" maxLength={20}
+                                  value={stock.unit} onChange={(event) => updateRequirementQuote(item, index, "unit", event.target.value)} placeholder="Unit" />
                                 <input className="vendor-portal-field" aria-label={`${t("deliveredQuantity")} ${stock.name}`} type="number" min="0.01" step="0.01"
                                   value={stock.quantity} onChange={(event) => updateRequirementQuote(item, index, "quantity", event.target.value)} placeholder={t("deliveredQuantity")} />
                                 <div>

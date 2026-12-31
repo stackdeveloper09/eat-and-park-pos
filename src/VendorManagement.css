@@ -2023,11 +2023,11 @@
     left: max(12px, env(safe-area-inset-left));
     z-index: 80;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 2px;
     max-width: 540px;
     margin: 0 auto;
-    padding: 6px;
+    padding: 5px;
     border: 1px solid var(--vendor-border);
     border-radius: 18px;
     background: rgba(28, 22, 19, 0.96);
@@ -2080,5 +2080,386 @@
   .vendor-payment-mode-chips button {
     min-width: 0;
     padding: 0 10px;
+  }
+}
+
+/* Upgraded Stock Requirement Cards, Unit Mismatch Badges, Modals & Payment Requests */
+.vendor-req-card-main {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #17110e;
+  border: 1px solid var(--vendor-border);
+  margin-top: 8px;
+  transition: border-color 0.15s ease;
+}
+
+.vendor-requirement-row {
+  border-top: 0 !important;
+}
+
+.vendor-requirement-row.has-unit-mismatch .vendor-req-card-main {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.22), #17110e 65%);
+}
+
+.attendance-vendor .vendor-requirement-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) auto auto auto 18px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.vendor-req-title-col {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  text-align: left;
+}
+
+.vendor-req-vendor-name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: #fff;
+}
+
+.vendor-req-items-preview {
+  color: var(--vendor-muted);
+  font-size: 11px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vendor-req-date {
+  color: var(--vendor-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.vendor-req-amount {
+  color: #fdba74;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vendor-req-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.attendance-vendor .vendor-btn-sm {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.attendance-vendor .vendor-btn-green {
+  background: #15803d !important;
+  border-color: #16a34a !important;
+  color: #fff !important;
+}
+
+.attendance-vendor .vendor-btn-green:hover:not(:disabled) {
+  background: #16a34a !important;
+}
+
+.attendance-vendor .vendor-btn-wa {
+  background: rgba(22, 163, 74, 0.16);
+  border-color: rgba(22, 163, 74, 0.45);
+  color: #86efac;
+}
+
+.vendor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.vendor-chip-info {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+
+.vendor-chip-warn {
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.vendor-chip-ok {
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  color: #86efac;
+}
+
+.vendor-req-item-list {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.vendor-req-item-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #110c09;
+  border: 1px solid var(--vendor-border);
+  font-size: 11px;
+}
+
+.vendor-req-item-detail.is-mismatch {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(120, 53, 15, 0.18);
+}
+
+.vendor-req-item-detail strong {
+  color: #fff;
+  margin-right: auto;
+}
+
+.vendor-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 320;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.attendance-vendor .vendor-modal-panel {
+  width: min(100%, 760px);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--vendor-surface);
+  border: 1px solid #3f2f26;
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.vendor-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--vendor-border);
+}
+
+.vendor-editor-list {
+  display: grid;
+  gap: 10px;
+}
+
+.vendor-editor-row {
+  display: grid;
+  gap: 8px;
+  padding: 11px;
+  border: 1px solid var(--vendor-border);
+  border-radius: 12px;
+  background: #110c09;
+}
+
+.vendor-editor-row.is-mismatch {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(120, 53, 15, 0.15);
+}
+
+.vendor-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.8fr) minmax(70px, 0.8fr) minmax(72px, 0.8fr) minmax(80px, 0.9fr) minmax(72px, 0.8fr) minmax(78px, 0.9fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.vendor-editor-total {
+  display: grid;
+  gap: 3px;
+  padding-bottom: 10px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.vendor-editor-total small {
+  color: var(--vendor-muted);
+  font-size: 9px;
+}
+
+.vendor-editor-total strong {
+  color: #fdba74;
+  font-size: 12px;
+}
+
+.vendor-editor-remove {
+  margin-bottom: 6px;
+}
+
+.vendor-editor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--vendor-muted);
+}
+
+.vendor-unit-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  color: #bbf7d0;
+  font-size: 11px;
+}
+
+.vendor-unit-banner.is-warn {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.vendor-inline-fix-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #f59e0b;
+  background: #f59e0b;
+  color: #111827;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vendor-inline-fix-btn.is-alt {
+  background: transparent;
+  color: #fde68a;
+  border-color: rgba(253, 230, 138, 0.55);
+}
+
+.vendor-modal-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 14px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #110c09;
+  border: 1px solid var(--vendor-border);
+  color: #fdba74;
+  font-size: 14px;
+  font-weight: 850;
+}
+
+.vendor-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Upgraded Payment Request Cards */
+.vendor-payment-request-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 10px;
+}
+
+.vendor-payment-request-actions {
+  display: grid;
+  gap: 10px;
+  justify-content: stretch;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vendor-payreq-inputs {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.8fr) minmax(95px, 0.7fr) minmax(160px, 1.5fr);
+  gap: 8px;
+}
+
+.vendor-payreq-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.vendor-payreq-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #d6ccc5;
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .attendance-vendor .vendor-requirement-summary {
+    grid-template-columns: minmax(0, 1fr) auto 16px;
+    gap: 6px;
+  }
+
+  .vendor-req-date {
+    display: none;
+  }
+
+  .vendor-editor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vendor-editor-grid > label:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .vendor-editor-total {
+    text-align: left;
+    padding-bottom: 0;
+  }
+
+  .vendor-payreq-inputs {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .vendor-payreq-utr {
+    grid-column: 1 / -1;
   }
 }

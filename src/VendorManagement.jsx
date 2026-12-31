@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, query, runTransaction, serverTimestamp, setDoc,
+  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, onSnapshot, query, runTransaction, serverTimestamp, setDoc,
   updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "./firebase";
@@ -31,17 +31,21 @@ import {
   collectVendorCategories, DEFAULT_VENDOR_CATEGORIES, vendorCategory, VENDOR_ITEM_TEMPLATES,
 } from "./lib/vendorCategories";
 import { vendorPaymentExpenseData, vendorPaymentExpenseId } from "./lib/vendorPaymentExpenses";
-import { saveVendorReceiptAndSyncInventory } from "./lib/vendorInventorySync";
+import { saveVendorReceiptAndSyncInventory, updateSyncedVendorRequirementAndInventory } from "./lib/vendorInventorySync";
 import { compressVendorPhoto } from "./lib/vendorMedia";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
 import { formatVendorName } from "./lib/vendorDisplay";
 import { matchVendor, parseStockList, rememberVendor } from "./lib/parseStockList";
 import {
   calculateRateTotal,
+  canonicalUnit,
   collectReceivedRateCandidates,
+  findInventoryItemMatch,
   findOtherVendorRate,
   findVendorRate,
+  getUnitMismatchInfo,
   rateDiffersByMoreThanThirtyPercent,
+  STANDARD_VENDOR_UNITS,
   vendorRateDocId,
 } from "./lib/vendorRates";
 import {
@@ -205,6 +209,9 @@ export default function VendorManagement({
   const pendingMessageReadsRef = useRef(new Set());
   const sendingRef = useRef(false);
   const vendorAlertsDispatchedRef = useRef(new Set());
+  const syncedExpenseSigRef = useRef(new Map());
+  const expenseSyncInFlightRef = useRef(new Set());
+  const expensesBaselineLoadedRef = useRef(false);
   const [vendors, setVendors] = useState([]);
   const [savedCustomCategories, setSavedCustomCategories] = useState([]);
   const [categoryMeta, setCategoryMeta] = useState({});
@@ -283,6 +290,9 @@ export default function VendorManagement({
   const [loginAccessBusyVendorId, setLoginAccessBusyVendorId] = useState("");
   const [pendingShare, setPendingShare] = useState(null);
   const [requirementEditor, setRequirementEditor] = useState(null);
+  const [requirementEditorSaving, setRequirementEditorSaving] = useState(false);
+  const [directApproveEditor, setDirectApproveEditor] = useState(null);
+  const [directApproveSaving, setDirectApproveSaving] = useState(false);
   const [receiptEditor, setReceiptEditor] = useState(null);
   const [receiptDraft, setReceiptDraft] = useState({ items: [], billAmount: "", note: "" });
   const [receiptSaving, setReceiptSaving] = useState(false);
@@ -365,35 +375,77 @@ export default function VendorManagement({
   };
   useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
   useEffect(() => {
+    if (loading) return;
     const confirmedIds = new Set(getConfirmedVendorPayments(payments, paymentRequests)
       .map((payment) => payment.id));
+    const vendorNameById = new Map(vendors.map((vendor) => [vendor.id, vendor.name || "Vendor"]));
+
+    // Build deterministic signature for each payment so we NEVER fire N parallel
+    // runTransaction calls on every snapshot update (the old O(N) storm).
+    const changed = [];
     payments.forEach((payment) => {
       if (!payment.id || !payment.vendorId) return;
-      const vendorName = vendors.find((vendor) => vendor.id === payment.vendorId)?.name || "Vendor";
-      const expenseRef = doc(db, "expenses", vendorPaymentExpenseId(payment.id));
+      const vendorName = vendorNameById.get(payment.vendorId) || "Vendor";
+      const isConfirmed = confirmedIds.has(payment.id);
       const expenseData = vendorPaymentExpenseData(payment, vendorName);
-      runTransaction(db, async (transaction) => {
-        const expenseSnapshot = await transaction.get(expenseRef);
-        const currentExpense = expenseSnapshot.exists() ? expenseSnapshot.data() : null;
-        if (currentExpense && currentExpense.sourceId !== payment.id) {
-          throw new Error(`Vendor payment expense ID collision for ${payment.id}.`);
-        }
-        if (!confirmedIds.has(payment.id)) {
-          if (currentExpense) transaction.delete(expenseRef);
-          return;
-        }
-        const unchanged = currentExpense
-          && Object.entries(expenseData).every(([key, value]) => currentExpense[key] === value);
-        if (!unchanged) {
-          if (currentExpense) transaction.update(expenseRef, expenseData);
-          else transaction.set(expenseRef, expenseData);
-        }
-      }).catch((error) => {
-        console.error("Vendor payment expense sync failed:", payment.id, error);
-        showNotice(`Could not sync vendor payment expense: ${error.message}`, "error");
+      const signature = JSON.stringify({
+        isConfirmed,
+        d: expenseData.date,
+        a: expenseData.amount,
+        v: expenseData.vendorId,
+        n: expenseData.vendorName,
+        m: expenseData.mode,
+        nt: expenseData.note,
+        r: expenseData.reference,
       });
+      const prevSig = syncedExpenseSigRef.current.get(payment.id);
+      if (prevSig === signature || expenseSyncInFlightRef.current.has(payment.id)) return;
+      // On initial load, only sync payments linked to a vendor confirmation request
+      // (direct payments created via recordPayment/payFullDue already write expenses atomically).
+      if (!expensesBaselineLoadedRef.current && !payment.paymentRequestId) {
+        syncedExpenseSigRef.current.set(payment.id, signature);
+        return;
+      }
+      changed.push({ payment, isConfirmed, expenseData, signature });
     });
-  }, [payments, paymentRequests, vendors]);
+    expensesBaselineLoadedRef.current = true;
+    if (!changed.length) return;
+
+    let cancelled = false;
+    const syncQueue = async () => {
+      for (const { payment, isConfirmed, expenseData, signature } of changed) {
+        if (cancelled) break;
+        expenseSyncInFlightRef.current.add(payment.id);
+        const expenseRef = doc(db, "expenses", vendorPaymentExpenseId(payment.id));
+        try {
+          await runTransaction(db, async (transaction) => {
+            const expenseSnapshot = await transaction.get(expenseRef);
+            const currentExpense = expenseSnapshot.exists() ? expenseSnapshot.data() : null;
+            if (currentExpense && currentExpense.sourceId !== payment.id) {
+              throw new Error(`Vendor payment expense ID collision for ${payment.id}.`);
+            }
+            if (!isConfirmed) {
+              if (currentExpense) transaction.delete(expenseRef);
+              return;
+            }
+            const unchanged = currentExpense
+              && Object.entries(expenseData).every(([key, value]) => currentExpense[key] === value);
+            if (!unchanged) {
+              if (currentExpense) transaction.update(expenseRef, expenseData);
+              else transaction.set(expenseRef, expenseData);
+            }
+          });
+          syncedExpenseSigRef.current.set(payment.id, signature);
+        } catch (error) {
+          console.error("Vendor payment expense sync failed:", payment.id, error);
+        } finally {
+          expenseSyncInFlightRef.current.delete(payment.id);
+        }
+      }
+    };
+    void syncQueue();
+    return () => { cancelled = true; };
+  }, [loading, payments, paymentRequests, vendors]);
 
   const saveAdminWhatsApp = async (event) => {
     event.preventDefault();
@@ -415,14 +467,33 @@ export default function VendorManagement({
       showNotice(`Could not save WhatsApp setting: ${error.message}`, "error");
     } finally { setSavingWhatsApp(false); }
   };
-  const categories = collectVendorCategories(vendors, savedCustomCategories);
-  const unreadAdminMessageCount = messages.filter((message) =>
-    message.senderRole === "vendor" && message.readByAdmin !== true).length;
+  const categories = useMemo(
+    () => collectVendorCategories(vendors, savedCustomCategories),
+    [vendors, savedCustomCategories],
+  );
+  const unreadAdminMessageCount = useMemo(
+    () => messages.filter((message) => message.senderRole === "vendor" && message.readByAdmin !== true).length,
+    [messages],
+  );
+  const groupByVendor = (list) => {
+    const map = new Map();
+    for (const entry of list) {
+      if (!entry?.vendorId) continue;
+      let bucket = map.get(entry.vendorId);
+      if (!bucket) { bucket = []; map.set(entry.vendorId, bucket); }
+      bucket.push(entry);
+    }
+    return map;
+  };
+  const expensesByVendor = useMemo(() => groupByVendor(expenses), [expenses]);
+  const requirementsByVendor = useMemo(() => groupByVendor(requirements), [requirements]);
+  const paymentsByVendor = useMemo(() => groupByVendor(payments), [payments]);
+  const paymentRequestsByVendor = useMemo(() => groupByVendor(paymentRequests), [paymentRequests]);
   const vendorRows = useMemo(() => vendors.map((vendor) => {
-    const vendorExpenses = expenses.filter((entry) => entry.vendorId === vendor.id);
-    const vendorRequirements = requirements.filter((entry) => entry.vendorId === vendor.id);
-    const vendorPayments = payments.filter((entry) => entry.vendorId === vendor.id);
-    const vendorPaymentRequests = paymentRequests.filter((entry) => entry.vendorId === vendor.id);
+    const vendorExpenses = expensesByVendor.get(vendor.id) || [];
+    const vendorRequirements = requirementsByVendor.get(vendor.id) || [];
+    const vendorPayments = paymentsByVendor.get(vendor.id) || [];
+    const vendorPaymentRequests = paymentRequestsByVendor.get(vendor.id) || [];
     const receivedStock = calculateVendorReceivedStockTotal(vendorRequirements);
     const purchaseTotal = vendorExpenses.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0)
       + receivedStock;
@@ -463,7 +534,7 @@ export default function VendorManagement({
       disputedCount,
       awaitingConfirmationCount,
     };
-  }), [vendors, expenses, requirements, payments, paymentRequests]);
+  }), [vendors, expensesByVendor, requirementsByVendor, paymentsByVendor, paymentRequestsByVendor]);
   const vendorAlerts = useMemo(
     () => buildVendorAlertDigest(vendorRows, { today: todayKey(), requirements }),
     [vendorRows, requirements],
@@ -516,10 +587,10 @@ export default function VendorManagement({
   const pendingPaymentRequestCount = paymentRequests.filter((entry) =>
     ["pending", "requested"].includes(String(entry.status || "Pending").trim().toLowerCase())).length;
   const vendorSearchIndex = useMemo(() => new Map(vendors.map((vendor) => {
-    const vendorExpenses = expenses.filter((entry) => entry.vendorId === vendor.id);
-    const vendorRequirements = requirements.filter((entry) => entry.vendorId === vendor.id);
-    const vendorPayments = payments.filter((entry) => entry.vendorId === vendor.id);
-    const vendorRequests = paymentRequests.filter((entry) => entry.vendorId === vendor.id);
+    const vendorExpenses = expensesByVendor.get(vendor.id) || [];
+    const vendorRequirements = requirementsByVendor.get(vendor.id) || [];
+    const vendorPayments = paymentsByVendor.get(vendor.id) || [];
+    const vendorRequests = paymentRequestsByVendor.get(vendor.id) || [];
     const searchable = [
       vendor.name,
       vendor.category,
@@ -533,7 +604,7 @@ export default function VendorManagement({
       ...vendorRequests.flatMap((entry) => [entry.note, entry.reference, entry.status, entry.amount, entry.date]),
     ].filter(Boolean).join(" ").toLowerCase();
     return [vendor.id, searchable];
-  })), [vendors, expenses, requirements, payments, paymentRequests]);
+  })), [vendors, expensesByVendor, requirementsByVendor, paymentsByVendor, paymentRequestsByVendor]);
   const matchesVendorSearch = (id, ...values) => {
     const needle = managementSearch.trim().toLowerCase();
     if (!needle) return true;
@@ -1304,11 +1375,8 @@ export default function VendorManagement({
       }
       const targetVendor = allowedVendors.find((vendor) => vendor.id === draft.vendorId);
       const clientRequestId = options.clientRequestId || draft.clientRequestId || crypto.randomUUID();
-      const existingRequests = await getDocs(query(
-        collection(db, "vendorRequirements"),
-        where("clientRequestId", "==", clientRequestId),
-      ));
-      if (existingRequests.docs.some((entry) => entry.data().vendorId === draft.vendorId)) {
+      // Check live snapshot state in 0ms instead of blocking on a network getDocs scan.
+      if (requirements.some((entry) => entry.clientRequestId === clientRequestId && entry.vendorId === draft.vendorId)) {
         if (!options.keepForm) {
           setRequirement(createRequirementDraft());
           setRequirementPhoto(null);
@@ -1383,75 +1451,166 @@ export default function VendorManagement({
   };
 
   const openRequirementEditor = (entry) => {
+    const sourceItems = entry.syncedToInventory === true && Array.isArray(entry.receivedItems) && entry.receivedItems.length
+      ? entry.receivedItems
+      : (entry.items || []);
     setRequirementEditor({
       ...entry,
       free: entry.free === true,
-      items: (entry.items || []).map((item) => {
+      note: String(entry.receivedNote || entry.note || ""),
+      billAmount: entry.syncedToInventory === true && entry.receivedAmount != null ? String(entry.receivedAmount) : "",
+      items: sourceItems.map((item) => {
         const savedRate = findVendorRate(vendorRates, entry.vendorId, item.name);
+        const unit = String(item.unit || "").trim();
         return {
           ...item,
+          name: String(item.name || ""),
           quantity: String(item.quantity ?? ""),
-          rateUnit: String(item.rateUnit || savedRate?.rateUnit || item.unit || ""),
+          unit,
+          rateUnit: String(item.rateUnit || savedRate?.rateUnit || unit || ""),
           unitPrice: item.unitPrice == null && savedRate
             ? String(savedRate.rate)
             : item.unitPrice == null ? "" : String(item.unitPrice),
+          unitAction: "auto",
         };
       }),
     });
   };
+
   const saveRequirementRates = async (event) => {
     event.preventDefault();
-    if (!requirementEditor || requirementEditor.items.length === 0
+    if (!requirementEditor || requirementEditorSaving) return;
+    const isSynced = requirementEditor.syncedToInventory === true;
+    const isPendingStage = ["requested", "pending vendor approval", "pending_approval", "pending"]
+      .includes(String(requirementEditor.status || "").trim().toLowerCase());
+
+    if (!requirementEditor.items.length
       || requirementEditor.items.some((item) => !String(item.name || "").trim()
         || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0
-          || !String(item.unit || "").trim() || !String(item.rateUnit || item.unit || "").trim()
-          || !String(item.unitPrice).trim()
-          || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0
-          || calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) == null)) {
-      showNotice("Enter valid items, quantities, units, and non-negative rates.", "error");
+        || !String(item.unit || "").trim() || !String(item.rateUnit || item.unit || "").trim())) {
+      showNotice("Enter valid item names, positive quantities, and units for every row.", "error");
       return;
     }
-    const items = requirementEditor.items.map((item) => {
+
+    const allowOptionalRate = isPendingStage;
+    const items = [];
+    for (const item of requirementEditor.items) {
+      const name = String(item.name).trim();
       const quantity = Number(item.quantity);
-      const unitPrice = Number(item.unitPrice);
-        return {
-          ...item,
-          name: String(item.name).trim(),
+      const unit = String(item.unit).trim();
+      const rateUnit = String(item.rateUnit || unit).trim();
+      const rawRate = String(item.unitPrice ?? "").trim();
+      const hasRate = rawRate !== "";
+      if (!allowOptionalRate && !hasRate && !isSynced) {
+        showNotice(`Enter a unit rate for "${name}" (or 0 if free).`, "error");
+        return;
+      }
+      if (hasRate) {
+        const numericRate = Number(rawRate);
+        if (!Number.isFinite(numericRate) || numericRate < 0) {
+          showNotice(`Enter a valid rate for "${name}".`, "error");
+          return;
+        }
+        const computedTotal = item.unitAction === "use-inventory-unit" || item.unitAction === "update-inventory-unit"
+          ? calculateRateTotal(quantity, unit, numericRate, rateUnit) ?? (quantity * numericRate)
+          : calculateRateTotal(quantity, unit, numericRate, rateUnit);
+        if (computedTotal == null) {
+          showNotice(`Rate unit "${rateUnit}" doesn't match item unit "${unit}" for "${name}". Match the rate unit first.`, "error");
+          return;
+        }
+        items.push({
+          name,
           quantity,
-          unit: String(item.unit).trim(),
-          rateUnit: String(item.rateUnit || item.unit).trim(),
-          unitPrice,
-          total: calculateRateTotal(quantity, item.unit, unitPrice, item.rateUnit || item.unit),
-        };
-    });
-    const amount = items.reduce((sum, item) => sum + item.total, 0);
-    if (!Number.isFinite(amount) || amount > 100000000 || (amount === 0 && requirementEditor.free !== true)) {
-      showNotice(amount === 0 ? "Mark this requirement free / zero cost before saving." : "The total amount is invalid.", "error");
+          unit,
+          rateUnit,
+          unitPrice: numericRate,
+          total: Math.round(computedTotal * 100) / 100,
+          ...(item.unitAction && item.unitAction !== "auto" ? { unitAction: item.unitAction } : {}),
+        });
+      } else {
+        items.push({
+          name,
+          quantity,
+          unit,
+          rateUnit,
+          unitPrice: null,
+          total: Math.max(0, Number(item.total) || 0),
+          ...(item.unitAction && item.unitAction !== "auto" ? { unitAction: item.unitAction } : {}),
+        });
+      }
+    }
+
+    const hasBillOverride = isSynced && String(requirementEditor.billAmount ?? "").trim() !== "";
+    const lineTotal = Math.round(items.reduce((sum, item) => sum + (Number(item.total) || 0), 0) * 100) / 100;
+    const amount = hasBillOverride ? Number(requirementEditor.billAmount) : lineTotal;
+    if (!Number.isFinite(amount) || amount < 0 || amount > 100000000) {
+      showNotice("The total amount is invalid.", "error");
       return;
     }
-    if (!window.confirm(`Save the updated ${money(amount)} total? Vendor due and Reports will recalculate.`)) return;
+    if (!isPendingStage && amount === 0 && requirementEditor.free !== true) {
+      showNotice("Mark this requirement free / zero cost before saving.", "error");
+      return;
+    }
+    const cleanNote = String(requirementEditor.note || "").trim();
+
+    setRequirementEditorSaving(true);
     try {
-      const result = await saveQuoteAndVendorRates({
-        db,
-        requirementId: requirementEditor.id,
-        vendorId: requirementEditor.vendorId,
-        items,
-        updatedBy: auth.currentUser?.uid || "",
-        requirementUpdate: {
-        items,
-        amount,
-        free: amount === 0,
-        rateReviewedAt: Date.now(),
-        rateReviewedBy: auth.currentUser?.uid || "",
-        },
-      });
-      setRequirementEditor(null);
-      showNotice(result.ratesSaved
-        ? "Approved requirement updated; vendor due and Reports recalculated."
-        : "Requirement updated, but rate memory was denied. Apply the vendorRates Rules and edit the approved rate again.",
-        result.ratesSaved ? "success" : "error");
+      if (isSynced) {
+        await updateSyncedVendorRequirementAndInventory({
+          db,
+          requirementId: requirementEditor.id,
+          items,
+          receivedAmount: amount,
+          note: cleanNote,
+          updatedAt: Date.now(),
+          updatedBy: auth.currentUser?.uid || "",
+          receivedDate: requirementEditor.receivedDate || requirementEditor.date || todayKey(),
+          free: amount === 0,
+        });
+        setRequirementEditor(null);
+        showNotice("Stock entry, inventory & vendor due updated.");
+        return;
+      }
+
+      const cleanItems = items.map(({ unitAction, ...rest }) => rest);
+      const hasAnyRate = cleanItems.some((item) => item.unitPrice != null && item.unitPrice > 0);
+      if (hasAnyRate && requirementEditor.status === "Approved") {
+        const result = await saveQuoteAndVendorRates({
+          db,
+          requirementId: requirementEditor.id,
+          vendorId: requirementEditor.vendorId,
+          items: cleanItems,
+          updatedBy: auth.currentUser?.uid || "",
+          requirementUpdate: {
+            items: cleanItems,
+            amount,
+            note: cleanNote,
+            free: amount === 0,
+            rateReviewedAt: Date.now(),
+            rateReviewedBy: auth.currentUser?.uid || "",
+          },
+        });
+        setRequirementEditor(null);
+        showNotice(result.ratesSaved
+          ? "Stock requirement updated; vendor due and rates recalculated."
+          : "Requirement updated (rate memory denied by Firestore rules).",
+          result.ratesSaved ? "success" : "error");
+      } else {
+        await updateDoc(doc(db, "vendorRequirements", requirementEditor.id), {
+          items: cleanItems,
+          amount,
+          note: cleanNote,
+          free: amount === 0 && !isPendingStage,
+          rateReviewedAt: Date.now(),
+          rateReviewedBy: auth.currentUser?.uid || "",
+        });
+        setRequirementEditor(null);
+        showNotice("Stock requirement updated successfully.");
+      }
     } catch (error) {
-      showNotice(`Could not update approved requirement: ${error.message}`, "error");
+      showNotice(`Could not update stock requirement: ${error.message}`, "error");
+    } finally {
+      setRequirementEditorSaving(false);
     }
   };
 
@@ -1462,37 +1621,49 @@ export default function VendorManagement({
     setReceiptDraft({
       items: (entry.items || []).map((item) => ({
         ...item,
+        name: String(item.name || ""),
+        unit: String(item.unit || ""),
+        rateUnit: String(item.rateUnit || item.unit || ""),
+        unitPrice: item.unitPrice == null ? "" : String(item.unitPrice),
         receivedQuantity: String(item.quantity ?? ""),
+        unitAction: "auto",
       })),
       billAmount: "",
-      note: "",
+      note: String(entry.note || ""),
     });
   };
 
   const saveRequirementReceipt = async (event) => {
     event.preventDefault();
     if (!receiptEditor || receiptDraft.items.length === 0) return;
-    const receivedItems = receiptDraft.items.map((item) => {
+    const receivedItems = [];
+    for (const item of receiptDraft.items) {
+      const name = String(item.name || "").trim();
       const quantity = Number(item.receivedQuantity);
-      const unitPrice = item.unitPrice == null ? null : Number(item.unitPrice);
-      const rateUnit = String(item.rateUnit || item.unit || "").trim();
-      return {
-        name: String(item.name || "").trim(),
+      const unit = String(item.unit || "").trim();
+      const rateUnit = String(item.rateUnit || unit).trim();
+      const rawRate = String(item.unitPrice ?? "").trim();
+      const unitPrice = rawRate === "" ? null : Number(rawRate);
+      if (!name || !unit || !Number.isFinite(quantity) || quantity < 0 || quantity > 1000000) {
+        showNotice("Enter valid item names, units, and received quantities.", "error");
+        return;
+      }
+      if (unitPrice != null && (!Number.isFinite(unitPrice) || unitPrice < 0)) {
+        showNotice(`Enter a valid rate for "${name}".`, "error");
+        return;
+      }
+      const computedTotal = unitPrice != null
+        ? (calculateRateTotal(quantity, unit, unitPrice, rateUnit) ?? (quantity * unitPrice))
+        : 0;
+      receivedItems.push({
+        name,
         quantity,
-        unit: String(item.unit || "").trim(),
+        unit,
         rateUnit,
         unitPrice,
-        total: Number.isFinite(unitPrice)
-          ? calculateRateTotal(quantity, item.unit, unitPrice, rateUnit) || 0
-          : 0,
-      };
-    });
-    if (receivedItems.some((item) => !item.name || !Number.isFinite(item.quantity)
-      || item.quantity < 0 || item.quantity > 1000000
-      || (item.unitPrice != null && (!Number.isFinite(item.unitPrice) || item.unitPrice < 0
-        || calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit) == null)))) {
-      showNotice("Enter valid received quantities and rates.", "error");
-      return;
+        total: Math.round(computedTotal * 100) / 100,
+        ...(item.unitAction && item.unitAction !== "auto" ? { unitAction: item.unitAction } : {}),
+      });
     }
     if (!receivedItems.some((item) => item.quantity > 0)) {
       showNotice("Enter at least one received quantity.", "error");
@@ -1507,9 +1678,11 @@ export default function VendorManagement({
     }
     const receivedAmount = hasBillAmount
       ? billAmount
-      : receivedItems.reduce((sum, item) => sum + item.total, 0);
-    const isComplete = receivedItems.every((item, index) =>
-      item.quantity >= (Number(receiptEditor.items?.[index]?.quantity) || 0));
+      : Math.round(receivedItems.reduce((sum, item) => sum + item.total, 0) * 100) / 100;
+    const isComplete = receivedItems.every((item, index) => {
+      const origQty = Number(receiptEditor.items?.[index]?.quantity);
+      return !Number.isFinite(origQty) || item.quantity >= origQty;
+    });
     setReceiptSaving(true);
     try {
       const result = await saveVendorReceiptAndSyncInventory({
@@ -1549,9 +1722,38 @@ export default function VendorManagement({
     }
   };
 
+  const openDirectApproveEditor = (entry) => {
+    if (!canManageVendorAccess || !entry?.id) return;
+    const items = (Array.isArray(entry.items) ? entry.items : []).map((item) => {
+      const unit = String(item.unit || "").trim();
+      const unitPrice = item.unitPrice == null || String(item.unitPrice).trim() === "" ? "" : String(item.unitPrice);
+      return {
+        name: String(item.name || "").trim(),
+        quantity: String(item.quantity ?? ""),
+        unit,
+        rateUnit: String(item.rateUnit || unit).trim(),
+        unitPrice,
+        unitAction: "auto",
+      };
+    });
+    setDirectApproveEditor({
+      entry,
+      items,
+      billAmount: Number(entry.amount) > 0 ? String(entry.amount) : "",
+      note: String(entry.note || "").trim(),
+    });
+  };
+
   const approveDirectVendorRequest = async (entry) => {
     if (!canManageVendorAccess || !entry?.id || decidingDirectReqId) return;
+    // Always open the quick Review & Approve modal if any item has a unit mismatch,
+    // so admins can resolve pc vs kg in 1 click instead of hitting a cryptic error!
     const rawItems = Array.isArray(entry.items) ? entry.items : [];
+    const hasMismatch = rawItems.some((item) => getUnitMismatchInfo(item, inventoryItems).mismatch);
+    if (hasMismatch) {
+      openDirectApproveEditor(entry);
+      return;
+    }
     const receivedItems = rawItems.map((item) => {
       const quantity = Number(item.quantity);
       const unitPrice = item.unitPrice == null || String(item.unitPrice).trim() === "" ? null : Number(item.unitPrice);
@@ -1599,7 +1801,7 @@ export default function VendorManagement({
         showNotice("This request was already approved and synced to inventory.");
         return;
       }
-      showNotice(`Vendor direct stock request approved, synced to inventory, and added to vendor ledger (${money(receivedAmount)}).`);
+      showNotice(`Approved, synced to inventory & added to ledger (${money(receivedAmount)}).`);
       try {
         void sendPushNotification({
           targetRole: "vendor",
@@ -1612,9 +1814,101 @@ export default function VendorManagement({
         console.warn("Could not trigger vendor direct stock approval push:", pushError);
       }
     } catch (error) {
-      showNotice(`Could not approve direct stock request: ${error.message}`, "error");
+      showNotice(`Unit / sync issue: ${error.message}`, "error");
+      openDirectApproveEditor(entry);
     } finally {
       setDecidingDirectReqId("");
+    }
+  };
+
+  const confirmDirectApprove = async (event) => {
+    event.preventDefault();
+    if (!directApproveEditor || directApproveSaving) return;
+    const { entry, items, billAmount, note } = directApproveEditor;
+    const receivedItems = [];
+    for (const item of items) {
+      const name = String(item.name || "").trim();
+      const quantity = Number(item.quantity);
+      const unit = String(item.unit || "").trim();
+      const rateUnit = String(item.rateUnit || unit).trim();
+      const rawRate = String(item.unitPrice ?? "").trim();
+      const unitPrice = rawRate === "" ? null : Number(rawRate);
+      if (!name || !unit || !Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000) {
+        showNotice("Enter a valid name, unit, and positive quantity for every item.", "error");
+        return;
+      }
+      if (unitPrice != null && (!Number.isFinite(unitPrice) || unitPrice < 0)) {
+        showNotice(`Enter a valid rate for "${name}".`, "error");
+        return;
+      }
+      const total = unitPrice != null
+        ? Math.round((calculateRateTotal(quantity, unit, unitPrice, rateUnit) ?? (quantity * unitPrice)) * 100) / 100
+        : 0;
+      receivedItems.push({
+        name,
+        quantity,
+        unit,
+        rateUnit,
+        unitPrice,
+        total,
+        ...(item.unitAction && item.unitAction !== "auto" ? { unitAction: item.unitAction } : {}),
+      });
+    }
+    if (!receivedItems.length) {
+      showNotice("Add at least one valid item before approving.", "error");
+      return;
+    }
+    const hasBillOverride = String(billAmount ?? "").trim() !== "";
+    const finalAmount = hasBillOverride
+      ? Number(billAmount)
+      : Math.round(receivedItems.reduce((sum, item) => sum + item.total, 0) * 100) / 100;
+    if (!Number.isFinite(finalAmount) || finalAmount < 0 || finalAmount > 100000000) {
+      showNotice("Enter a valid bill amount.", "error");
+      return;
+    }
+    const actor = auth.currentUser?.uid || "";
+    const cleanStoredItems = receivedItems.map(({ unitAction, ...rest }) => rest);
+    setDirectApproveSaving(true);
+    try {
+      const result = await saveVendorReceiptAndSyncInventory({
+        db,
+        requirementId: entry.id,
+        receivedItems,
+        receivedAmount: finalAmount,
+        receivedNote: String(note || "").trim(),
+        receivedAt: Date.now(),
+        receivedBy: actor,
+        receivedDate: todayKey(),
+        status: "approved",
+        extraUpdate: {
+          items: cleanStoredItems,
+          amount: finalAmount,
+          note: String(note || "").trim(),
+          approvedAt: serverTimestamp(),
+          approvedBy: actor,
+        },
+      });
+      setDirectApproveEditor(null);
+      if (result === "already-synced") {
+        showNotice("This request was already approved and synced to inventory.");
+        return;
+      }
+      showNotice(`Approved, synced to inventory & added to ledger (${money(finalAmount)}).`);
+      try {
+        void sendPushNotification({
+          targetRole: "vendor",
+          targetId: entry.vendorId,
+          title: "Direct Stock Request Approved",
+          body: `Your direct stock request (${receivedItems.length} item${receivedItems.length === 1 ? "" : "s"}) was approved and added to inventory.`,
+          url: "/vendor",
+        });
+      } catch (pushError) {
+        console.warn("Could not trigger vendor direct stock approval push:", pushError);
+      }
+    } catch (error) {
+      showNotice(`Could not approve stock request: ${error.message}`, "error");
+    } finally {
+      setDirectApproveSaving(false);
     }
   };
 
@@ -2124,7 +2418,7 @@ export default function VendorManagement({
         onChange={(event) => updateStockPasteRow(row.rowId, { item: event.target.value })} />
       <input className={field} aria-label="Stock quantity" type="number" min="0.01" step="0.01" value={row.qty} disabled={stockPasteBusy}
         onChange={(event) => updateStockPasteRow(row.rowId, { qty: event.target.value })} />
-      <input className={field} aria-label="Stock unit" value={row.unit} disabled={stockPasteBusy}
+      <input className={field} aria-label="Stock unit" list="vendor-standard-units" value={row.unit} disabled={stockPasteBusy}
         onChange={(event) => updateStockPasteRow(row.rowId, { unit: event.target.value })} />
       <select className={field} aria-label="Stock vendor" value={row.vendorId || ""}
         style={{ pointerEvents: "auto", position: "relative", zIndex: 2 }}
@@ -2148,6 +2442,9 @@ export default function VendorManagement({
 
   return (
     <div className="attendance-vendor">
+      <datalist id="vendor-standard-units">
+        {STANDARD_VENDOR_UNITS.map((u) => <option key={u} value={u} />)}
+      </datalist>
       <header className="vendor-management-header">
         <div className="vendor-management-heading">
           <div>
@@ -2254,11 +2551,9 @@ export default function VendorManagement({
           onClick={() => navigateVendorSection("rates")}>Saved Rates</button>
       </nav>
 
-      <nav className="vendor-mobile-bottom-nav" aria-label={`Quick vendor views · last selected ${vendorSubtab}`}
-        style={{ display: "flex", flexWrap: "nowrap", overflowX: "auto", whiteSpace: "nowrap" }}>
+      <nav className="vendor-mobile-bottom-nav" aria-label={`Quick vendor views · last selected ${vendorSubtab}`}>
         {[["overview", "Overview"], ["payments", "Pay"], ["ledger", "Ledger"], ["requirements", "Stock"], ["rates", "Rates"], ["settings", "Settings"]].map(([id, label]) => (
           <button key={id} type="button" className={sectionTab === id ? "is-active" : ""}
-            style={{ flex: "0 0 auto", whiteSpace: "nowrap" }}
             aria-current={sectionTab === id ? "page" : undefined}
             onClick={() => navigateVendorSection(id)}>{label}</button>
         ))}
@@ -2844,6 +3139,7 @@ export default function VendorManagement({
               const otherRate = requirement.vendorId
                 ? findOtherVendorRate(vendorRates, requirement.vendorId, item.name)
                 : null;
+              const invInfo = getUnitMismatchInfo(item, inventoryItems);
               const updateItem = (changes) => setRequirement((current) => ({
                 ...current,
                 items: current.items.map((entry, itemIndex) => itemIndex === index
@@ -2851,41 +3147,62 @@ export default function VendorManagement({
                   : entry),
               }));
               return (
-                <div key={index} className="vendor-item-row" style={{ display: "grid", gridTemplateColumns: "minmax(100px, 2fr) minmax(65px, 1fr) minmax(75px, 0.8fr) minmax(75px, 1fr) minmax(80px, .9fr) minmax(85px, 1fr) auto", gap: 6, minWidth: isMobile ? 680 : 0, marginBottom: 6 }}>
-                  <input className={field} maxLength={100} value={item.name} placeholder="Item" aria-label="Item name" onChange={(event) => {
-                    const name = event.target.value;
-                    const matchingRate = findVendorRate(vendorRates, requirement.vendorId, name);
-                    updateItem({
-                      name,
-                      ...(!String(item.unitPrice || "").trim() && matchingRate
-                        ? { unitPrice: String(matchingRate.rate), rateUnit: matchingRate.rateUnit }
-                        : {}),
-                    });
-                  }} />
-                  <input className={field} type="number" min="0.01" step="0.01" value={item.quantity} placeholder="Qty" aria-label="Quantity"
-                    onChange={(event) => updateItem({ quantity: event.target.value })} />
-                  <input className={field} maxLength={20} value={item.unit} placeholder="Unit" aria-label="Unit"
-                    onChange={(event) => updateItem({ unit: event.target.value })} />
-                  <div>
-                    <input className={field} type="number" min="0" step="0.01" value={item.unitPrice}
-                      placeholder={otherRate ? `Other: Rs ${otherRate.rate}/${otherRate.rateUnit}` : "Unit ₹ optional"}
-                      aria-label="Unit price (optional; vendor may quote)"
-                      onChange={(event) => updateItem({ unitPrice: event.target.value })} />
-                    {savedRate && <small style={{ display: "block", color: "#9ba8ba" }}>{lastRateLabel(savedRate)}</small>}
-                    {!savedRate && otherRate && <button type="button" className={button} style={{ padding: "3px 6px", color: "#9ba8ba", fontSize: 9 }}
-                      onClick={() => updateItem({ unitPrice: String(otherRate.rate), rateUnit: otherRate.rateUnit })}>
-                      Use other vendor's rate
-                    </button>}
-                    {savedRate && rateDiffersByMoreThanThirtyPercent(item.unitPrice, savedRate.rate)
-                      && <small role="status" style={{ display: "block", color: "#ffd09b" }}>Rate pichhli baar se bahut alag hai</small>}
+                <div key={index} className="vendor-item-row-wrap" style={{ marginBottom: 8 }}>
+                  <div className="vendor-item-row" style={{ display: "grid", gridTemplateColumns: "minmax(120px, 2fr) minmax(65px, 0.9fr) minmax(78px, 0.9fr) minmax(85px, 1fr) minmax(78px, 0.9fr) minmax(85px, 1fr) auto", gap: 6, minWidth: isMobile ? 680 : 0 }}>
+                    <div>
+                      <input className={field} maxLength={100} value={item.name} placeholder="Item" aria-label="Item name" onChange={(event) => {
+                        const name = event.target.value;
+                        const matchingRate = findVendorRate(vendorRates, requirement.vendorId, name);
+                        const invMatch = findInventoryItemMatch(inventoryItems, name);
+                        const nextUnit = invMatch?.unit ? canonicalUnit(invMatch.unit) : null;
+                        updateItem({
+                          name,
+                          ...(nextUnit ? { unit: nextUnit, rateUnit: matchingRate?.rateUnit || nextUnit } : {}),
+                          ...(!String(item.unitPrice || "").trim() && matchingRate
+                            ? { unitPrice: String(matchingRate.rate), rateUnit: matchingRate.rateUnit }
+                            : {}),
+                        });
+                      }} />
+                      {invInfo.matched && (
+                        <small style={{ display: "block", marginTop: 3, fontSize: 10, color: invInfo.mismatch ? "#fca5a5" : "#86efac" }}>
+                          Inventory: {invInfo.inventoryUnit}
+                          {invInfo.mismatch && (
+                            <>
+                              {" · "}
+                              <button type="button" className="vendor-inline-fix-btn"
+                                onClick={() => updateItem({ unit: invInfo.inventoryUnit, rateUnit: invInfo.inventoryUnit })}>
+                                Use {invInfo.inventoryUnit}
+                              </button>
+                            </>
+                          )}
+                        </small>
+                      )}
+                    </div>
+                    <input className={field} type="number" min="0.01" step="0.01" value={item.quantity} placeholder="Qty" aria-label="Quantity"
+                      onChange={(event) => updateItem({ quantity: event.target.value })} />
+                    <input className={field} list="vendor-standard-units" maxLength={20} value={item.unit} placeholder="Unit" aria-label="Unit"
+                      onChange={(event) => updateItem({ unit: event.target.value, ...(!item.rateUnit || item.rateUnit === item.unit ? { rateUnit: event.target.value } : {}) })} />
+                    <div>
+                      <input className={field} type="number" min="0" step="0.01" value={item.unitPrice}
+                        placeholder={otherRate ? `Other: Rs ${otherRate.rate}/${otherRate.rateUnit}` : "Unit ₹ optional"}
+                        aria-label="Unit price (optional; vendor may quote)"
+                        onChange={(event) => updateItem({ unitPrice: event.target.value })} />
+                      {savedRate && <small style={{ display: "block", color: "#9ba8ba" }}>{lastRateLabel(savedRate)}</small>}
+                      {!savedRate && otherRate && <button type="button" className={button} style={{ padding: "3px 6px", color: "#9ba8ba", fontSize: 9 }}
+                        onClick={() => updateItem({ unitPrice: String(otherRate.rate), rateUnit: otherRate.rateUnit })}>
+                        Use other vendor's rate
+                      </button>}
+                      {savedRate && rateDiffersByMoreThanThirtyPercent(item.unitPrice, savedRate.rate)
+                        && <small role="status" style={{ display: "block", color: "#ffd09b" }}>Rate pichhli baar se bahut alag hai</small>}
+                    </div>
+                    <input className={field} list="vendor-standard-units" maxLength={20} value={item.rateUnit || item.unit} placeholder="Rate unit" aria-label="Rate unit"
+                      onChange={(event) => updateItem({ rateUnit: event.target.value })} />
+                    <div aria-label="Item total" style={{ display: "grid", alignContent: "center", padding: "0 8px", color: "#ffd09b", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" }}>
+                      {money(calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) || 0)}
+                    </div>
+                    <button type="button" className={`${button} danger`} aria-label="Remove item"
+                      onClick={() => setRequirement({ ...requirement, items: requirement.items.filter((_, itemIndex) => itemIndex !== index) })}>×</button>
                   </div>
-                  <input className={field} maxLength={20} value={item.rateUnit || item.unit} placeholder="Rate unit" aria-label="Rate unit"
-                    onChange={(event) => updateItem({ rateUnit: event.target.value })} />
-                  <div aria-label="Item total" style={{ display: "grid", alignContent: "center", padding: "0 8px", color: "#ffd09b", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" }}>
-                    {money(calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) || 0)}
-                  </div>
-                  <button type="button" className={`${button} danger`} aria-label="Remove item"
-                    onClick={() => setRequirement({ ...requirement, items: requirement.items.filter((_, itemIndex) => itemIndex !== index) })}>×</button>
                 </div>
               );
             })}
@@ -3084,6 +3401,19 @@ export default function VendorManagement({
           const expanded = expandedRequirementId === entry.id;
           const displayStatus = getVendorRequirementStatus(entry);
           const isPendingApproval = isPendingApprovalEntry(entry);
+          const isSynced = entry.syncedToInventory === true;
+          const rowItems = isSynced && Array.isArray(entry.receivedItems) && entry.receivedItems.length
+            ? entry.receivedItems
+            : (entry.items || []);
+          const mismatchedItems = !isSynced
+            ? rowItems
+              .map((item) => ({ item, info: getUnitMismatchInfo(item, inventoryItems) }))
+              .filter(({ info }) => info.mismatch)
+            : [];
+          const itemsPreviewText = rowItems
+            .slice(0, 3)
+            .map((item) => `${item.name} ${item.quantity} ${item.unit || ""}`.trim())
+            .join(" · ") + (rowItems.length > 3 ? ` +${rowItems.length - 3} more` : "");
           const amount = isPendingApproval
             ? (Number(entry.amount) > 0 ? money(entry.amount) : "Rate optional")
             : ["Requested", "Pending Vendor Approval"].includes(entry.status) && Number(entry.amount) === 0
@@ -3095,109 +3425,155 @@ export default function VendorManagement({
                 ? `Received ${money(entry.receivedAmount ?? entry.amount)}`
                 : money(entry.amount);
           return (
-            <article key={entry.id} className="vendor-requirement-row">
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "center", gap: 8 }}>
+            <article key={entry.id} className={`vendor-requirement-row${mismatchedItems.length ? " has-unit-mismatch" : ""}`}>
+              <div className="vendor-req-card-main">
                 <button type="button" className="vendor-requirement-summary" aria-expanded={expanded}
                   onClick={() => setExpandedRequirementId(expanded ? "" : entry.id)}>
-                  <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", minWidth: 0 }}>
-                    <span>{selectedVendor(entry.vendorId)}</span>
-                    {(entry.initiatedBy === "vendor" || isPendingApproval) && (
-                      <span className="vendor-status" style={{ background: "rgba(56, 189, 248, 0.16)", borderColor: "rgba(56, 189, 248, 0.45)", color: "#bae6fd", fontSize: 10 }}>Vendor Sent</span>
-                    )}
-                  </strong>
-                  <span>{entry.date || stampDate(entry.createdAt)}</span>
-                  <span>{(entry.items || []).length} items</span>
-                  <strong>{amount}</strong>
+                  <div className="vendor-req-title-col">
+                    <strong className="vendor-req-vendor-name">
+                      <span>{selectedVendor(entry.vendorId)}</span>
+                      {(entry.initiatedBy === "vendor" || isPendingApproval) && (
+                        <span className="vendor-chip vendor-chip-info">Vendor Sent</span>
+                      )}
+                      {mismatchedItems.length > 0 && (
+                        <span className="vendor-chip vendor-chip-warn">
+                          ⚠ Unit mismatch ({mismatchedItems.length})
+                        </span>
+                      )}
+                    </strong>
+                    <small className="vendor-req-items-preview">{itemsPreviewText || "No items"}</small>
+                  </div>
+                  <span className="vendor-req-date">{entry.date || stampDate(entry.createdAt)}</span>
+                  <strong className="vendor-req-amount">{amount}</strong>
                   <Status value={displayStatus} />
                   <span className="vendor-requirement-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
                 </button>
-                <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <div className="vendor-req-actions-bar">
                   {canManageVendorAccess && isPendingApproval && (
                     <>
                       <button
                         type="button"
-                        className={`${button} primary`}
+                        className={`${button} primary vendor-btn-sm vendor-btn-green`}
                         disabled={decidingDirectReqId === entry.id}
-                        style={{ background: "#16a34a", borderColor: "#16a34a", color: "#fff", padding: "5px 10px", fontSize: 11, minHeight: 28 }}
                         onClick={() => void approveDirectVendorRequest(entry)}
                       >
-                        {decidingDirectReqId === entry.id ? "Approving…" : "Approve"}
+                        {decidingDirectReqId === entry.id
+                          ? "Approving…"
+                          : mismatchedItems.length > 0 ? "Fix Unit & Approve" : "Approve"}
                       </button>
                       <button
                         type="button"
-                        className={`${button} danger`}
+                        className={`${button} vendor-btn-sm`}
                         disabled={decidingDirectReqId === entry.id}
-                        style={{ padding: "5px 10px", fontSize: 11, minHeight: 28 }}
+                        onClick={() => openDirectApproveEditor(entry)}
+                      >
+                        Review / Edit
+                      </button>
+                      <button
+                        type="button"
+                        className={`${button} danger vendor-btn-sm`}
+                        disabled={decidingDirectReqId === entry.id}
                         onClick={() => void rejectDirectVendorRequest(entry)}
                       >
                         Reject
                       </button>
                     </>
                   )}
-                  <button type="button" className={button} aria-label={`WhatsApp ${selectedVendor(entry.vendorId)}`}
-                    onClick={() => openStockWhatsApp(entry.vendorId, entry.date || stampDate(entry.createdAt), entry.items || [])}
-                    style={{ background: "#16a34a", borderColor: "#16a34a", color: "#fff", padding: "4px 8px", fontSize: 10, lineHeight: 1.2, minHeight: 26 }}>
+                  {!isPendingApproval && (
+                    <button
+                      type="button"
+                      className={`${button} vendor-btn-sm`}
+                      onClick={() => openRequirementEditor(entry)}
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {canManageVendorAccess && entry.status === "Approved" && entry.receiptRequired === true && !isSynced && (
+                    <button type="button" className={`${button} primary vendor-btn-sm`} disabled={receiptSaving}
+                      onClick={() => openReceiptEditor(entry)}>Saman mil gaya</button>
+                  )}
+                  <button type="button" className={`${button} vendor-btn-sm vendor-btn-wa`}
+                    aria-label={`WhatsApp ${selectedVendor(entry.vendorId)}`}
+                    onClick={() => openStockWhatsApp(entry.vendorId, entry.date || stampDate(entry.createdAt), rowItems)}>
                     WhatsApp
                   </button>
                   {canManageVendorAccess && ["Approved", "Received", "Partial"].includes(displayStatus) && (
                     <VendorReceiptButton
                       vendorName={selectedVendor(entry.vendorId)}
                       phone={vendors.find((vendor) => vendor.id === entry.vendorId)?.phone}
-                      className={button}
+                      className={`${button} vendor-btn-sm`}
                       receipt={{
                         kind: "Stock",
                         date: entry.receivedDate || entry.date || stampDate(entry.createdAt),
-                        items: entry.receivedItems || entry.items || [],
+                        items: rowItems,
                         amount: entry.receivedAmount ?? entry.amount,
                         note: entry.receivedNote || entry.note,
                       }}
                     />
                   )}
-                  {canManageVendorAccess && entry.status === "Approved" && entry.receiptRequired === true && (
-                    <button type="button" className={`${button} primary`} disabled={receiptSaving}
-                      onClick={() => openReceiptEditor(entry)}>Saman mil gaya</button>
-                  )}
                   <button
                     type="button"
-                    className={`${button} danger`}
+                    className={`${button} danger vendor-btn-sm`}
                     aria-label={`Delete requirement for ${selectedVendor(entry.vendorId)}`}
                     title="Delete stock requirement"
                     disabled={deletingRequirementId === entry.id}
                     onClick={() => void deleteRequirementRow(entry)}
-                    style={{ padding: "4px 8px", fontSize: 11, lineHeight: 1.2, minHeight: 26 }}
                   >
-                    {deletingRequirementId === entry.id ? "…" : "✕"}
+                    {deletingRequirementId === entry.id ? "…" : "Delete"}
                   </button>
                 </div>
               </div>
               {expanded && <div className="vendor-requirement-details">
-                <span className="vendor-status">{requirementCategory(entry)}</span>
-                {(entry.initiatedBy === "vendor" || isPendingApproval) && (
-                  <span className="vendor-status" style={{ background: "rgba(56, 189, 248, 0.16)", borderColor: "rgba(56, 189, 248, 0.45)", color: "#bae6fd" }}>Vendor Sent</span>
-                )}
-                <div>{(entry.items || []).map((item) => `${item.name} × ${item.quantity} ${item.unit || ""} @ ${item.unitPrice == null ? "Rate optional" : `${money(item.unitPrice)} / ${item.rateUnit || item.unit}`}`).join(" · ")}</div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <span className="vendor-status">{requirementCategory(entry)}</span>
+                  {(entry.initiatedBy === "vendor" || isPendingApproval) && (
+                    <span className="vendor-chip vendor-chip-info">Vendor Sent</span>
+                  )}
+                  {entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
+                  {isSynced && <span className="vendor-chip vendor-chip-ok">Synced to Saman</span>}
+                </div>
+                <div className="vendor-req-item-list">
+                  {rowItems.map((item, idx) => {
+                    const info = getUnitMismatchInfo(item, inventoryItems);
+                    return (
+                      <div key={`${entry.id}-detail-${idx}`} className={`vendor-req-item-detail${!isSynced && info.mismatch ? " is-mismatch" : ""}`}>
+                        <strong>{item.name}</strong>
+                        <span>{item.quantity} {item.unit || ""}</span>
+                        <span>{item.unitPrice == null ? "Rate optional" : `${money(item.unitPrice)} / ${item.rateUnit || item.unit}`}</span>
+                        {info.matched && (
+                          <span className={`vendor-chip ${!isSynced && info.mismatch ? "vendor-chip-warn" : "vendor-chip-ok"}`}>
+                            Inv: {info.inventoryUnit}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
                 {entry.note && <div>{entry.note}</div>}
                 {entry.rejectionReason && <div style={{ color: "#fca5a5" }}>Rejection reason: {entry.rejectionReason}</div>}
                 {entry.photo?.dataUrl && <img className="vendor-message-photo" src={entry.photo.dataUrl} alt="Stock requirement bill or slip" />}
                 {entry.vendorRemark && <div className="vendor-requirement-remark">Vendor: {entry.vendorRemark}</div>}
-                {entry.rateByVendor && <span className="vendor-status">Rate by Vendor</span>}
-                {entry.syncedToInventory === true && <span className="vendor-status">Synced to Saman</span>}
-                {entry.status === "Approved" && entry.receiptRequired === true && <>
+                {entry.status === "Approved" && entry.receiptRequired === true && !isSynced && (
                   <div>Expected due: {money(entry.amount)} · not included in current due</div>
-                </>}
+                )}
                 {["Received", "Partial"].includes(displayStatus) && <>
                   <div>Received amount: {money(entry.receivedAmount ?? entry.amount)}</div>
                   {entry.status === "Partial" && <div>Expected due remaining: {money(calculateVendorExpectedDue([entry]))}</div>}
                   {entry.receivedNote && <div>Receipt note: {entry.receivedNote}</div>}
                 </>}
-                {["Requested", "Pending Vendor Approval"].includes(entry.status) && (
-                  <button type="button" className={`${button} danger`}
-                    disabled={cancellingRequirementId === entry.id}
-                    onClick={() => cancelRequirement(entry)}>
-                    {cancellingRequirementId === entry.id ? "Cancelling…" : "Cancel requirement"}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  {["Requested", "Pending Vendor Approval"].includes(entry.status) && (
+                    <button type="button" className={`${button} danger vendor-btn-sm`}
+                      disabled={cancellingRequirementId === entry.id}
+                      onClick={() => cancelRequirement(entry)}>
+                      {cancellingRequirementId === entry.id ? "Cancelling…" : "Cancel requirement"}
+                    </button>
+                  )}
+                  <button type="button" className={`${button} vendor-btn-sm`}
+                    onClick={() => (isPendingApproval ? openDirectApproveEditor(entry) : openRequirementEditor(entry))}>
+                    {isPendingApproval ? "Review / Edit before Approve" : isSynced ? "Edit stock & sync inventory" : "Edit items / qty / unit / rate"}
                   </button>
-                )}
-                {entry.status === "Approved" && <button type="button" className={button} onClick={() => openRequirementEditor(entry)}>Edit rates / quantity</button>}
+                </div>
               </div>}
             </article>
           );
@@ -3220,67 +3596,76 @@ export default function VendorManagement({
             </div>
             <div className="vendor-payment-request-actions">
               {["Pending", "Requested"].includes(entry.status) ? <>
-                <input className={field} aria-label="Approved payment amount" type="number" min="0.01" max={entry.amount} step="0.01" style={{ width: 120 }} value={requestAmounts[entry.id] ?? entry.amount} onChange={(event) => setRequestAmounts({ ...requestAmounts, [entry.id]: event.target.value })} />
-                <select
-                  className={field}
-                  aria-label={`Payment mode for ${selectedVendor(entry.vendorId)}`}
-                  style={{ width: 105 }}
-                  value={requestPaymentDetails[entry.id]?.mode || entry.mode || "cash"}
-                  onChange={(event) => setRequestPaymentDetails((current) => ({
-                    ...current,
-                    [entry.id]: { ...current[entry.id], mode: event.target.value },
-                  }))}
-                >
-                  <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option>
-                </select>
-                <input
-                  className={field}
-                  aria-label={`Reference / UTR for ${selectedVendor(entry.vendorId)}`}
-                  placeholder={requestPaymentDetails[entry.id]?.internalClearing ? "Optional (internal clearing)" : "Reference / UTR (required for UPI / bank)"}
-                  maxLength={200}
-                  style={{ width: 220 }}
-                  value={requestPaymentDetails[entry.id]?.reference ?? ""}
-                  onChange={(event) => setRequestPaymentDetails((current) => ({
-                    ...current,
-                    [entry.id]: { ...current[entry.id], reference: event.target.value },
-                  }))}
-                />
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, color: "#cbd5e1", whiteSpace: "nowrap" }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(requestPaymentDetails[entry.id]?.internalClearing)}
-                    onChange={(event) => setRequestPaymentDetails((current) => ({
-                      ...current,
-                      [entry.id]: { ...current[entry.id], internalClearing: event.target.checked },
-                    }))}
-                  />
-                  Internal / Cash (no UTR)
-                </label>
-                <button type="button" className={`${button} primary`} disabled={decidingPaymentReqId === entry.id} onClick={() => decidePaymentRequest(entry, true)}>
-                  {decidingPaymentReqId === entry.id ? "Approving…" : "Approve & Pay"}
-                </button>
-                {(() => {
-                  const reqVendor = vendorRows.find((vendor) => vendor.id === entry.vendorId);
-                  if (!reqVendor || displayedDue(reqVendor.due) <= 0) return null;
-                  return (
-                    <button
-                      type="button"
-                      className={button}
-                      disabled={saving || decidingPaymentReqId === entry.id}
-                      style={{ background: "#059669", borderColor: "#059669", color: "#fff" }}
-                      onClick={() => void payFullDueForVendor(reqVendor, {
-                        mode: requestPaymentDetails[entry.id]?.mode || entry.mode || "cash",
-                        internalClearing: true,
-                        note: `Full due settlement (via request ${entry.date || todayKey()})`,
-                      })}
+                <div className="vendor-payreq-inputs">
+                  <label className="vendor-labeled-field">Amount (₹)
+                    <input className={field} aria-label="Approved payment amount" type="number" min="0.01" max={entry.amount} step="0.01" value={requestAmounts[entry.id] ?? entry.amount} onChange={(event) => setRequestAmounts({ ...requestAmounts, [entry.id]: event.target.value })} />
+                  </label>
+                  <label className="vendor-labeled-field">Mode
+                    <select
+                      className={field}
+                      aria-label={`Payment mode for ${selectedVendor(entry.vendorId)}`}
+                      value={requestPaymentDetails[entry.id]?.mode || entry.mode || "cash"}
+                      onChange={(event) => setRequestPaymentDetails((current) => ({
+                        ...current,
+                        [entry.id]: { ...current[entry.id], mode: event.target.value },
+                      }))}
                     >
-                      Pay Full Due ({money(displayedDue(reqVendor.due))})
+                      <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option>
+                    </select>
+                  </label>
+                  <label className="vendor-labeled-field vendor-payreq-utr">Reference / UTR
+                    <input
+                      className={field}
+                      aria-label={`Reference / UTR for ${selectedVendor(entry.vendorId)}`}
+                      placeholder={requestPaymentDetails[entry.id]?.internalClearing ? "Optional (internal)" : "Required for UPI / bank"}
+                      maxLength={200}
+                      value={requestPaymentDetails[entry.id]?.reference ?? ""}
+                      onChange={(event) => setRequestPaymentDetails((current) => ({
+                        ...current,
+                        [entry.id]: { ...current[entry.id], reference: event.target.value },
+                      }))}
+                    />
+                  </label>
+                </div>
+                <div className="vendor-payreq-buttons">
+                  <label className="vendor-payreq-check">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(requestPaymentDetails[entry.id]?.internalClearing)}
+                      onChange={(event) => setRequestPaymentDetails((current) => ({
+                        ...current,
+                        [entry.id]: { ...current[entry.id], internalClearing: event.target.checked },
+                      }))}
+                    />
+                    Internal / Cash (no UTR)
+                  </label>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <button type="button" className={`${button} primary vendor-btn-sm`} disabled={decidingPaymentReqId === entry.id} onClick={() => decidePaymentRequest(entry, true)}>
+                      {decidingPaymentReqId === entry.id ? "Approving…" : "Approve & Pay"}
                     </button>
-                  );
-                })()}
-                <button type="button" className={`${button} danger`} disabled={decidingPaymentReqId === entry.id} onClick={() => decidePaymentRequest(entry, false)}>
-                  {decidingPaymentReqId === entry.id ? "Working…" : "Reject"}
-                </button>
+                    {(() => {
+                      const reqVendor = vendorRows.find((vendor) => vendor.id === entry.vendorId);
+                      if (!reqVendor || displayedDue(reqVendor.due) <= 0) return null;
+                      return (
+                        <button
+                          type="button"
+                          className={`${button} vendor-btn-sm vendor-btn-green`}
+                          disabled={saving || decidingPaymentReqId === entry.id}
+                          onClick={() => void payFullDueForVendor(reqVendor, {
+                            mode: requestPaymentDetails[entry.id]?.mode || entry.mode || "cash",
+                            internalClearing: true,
+                            note: `Full due settlement (via request ${entry.date || todayKey()})`,
+                          })}
+                        >
+                          Pay Full Due ({money(displayedDue(reqVendor.due))})
+                        </button>
+                      );
+                    })()}
+                    <button type="button" className={`${button} danger vendor-btn-sm`} disabled={decidingPaymentReqId === entry.id} onClick={() => decidePaymentRequest(entry, false)}>
+                      {decidingPaymentReqId === entry.id ? "Working…" : "Reject"}
+                    </button>
+                  </div>
+                </div>
               </> : <>
                 <strong>{money(entry.approvedAmount ?? entry.amount)}</strong>
                 <Status value={entry.status} />
@@ -3724,96 +4109,351 @@ export default function VendorManagement({
       )}
 
       {requirementEditor && (
-        <div role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setRequirementEditor(null); }} style={{ position: "fixed", inset: 0, zIndex: 300, display: "grid", placeItems: "center", padding: 16, background: "rgba(0,0,0,.72)" }}>
-          <form role="dialog" aria-modal="true" aria-labelledby="vendor-requirement-edit-title" className="vendor-card" onSubmit={saveRequirementRates} style={{ width: "min(100%, 700px)", maxHeight: "90vh", overflowY: "auto" }}>
-            <h2 id="vendor-requirement-edit-title" style={{ fontSize: 18 }}>Review approved stock rates</h2>
-            <p style={{ color: "#9ba8ba", fontSize: 12 }}>{selectedVendor(requirementEditor.vendorId)} · {requirementEditor.category}</p>
-            <div style={{ display: "grid", gap: 8 }}>
-              {requirementEditor.items.map((item, index) => (
-                (() => {
-                  const savedRate = findVendorRate(vendorRates, requirementEditor.vendorId, item.name);
-                  const otherRate = findOtherVendorRate(vendorRates, requirementEditor.vendorId, item.name);
-                  return <div key={`${requirementEditor.id}-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(110px, 1.4fr) minmax(70px, .7fr) minmax(70px, .7fr) minmax(85px, .9fr) minmax(85px, .9fr) minmax(90px, .9fr)", gap: 6, alignItems: "center" }}>
-                    <input className={field} aria-label={`Requirement item ${index + 1}`} maxLength={100} value={item.name} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, name: event.target.value } : row) })} />
-                    <input className={field} aria-label={`Quantity ${index + 1}`} type="number" min="0.01" step="0.01" value={item.quantity} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, quantity: event.target.value } : row) })} />
-                    <input className={field} aria-label={`Unit ${index + 1}`} maxLength={20} value={item.unit} onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, unit: event.target.value } : row) })} />
-                    <div>
-                      <input className={field} aria-label={`Unit rate ${index + 1}`} type="number" min="0" step="0.01" value={item.unitPrice}
-                        placeholder={!savedRate && otherRate ? `Other: Rs ${otherRate.rate}/${otherRate.rateUnit}` : ""}
-                        onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, unitPrice: event.target.value } : row) })} />
-                      {savedRate && <small style={{ display: "block", color: "#9ba8ba" }}>{lastRateLabel(savedRate)}</small>}
-                      {savedRate && <RateSpikeBadge
-                        currentRate={item.unitPrice}
-                        lastRate={savedRate.rate}
-                        currentUnit={item.rateUnit || item.unit}
-                        lastUnit={savedRate.rateUnit}
-                      />}
-                      {!savedRate && otherRate && <button type="button" className={button} style={{ padding: "3px 6px", color: "#9ba8ba", fontSize: 9 }}
-                        onClick={() => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index
-                          ? { ...row, unitPrice: String(otherRate.rate), rateUnit: otherRate.rateUnit }
-                          : row) })}>Use other vendor's rate</button>}
-                      {savedRate && rateDiffersByMoreThanThirtyPercent(item.unitPrice, savedRate.rate)
-                        && <small role="status" style={{ display: "block", color: "#ffd09b" }}>Rate pichhli baar se bahut alag hai</small>}
-                    </div>
-                    <input className={field} aria-label={`Rate unit ${index + 1}`} maxLength={20} value={item.rateUnit || item.unit}
-                      onChange={(event) => setRequirementEditor({ ...requirementEditor, items: requirementEditor.items.map((row, rowIndex) => rowIndex === index ? { ...row, rateUnit: event.target.value } : row) })} />
-                    <strong style={{ color: "#ffd09b", fontSize: 11 }}>{money(calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) || 0)}</strong>
-                  </div>;
-                })()
-              ))}
+        <div role="presentation" className="vendor-modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !requirementEditorSaving) setRequirementEditor(null); }}>
+          <form role="dialog" aria-modal="true" aria-labelledby="vendor-requirement-edit-title" className="vendor-card vendor-modal-panel" onSubmit={saveRequirementRates}>
+            <div className="vendor-modal-header">
+              <div>
+                <span className="vendor-eyebrow">{requirementEditor.syncedToInventory === true ? "EDIT RECEIVED STOCK" : "EDIT STOCK REQUIREMENT"}</span>
+                <h2 id="vendor-requirement-edit-title" style={{ fontSize: 18, margin: "2px 0 0" }}>
+                  {selectedVendor(requirementEditor.vendorId)} · {requirementEditor.category}
+                </h2>
+                <p style={{ color: "var(--vendor-muted)", fontSize: 12, margin: "4px 0 0" }}>
+                  {requirementEditor.syncedToInventory === true
+                    ? "Saving updates Inventory, Saman & Vendor Due automatically (delta-adjusted, no double count)."
+                    : "Edit item names, quantities, units, or rates anytime."}
+                </p>
+              </div>
+              <button type="button" className={`${button} vendor-btn-sm`} disabled={requirementEditorSaving} aria-label="Close editor" onClick={() => setRequirementEditor(null)}>×</button>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", margin: "14px 0", color: "#ffd09b", fontWeight: 850 }}>
-              <span>Corrected total</span>
-              <span>{money(requirementEditor.items.reduce((sum, item) =>
-                sum + (calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) || 0), 0))}</span>
+            <div className="vendor-editor-list">
+              {requirementEditor.items.map((item, index) => {
+                const savedRate = findVendorRate(vendorRates, requirementEditor.vendorId, item.name);
+                const otherRate = findOtherVendorRate(vendorRates, requirementEditor.vendorId, item.name);
+                const invInfo = getUnitMismatchInfo(item, inventoryItems);
+                const updateRow = (patch) => setRequirementEditor((prev) => ({
+                  ...prev,
+                  items: prev.items.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row),
+                }));
+                return (
+                  <div key={`${requirementEditor.id}-${index}`} className={`vendor-editor-row${invInfo.mismatch && item.unitAction === "auto" ? " is-mismatch" : ""}`}>
+                    <div className="vendor-editor-grid">
+                      <label className="vendor-labeled-field">Item
+                        <input className={field} aria-label={`Requirement item ${index + 1}`} maxLength={100} value={item.name}
+                          onChange={(event) => updateRow({ name: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Qty
+                        <input className={field} aria-label={`Quantity ${index + 1}`} type="number" min="0.01" step="0.01" value={item.quantity}
+                          onChange={(event) => updateRow({ quantity: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Unit
+                        <input className={field} list="vendor-standard-units" aria-label={`Unit ${index + 1}`} maxLength={20} value={item.unit}
+                          onChange={(event) => updateRow({ unit: event.target.value, unitAction: "auto", ...(!item.rateUnit || item.rateUnit === item.unit ? { rateUnit: event.target.value } : {}) })} />
+                      </label>
+                      <label className="vendor-labeled-field">Rate (₹)
+                        <input className={field} aria-label={`Unit rate ${index + 1}`} type="number" min="0" step="0.01" value={item.unitPrice}
+                          placeholder={!savedRate && otherRate ? `Other: ${otherRate.rate}` : "Optional"}
+                          onChange={(event) => updateRow({ unitPrice: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Rate Unit
+                        <input className={field} list="vendor-standard-units" aria-label={`Rate unit ${index + 1}`} maxLength={20} value={item.rateUnit || item.unit}
+                          onChange={(event) => updateRow({ rateUnit: event.target.value })} />
+                      </label>
+                      <div className="vendor-editor-total">
+                        <small>Total</small>
+                        <strong>{money(calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) ?? ((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)))}</strong>
+                      </div>
+                      {requirementEditor.items.length > 1 && (
+                        <button type="button" className={`${button} danger vendor-btn-sm vendor-editor-remove`} aria-label={`Remove item ${index + 1}`}
+                          onClick={() => setRequirementEditor((prev) => ({ ...prev, items: prev.items.filter((_, rowIndex) => rowIndex !== index) }))}>×</button>
+                      )}
+                    </div>
+                    <div className="vendor-editor-meta">
+                      {savedRate && <span>{lastRateLabel(savedRate)}</span>}
+                      {savedRate && <RateSpikeBadge currentRate={item.unitPrice} lastRate={savedRate.rate} currentUnit={item.rateUnit || item.unit} lastUnit={savedRate.rateUnit} />}
+                      {!savedRate && otherRate && <button type="button" className="vendor-inline-fix-btn"
+                        onClick={() => updateRow({ unitPrice: String(otherRate.rate), rateUnit: otherRate.rateUnit })}>Use other vendor rate</button>}
+                      {savedRate && rateDiffersByMoreThanThirtyPercent(item.unitPrice, savedRate.rate)
+                        && <span style={{ color: "#fdba74" }}>Rate pichhli baar se alag hai</span>}
+                    </div>
+                    {invInfo.matched && (
+                      <div className={`vendor-unit-banner${invInfo.mismatch && item.unitAction === "auto" ? " is-warn" : ""}`}>
+                        <span>
+                          Inventory uses <strong>{invInfo.inventoryUnit}</strong>
+                          {invInfo.mismatch && item.unitAction === "auto" && ` · entered "${item.unit}"`}
+                          {item.unitAction === "use-inventory-unit" && ` · Will save as ${invInfo.inventoryUnit}`}
+                          {item.unitAction === "update-inventory-unit" && ` · Will update Inventory unit → ${item.unit}`}
+                        </span>
+                        {invInfo.mismatch && (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            <button type="button" className="vendor-inline-fix-btn"
+                              onClick={() => updateRow({ unit: invInfo.inventoryUnit, rateUnit: invInfo.inventoryUnit, unitAction: "use-inventory-unit" })}>
+                              Use {invInfo.inventoryUnit}
+                            </button>
+                            <button type="button" className="vendor-inline-fix-btn is-alt"
+                              onClick={() => updateRow({ unitAction: "update-inventory-unit" })}>
+                              Update Inventory → {item.unit}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <button type="button" className={`${button} vendor-btn-sm`} style={{ marginTop: 10 }}
+              onClick={() => setRequirementEditor((prev) => ({
+                ...prev,
+                items: [...prev.items, { name: "", quantity: "1", unit: "kg", rateUnit: "kg", unitPrice: "", unitAction: "auto" }],
+              }))}>
+              + Add item
+            </button>
+            <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+              {requirementEditor.syncedToInventory === true && (
+                <label className="vendor-labeled-field">Final Bill Amount Override (₹, optional)
+                  <input className={field} type="number" min="0" step="0.01" placeholder="Leave blank to use item total"
+                    value={requirementEditor.billAmount ?? ""}
+                    onChange={(event) => setRequirementEditor((prev) => ({ ...prev, billAmount: event.target.value }))} />
+                </label>
+              )}
+              <label className="vendor-labeled-field">Note
+                <textarea className={field} maxLength={500} rows={2} value={requirementEditor.note || ""}
+                  onChange={(event) => setRequirementEditor((prev) => ({ ...prev, note: event.target.value }))} />
+              </label>
+            </div>
+            <div className="vendor-modal-total-row">
+              <span>Updated total</span>
+              <strong>{money(requirementEditor.billAmount && String(requirementEditor.billAmount).trim() !== ""
+                ? Number(requirementEditor.billAmount)
+                : requirementEditor.items.reduce((sum, item) =>
+                  sum + (calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) ?? ((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0))), 0))}</strong>
             </div>
             <label style={{ display: "flex", gap: 7, alignItems: "center", color: "#c4ccda", fontSize: 11, marginBottom: 14 }}>
               <input type="checkbox" checked={requirementEditor.free} onChange={(event) => setRequirementEditor({ ...requirementEditor, free: event.target.checked })} />
               Mark requirement free / zero cost
             </label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button type="submit" className={`${button} primary`}>Save rates &amp; recalculate due</button>
-              <button type="button" className={button} onClick={() => setRequirementEditor(null)}>Cancel</button>
+            <div className="vendor-modal-actions">
+              <button type="submit" className={`${button} primary`} disabled={requirementEditorSaving}>
+                {requirementEditorSaving ? "Saving…" : requirementEditor.syncedToInventory === true ? "Save & Update Inventory" : "Save changes"}
+              </button>
+              <button type="button" className={button} disabled={requirementEditorSaving} onClick={() => setRequirementEditor(null)}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {directApproveEditor && (
+        <div role="presentation" className="vendor-modal-backdrop" onClick={(event) => {
+          if (event.target === event.currentTarget && !directApproveSaving) setDirectApproveEditor(null);
+        }}>
+          <form role="dialog" aria-modal="true" aria-labelledby="vendor-direct-approve-title" className="vendor-card vendor-modal-panel" onSubmit={confirmDirectApprove}>
+            <div className="vendor-modal-header">
+              <div>
+                <span className="vendor-eyebrow">REVIEW &amp; APPROVE VENDOR STOCK</span>
+                <h2 id="vendor-direct-approve-title" style={{ fontSize: 18, margin: "2px 0 0" }}>
+                  {selectedVendor(directApproveEditor.entry.vendorId)}
+                </h2>
+                <p style={{ color: "var(--vendor-muted)", fontSize: 12, margin: "4px 0 0" }}>
+                  Check qty, unit &amp; rate before adding to inventory. Unit mismatch can be fixed in 1 click.
+                </p>
+              </div>
+              <button type="button" className={`${button} vendor-btn-sm`} disabled={directApproveSaving} aria-label="Close review" onClick={() => setDirectApproveEditor(null)}>×</button>
+            </div>
+            <div className="vendor-editor-list">
+              {directApproveEditor.items.map((item, index) => {
+                const invInfo = getUnitMismatchInfo(item, inventoryItems);
+                const updateRow = (patch) => setDirectApproveEditor((prev) => ({
+                  ...prev,
+                  items: prev.items.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row),
+                }));
+                return (
+                  <div key={`da-${index}`} className={`vendor-editor-row${invInfo.mismatch && item.unitAction === "auto" ? " is-mismatch" : ""}`}>
+                    <div className="vendor-editor-grid">
+                      <label className="vendor-labeled-field">Item
+                        <input className={field} maxLength={100} value={item.name}
+                          onChange={(event) => updateRow({ name: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Qty
+                        <input className={field} type="number" min="0.01" step="0.01" value={item.quantity}
+                          onChange={(event) => updateRow({ quantity: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Unit
+                        <input className={field} list="vendor-standard-units" maxLength={20} value={item.unit}
+                          onChange={(event) => updateRow({ unit: event.target.value, unitAction: "auto", rateUnit: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Rate (₹ opt)
+                        <input className={field} type="number" min="0" step="0.01" placeholder="Optional" value={item.unitPrice}
+                          onChange={(event) => updateRow({ unitPrice: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Rate Unit
+                        <input className={field} list="vendor-standard-units" maxLength={20} value={item.rateUnit || item.unit}
+                          onChange={(event) => updateRow({ rateUnit: event.target.value })} />
+                      </label>
+                      <div className="vendor-editor-total">
+                        <small>Total</small>
+                        <strong>{money(calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) ?? ((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)))}</strong>
+                      </div>
+                      {directApproveEditor.items.length > 1 && (
+                        <button type="button" className={`${button} danger vendor-btn-sm vendor-editor-remove`} aria-label={`Remove item ${index + 1}`}
+                          onClick={() => setDirectApproveEditor((prev) => ({ ...prev, items: prev.items.filter((_, rowIndex) => rowIndex !== index) }))}>×</button>
+                      )}
+                    </div>
+                    {invInfo.matched ? (
+                      <div className={`vendor-unit-banner${invInfo.mismatch && item.unitAction === "auto" ? " is-warn" : ""}`}>
+                        <span>
+                          {invInfo.mismatch && item.unitAction === "auto"
+                            ? <>⚠ Vendor sent <strong>{item.unit}</strong>, Inventory uses <strong>{invInfo.inventoryUnit}</strong>!</>
+                            : item.unitAction === "update-inventory-unit"
+                              ? <>✓ Will update Inventory unit to <strong>{item.unit}</strong></>
+                              : <>✓ Inventory unit matches: <strong>{invInfo.inventoryUnit}</strong></>}
+                        </span>
+                        {invInfo.mismatch && (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            <button type="button" className="vendor-inline-fix-btn"
+                              onClick={() => updateRow({ unit: invInfo.inventoryUnit, rateUnit: invInfo.inventoryUnit, unitAction: "use-inventory-unit" })}>
+                              Use {invInfo.inventoryUnit}
+                            </button>
+                            <button type="button" className="vendor-inline-fix-btn is-alt"
+                              onClick={() => updateRow({ unitAction: "update-inventory-unit" })}>
+                              Update Inventory → {item.unit}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="vendor-unit-banner">
+                        <span>New item — will be added to Inventory as <strong>{item.unit || "—"}</strong></span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <button type="button" className={`${button} vendor-btn-sm`} style={{ marginTop: 10 }}
+              onClick={() => setDirectApproveEditor((prev) => ({
+                ...prev,
+                items: [...prev.items, { name: "", quantity: "1", unit: "kg", rateUnit: "kg", unitPrice: "", unitAction: "auto" }],
+              }))}>
+              + Add item
+            </button>
+            <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+              <label className="vendor-labeled-field">Bill amount override (₹, optional)
+                <input className={field} type="number" min="0" step="0.01" placeholder="Leave blank to sum items"
+                  value={directApproveEditor.billAmount}
+                  onChange={(event) => setDirectApproveEditor((prev) => ({ ...prev, billAmount: event.target.value }))} />
+              </label>
+              <label className="vendor-labeled-field">Note
+                <textarea className={field} maxLength={500} rows={2} value={directApproveEditor.note}
+                  onChange={(event) => setDirectApproveEditor((prev) => ({ ...prev, note: event.target.value }))} />
+              </label>
+            </div>
+            <div className="vendor-modal-total-row">
+              <span>Amount to add to Vendor Due</span>
+              <strong>{money(String(directApproveEditor.billAmount || "").trim() !== ""
+                ? Number(directApproveEditor.billAmount)
+                : directApproveEditor.items.reduce((sum, item) =>
+                  sum + (calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit) ?? ((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0))), 0))}</strong>
+            </div>
+            <div className="vendor-modal-actions">
+              <button type="submit" className={`${button} primary vendor-btn-green`} disabled={directApproveSaving}>
+                {directApproveSaving ? "Approving & Syncing…" : "Approve & Sync to Inventory"}
+              </button>
+              <button type="button" className={button} disabled={directApproveSaving} onClick={() => setDirectApproveEditor(null)}>Cancel</button>
             </div>
           </form>
         </div>
       )}
 
       {receiptEditor && (
-        <div role="presentation" onClick={(event) => {
+        <div role="presentation" className="vendor-modal-backdrop" onClick={(event) => {
           if (event.target === event.currentTarget && !receiptSaving) setReceiptEditor(null);
-        }} style={{ position: "fixed", inset: 0, zIndex: 300, display: "grid", placeItems: "center", padding: 16, background: "rgba(0,0,0,.72)" }}>
-          <form role="dialog" aria-modal="true" aria-labelledby="vendor-receipt-title" className="vendor-card"
-            onSubmit={saveRequirementReceipt} style={{ width: "min(100%, 700px)", maxHeight: "90vh", overflowY: "auto" }}>
-            <h2 id="vendor-receipt-title" style={{ fontSize: 18 }}>Record received stock</h2>
-            <p style={{ color: "#9ba8ba", fontSize: 12 }}>{selectedVendor(receiptEditor.vendorId)} · enter received quantities. Bill amount overrides quantity × rate.</p>
-            <div style={{ display: "grid", gap: 8 }}>
-              {receiptDraft.items.map((item, index) => (
-                <div key={`${receiptEditor.id}-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(120px, 1fr) minmax(85px, .7fr) minmax(105px, .8fr) minmax(90px, .8fr)", gap: 8, alignItems: "center" }}>
-                  <strong>{item.name} · {item.unit}</strong>
-                  <span style={{ color: "#9ba8ba", fontSize: 11 }}>Ordered {item.quantity}</span>
-                  <input className={field} aria-label={`Received quantity ${item.name}`} type="number" min="0" step="0.01"
-                    value={item.receivedQuantity}
-                    onChange={(event) => setReceiptDraft((current) => ({
-                      ...current,
-                      items: current.items.map((row, rowIndex) => rowIndex === index
-                        ? { ...row, receivedQuantity: event.target.value } : row),
-                    }))} />
-                  <span style={{ color: "#9ba8ba", fontSize: 11 }}>{item.unitPrice == null ? "Bill rate" : `${money(item.unitPrice)} / ${item.rateUnit || item.unit}`}</span>
-                </div>
-              ))}
+        }}>
+          <form role="dialog" aria-modal="true" aria-labelledby="vendor-receipt-title" className="vendor-card vendor-modal-panel"
+            onSubmit={saveRequirementReceipt}>
+            <div className="vendor-modal-header">
+              <div>
+                <span className="vendor-eyebrow">RECORD RECEIVED STOCK</span>
+                <h2 id="vendor-receipt-title" style={{ fontSize: 18, margin: "2px 0 0" }}>{selectedVendor(receiptEditor.vendorId)}</h2>
+                <p style={{ color: "var(--vendor-muted)", fontSize: 12, margin: "4px 0 0" }}>
+                  Edit received qty, unit or rate. Bill amount overrides quantity × rate.
+                </p>
+              </div>
+              <button type="button" className={`${button} vendor-btn-sm`} disabled={receiptSaving} aria-label="Close receipt editor" onClick={() => setReceiptEditor(null)}>×</button>
+            </div>
+            <div className="vendor-editor-list">
+              {receiptDraft.items.map((item, index) => {
+                const invInfo = getUnitMismatchInfo(item, inventoryItems);
+                const updateRow = (patch) => setReceiptDraft((current) => ({
+                  ...current,
+                  items: current.items.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row),
+                }));
+                return (
+                  <div key={`${receiptEditor.id}-${index}`} className={`vendor-editor-row${invInfo.mismatch && item.unitAction === "auto" ? " is-mismatch" : ""}`}>
+                    <div className="vendor-editor-grid">
+                      <label className="vendor-labeled-field">Item
+                        <input className={field} value={item.name} maxLength={100}
+                          onChange={(event) => updateRow({ name: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Received Qty
+                        <input className={field} aria-label={`Received quantity ${item.name}`} type="number" min="0" step="0.01"
+                          value={item.receivedQuantity}
+                          onChange={(event) => updateRow({ receivedQuantity: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Unit
+                        <input className={field} list="vendor-standard-units" maxLength={20} value={item.unit}
+                          onChange={(event) => updateRow({ unit: event.target.value, unitAction: "auto", rateUnit: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Rate (₹)
+                        <input className={field} type="number" min="0" step="0.01" placeholder="Optional" value={item.unitPrice ?? ""}
+                          onChange={(event) => updateRow({ unitPrice: event.target.value })} />
+                      </label>
+                      <label className="vendor-labeled-field">Rate Unit
+                        <input className={field} list="vendor-standard-units" maxLength={20} value={item.rateUnit || item.unit}
+                          onChange={(event) => updateRow({ rateUnit: event.target.value })} />
+                      </label>
+                      <div className="vendor-editor-total">
+                        <small>Ordered: {item.quantity ?? "—"}</small>
+                        <strong>{money(calculateRateTotal(item.receivedQuantity, item.unit, item.unitPrice, item.rateUnit || item.unit) ?? ((Number(item.receivedQuantity) || 0) * (Number(item.unitPrice) || 0)))}</strong>
+                      </div>
+                    </div>
+                    {invInfo.matched && (
+                      <div className={`vendor-unit-banner${invInfo.mismatch && item.unitAction === "auto" ? " is-warn" : ""}`}>
+                        <span>
+                          {invInfo.mismatch && item.unitAction === "auto"
+                            ? <>⚠ Entered <strong>{item.unit}</strong>, Inventory uses <strong>{invInfo.inventoryUnit}</strong></>
+                            : item.unitAction === "update-inventory-unit"
+                              ? <>✓ Will update Inventory unit → <strong>{item.unit}</strong></>
+                              : <>✓ Inventory uses <strong>{invInfo.inventoryUnit}</strong></>}
+                        </span>
+                        {invInfo.mismatch && (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            <button type="button" className="vendor-inline-fix-btn"
+                              onClick={() => updateRow({ unit: invInfo.inventoryUnit, rateUnit: invInfo.inventoryUnit, unitAction: "use-inventory-unit" })}>
+                              Use {invInfo.inventoryUnit}
+                            </button>
+                            <button type="button" className="vendor-inline-fix-btn is-alt"
+                              onClick={() => updateRow({ unitAction: "update-inventory-unit" })}>
+                              Update Inventory → {item.unit}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
             <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
-              <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Bill amount (optional)
+              <label className="vendor-labeled-field">Bill amount (optional)
                 <input className={field} aria-label="Received stock bill amount" type="number" min="0" step="0.01"
                   value={receiptDraft.billAmount} onChange={(event) => setReceiptDraft({ ...receiptDraft, billAmount: event.target.value })} />
               </label>
-              <label style={{ display: "grid", gap: 6, color: "#c4ccda", fontSize: 11, fontWeight: 750 }}>Receipt note
+              <label className="vendor-labeled-field">Receipt note
                 <textarea className={field} maxLength={500} rows={2} value={receiptDraft.note}
                   onChange={(event) => setReceiptDraft({ ...receiptDraft, note: event.target.value })} />
               </label>
             </div>
-            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            <div className="vendor-modal-actions" style={{ marginTop: 14 }}>
               <button type="submit" className={`${button} primary`} disabled={receiptSaving}>
                 {receiptSaving ? "Saving…" : "Save received stock"}
               </button>

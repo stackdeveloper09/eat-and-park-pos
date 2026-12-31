@@ -1221,13 +1221,28 @@ service cloud.firestore {
       allow update: if isAdmin()
         || (isStaff()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'vendorRemark', 'respondedAt', 'items', 'amount',
+            'status', 'vendorRemark', 'respondedAt', 'items', 'amount', 'note',
             'rateByVendor', 'pricingSource', 'free', 'photo',
             'rateReviewedAt', 'rateReviewedBy'
           ])
           && request.resource.data.status in [
             'Requested', 'Pending Vendor Approval', 'Approved', 'Rejected', 'Cancelled'
           ])
+        || (resource.data.status == 'pending_approval'
+          && resource.data.get('initiatedBy', '') == 'vendor'
+          && vendorOwns(resource.data.vendorId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['items', 'amount', 'note', 'photo', 'updatedAt'])
+          && request.resource.data.status == 'pending_approval'
+          && request.resource.data.items is list
+          && request.resource.data.items.size() > 0
+          && request.resource.data.items.size() <= 50
+          && request.resource.data.amount is number
+          && request.resource.data.amount >= 0
+          && request.resource.data.amount <= 100000000
+          && request.resource.data.note is string
+          && request.resource.data.note.size() <= 500
+          && (!('photo' in request.resource.data) || validVendorPhoto(request.resource.data.photo)))
         || (resource.data.status in ['Requested', 'Pending Vendor Approval']
           && vendorOwns(resource.data.vendorId)
           && request.resource.data.diff(resource.data).affectedKeys()

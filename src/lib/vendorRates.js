@@ -3,15 +3,58 @@ const addUnitAliases = (dimension, factor, aliases) => {
   aliases.forEach((alias) => UNIT_ALIASES.set(alias, { dimension, factor }));
 };
 
-addUnitAliases("mass", 1000, ["kg", "kgs", "kilogram", "kilograms", "kilo", "kilos"]);
-addUnitAliases("mass", 1, ["g", "gm", "gms", "gram", "grams"]);
+addUnitAliases("mass", 1000, ["kg", "kgs", "kilogram", "kilograms", "kilo", "kilos", "k"]);
+addUnitAliases("mass", 1, ["g", "gm", "gms", "gram", "grams", "gr"]);
 addUnitAliases("mass", 0.001, ["mg", "milligram", "milligrams"]);
-addUnitAliases("volume", 1000, ["l", "lt", "ltr", "ltrs", "litre", "litres", "liter", "liters"]);
+addUnitAliases("volume", 1000, ["l", "lt", "ltr", "ltrs", "lit", "litre", "litres", "liter", "liters"]);
 addUnitAliases("volume", 1, ["ml", "millilitre", "millilitres", "milliliter", "milliliters"]);
-addUnitAliases("count", 1, ["unit", "units", "pc", "pcs", "piece", "pieces"]);
+addUnitAliases("count", 1, ["unit", "units", "pc", "pcs", "pce", "piece", "pieces", "no", "nos", "num", "number", "numbers", "ea", "each"]);
 addUnitAliases("count", 12, ["dozen", "doz", "dz"]);
+addUnitAliases("pack", 1, ["pkt", "pkts", "packet", "packets", "pack", "packs", "pouch", "pouches"]);
+addUnitAliases("box", 1, ["box", "boxes", "bx", "carton", "cartons", "ctn", "ctns", "peti"]);
+addUnitAliases("bag", 1, ["bag", "bags", "sack", "sacks", "bori"]);
+addUnitAliases("crate", 1, ["crate", "crates"]);
+addUnitAliases("tray", 1, ["tray", "trays"]);
+addUnitAliases("bottle", 1, ["bottle", "bottles", "btl", "btls"]);
+addUnitAliases("tin", 1, ["tin", "tins"]);
+addUnitAliases("can", 1, ["can", "cans"]);
+addUnitAliases("jar", 1, ["jar", "jars"]);
+addUnitAliases("bundle", 1, ["bundle", "bundles", "bunch", "bunches"]);
+addUnitAliases("roll", 1, ["roll", "rolls"]);
+addUnitAliases("plate", 1, ["plate", "plates"]);
+addUnitAliases("set", 1, ["set", "sets"]);
+addUnitAliases("cylinder", 1, ["cyl", "cylinder", "cylinders"]);
 
-const normalizeUnit = (value) => String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+export const STANDARD_VENDOR_UNITS = [
+  "kg", "g", "L", "ml", "pc", "pkt", "dozen", "box", "bag",
+  "bottle", "tray", "crate", "tin", "can", "jar", "bunch", "roll",
+];
+
+const CANONICAL_UNIT_LABEL = new Map([
+  ["mass:1000", "kg"],
+  ["mass:1", "g"],
+  ["mass:0.001", "mg"],
+  ["volume:1000", "L"],
+  ["volume:1", "ml"],
+  ["count:1", "pc"],
+  ["count:12", "dozen"],
+  ["pack:1", "pkt"],
+  ["box:1", "box"],
+  ["bag:1", "bag"],
+  ["crate:1", "crate"],
+  ["tray:1", "tray"],
+  ["bottle:1", "bottle"],
+  ["tin:1", "tin"],
+  ["can:1", "can"],
+  ["jar:1", "jar"],
+  ["bundle:1", "bunch"],
+  ["roll:1", "roll"],
+  ["plate:1", "plate"],
+  ["set:1", "set"],
+  ["cylinder:1", "cyl"],
+]);
+
+const normalizeUnit = (value) => String(value || "").trim().toLowerCase().replace(/\./g, "").replace(/\s+/g, " ");
 const unitDefinition = (unit) => {
   const normalized = normalizeUnit(unit);
   const direct = UNIT_ALIASES.get(normalized);
@@ -21,6 +64,44 @@ const unitDefinition = (unit) => {
   const base = UNIT_ALIASES.get(match[2]);
   return base ? { dimension: base.dimension, factor: Number(match[1]) * base.factor } : null;
 };
+
+export function canonicalUnit(unit) {
+  const raw = String(unit || "").trim();
+  if (!raw) return "";
+  const def = unitDefinition(raw);
+  if (!def) return raw;
+  return CANONICAL_UNIT_LABEL.get(`${def.dimension}:${def.factor}`) || raw;
+}
+
+export function unitsAreCompatible(fromUnit, toUnit) {
+  return convertQuantityToRateUnit(1, fromUnit, toUnit) != null;
+}
+
+export function findInventoryItemMatch(inventoryItems = [], itemName = "") {
+  const key = vendorItemKey(itemName);
+  if (!key || !Array.isArray(inventoryItems)) return null;
+  return inventoryItems.find((entry) => vendorItemKey(entry?.name) === key) || null;
+}
+
+export function getUnitMismatchInfo(item, inventoryItems = []) {
+  const match = findInventoryItemMatch(inventoryItems, item?.name);
+  if (!match) {
+    return { matched: false, inventoryItem: null, inventoryUnit: "", mismatch: false, compatible: true };
+  }
+  const inventoryUnit = String(match.unit || "").trim();
+  const itemUnit = String(item?.unit || "").trim();
+  if (!inventoryUnit || !itemUnit) {
+    return { matched: true, inventoryItem: match, inventoryUnit, mismatch: false, compatible: true };
+  }
+  const compatible = unitsAreCompatible(itemUnit, inventoryUnit);
+  return {
+    matched: true,
+    inventoryItem: match,
+    inventoryUnit,
+    mismatch: !compatible,
+    compatible,
+  };
+}
 const toMillis = (value, fallback) => {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (value instanceof Date) return value.getTime();

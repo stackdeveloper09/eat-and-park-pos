@@ -33,7 +33,10 @@ vi.mock("firebase/firestore", () => ({
   }),
 }));
 
-import { saveVendorReceiptAndSyncInventory } from "./vendorInventorySync";
+import {
+  saveVendorReceiptAndSyncInventory,
+  updateSyncedVendorRequirementAndInventory,
+} from "./vendorInventorySync";
 
 const receipt = {
   db: {},
@@ -114,5 +117,58 @@ describe("vendor receipt inventory sync", () => {
       unitCost: 50,
     });
     expect(firestore.documents.get("inventory/state").stock.sugar).toBe(3);
+  });
+
+  test("resolves pc vs kg mismatch cleanly with use-inventory-unit or update-inventory-unit", async () => {
+    await expect(saveVendorReceiptAndSyncInventory({
+      ...receipt,
+      receivedItems: [{ name: "Flour", quantity: 3, unit: "pc", unitAction: "use-inventory-unit", total: 180 }],
+      receivedAmount: 180,
+    })).resolves.toBe("synced");
+
+    expect(firestore.documents.get("inventory/flour")).toMatchObject({
+      unit: "kg",
+      currentStock: 5,
+    });
+    expect(firestore.documents.get("vendorRequirements/req-1").receivedItems[0].unit).toBe("kg");
+
+    firestore.documents.set("vendorRequirements/req-2", { status: "pending_approval", category: "Grocery" });
+    await expect(saveVendorReceiptAndSyncInventory({
+      ...receipt,
+      requirementId: "req-2",
+      receivedItems: [{ name: "Flour", quantity: 2, unit: "pkt", unitAction: "update-inventory-unit", total: 120 }],
+      receivedAmount: 120,
+    })).resolves.toBe("synced");
+
+    expect(firestore.documents.get("inventory/flour")).toMatchObject({
+      unit: "pkt",
+      currentStock: 7,
+    });
+    expect(firestore.documents.get("inventory/items").list[0].unit).toBe("pkt");
+  });
+
+  test("edits an already-synced requirement and applies only the inventory delta", async () => {
+    await saveVendorReceiptAndSyncInventory(receipt); // Flour +2 kg (total 4)
+    expect(firestore.documents.get("inventory/flour").currentStock).toBe(4);
+
+    await expect(updateSyncedVendorRequirementAndInventory({
+      db: {},
+      requirementId: "req-1",
+      items: [{ name: "Flour", quantity: 5, unit: "kg", total: 300 }],
+      receivedAmount: 300,
+      note: "Corrected quantity",
+      updatedAt: 1760000005000,
+      updatedBy: "admin-1",
+      receivedDate: "2025-10-09",
+    })).resolves.toBe("updated");
+
+    expect(firestore.documents.get("inventory/flour").currentStock).toBe(7); // 2 open + 5 corrected
+    expect(firestore.documents.get("inventory/state").stock.flour).toBe(7);
+    expect(firestore.documents.get("inventory/day_2025-10-09").entries.flour.inn).toBe(5);
+    expect(firestore.documents.get("vendorRequirements/req-1")).toMatchObject({
+      amount: 300,
+      receivedAmount: 300,
+      note: "Corrected quantity",
+    });
   });
 });

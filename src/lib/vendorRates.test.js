@@ -3,10 +3,12 @@ import { calculateVendorReceivedStockTotal } from "./vendorLedger";
 import {
   buildVendorRateData,
   calculateRateTotal,
+  canonicalUnit,
   collectReceivedRateCandidates,
   convertQuantityToRateUnit,
   findOtherVendorRate,
   findVendorRate,
+  getUnitMismatchInfo,
   mergeVendorRateData,
   rateDiffersByMoreThanThirtyPercent,
   vendorItemKey,
@@ -160,5 +162,33 @@ describe("vendor rate memory", () => {
       sourceRequirementId: "received",
     });
     expect(collectReceivedRateCandidates(requirements)).toEqual(candidates);
+  });
+
+  test("normalizes common restaurant & Indian units and detects inventory mismatches", () => {
+    expect(canonicalUnit("pcs.")).toBe("pc");
+    expect(canonicalUnit("nos")).toBe("pc");
+    expect(canonicalUnit("packets")).toBe("pkt");
+    expect(canonicalUnit("kilo")).toBe("kg");
+    expect(canonicalUnit("ltrs")).toBe("L");
+    expect(convertQuantityToRateUnit(3, "packet", "pkt")).toBe(3);
+    expect(convertQuantityToRateUnit(2, "peti", "box")).toBe(2);
+
+    const inventory = [{ id: "paneer", name: "Paneer", unit: "kg" }];
+    expect(getUnitMismatchInfo({ name: "paneer", unit: "pc" }, inventory)).toMatchObject({
+      matched: true,
+      inventoryUnit: "kg",
+      mismatch: true,
+      compatible: false,
+    });
+    expect(getUnitMismatchInfo({ name: "Paneer", unit: "gms" }, inventory)).toMatchObject({
+      matched: true,
+      inventoryUnit: "kg",
+      mismatch: false,
+      compatible: true,
+    });
+    expect(getUnitMismatchInfo({ name: "New Item", unit: "pc" }, inventory)).toMatchObject({
+      matched: false,
+      mismatch: false,
+    });
   });
 });

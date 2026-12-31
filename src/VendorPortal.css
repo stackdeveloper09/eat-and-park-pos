@@ -387,6 +387,36 @@
   font-size: 16px;
 }
 
+.vendor-portal-direct-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.vendor-portal-direct-row {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.vendor-portal-direct-row-top {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.vendor-portal-direct-row-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vendor-portal-direct-row-grid select.vendor-portal-field {
+  padding: 0 8px;
+}
+
 .vendor-portal-alert {
   margin-bottom: 12px;
   padding: 11px 12px;
