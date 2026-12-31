@@ -36,6 +36,19 @@ const isVendorUrl = path === '/vendor' || path.startsWith('/vendor/')
 
 const routeName = publicBillId ? "bill" : isPublicMenuUrl ? "menu" : isAttendanceUrl ? "attendance" : isStaffUrl ? "staff" : isDeliveryUrl ? "delivery" : isQrUrl ? "qr" : isVendorUrl ? "vendor" : "main";
 
+// Capture beforeinstallprompt before lazy-loaded App.jsx / Firebase finishes loading
+if (typeof window !== "undefined" && routeName === "main") {
+  window.__epDeferredInstallPrompt = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    window.__epDeferredInstallPrompt = e;
+    window.dispatchEvent(new Event("ep-install-prompt-ready"));
+  });
+  window.addEventListener("appinstalled", () => {
+    window.__epDeferredInstallPrompt = null;
+  });
+}
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ErrorBoundary key={routeName}>

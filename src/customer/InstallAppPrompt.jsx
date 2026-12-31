@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 const DISMISS_KEY = "enp_install_prompt_dismissed";
 
@@ -11,10 +11,11 @@ function isStandaloneApp() {
   );
 }
 
-function detectInstallPlatform(ua = "", maxTouchPoints = 0) {
+function detectInstallPlatform(ua = "", maxTouchPoints = 0, uaPlatform = "") {
   const s = String(ua || "");
+  const p = String(uaPlatform || "");
   const isIos = /iPad|iPhone|iPod/i.test(s) || (/Macintosh/i.test(s) && maxTouchPoints > 1);
-  const isAndroid = /Android/i.test(s);
+  const isAndroid = /Android/i.test(s) || /Android/i.test(p);
   const isInApp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|Twitter|Snapchat|MicroMessenger/i.test(s);
   return { isIos, isAndroid, isMobile: isIos || isAndroid, isInApp };
 }
@@ -32,9 +33,17 @@ const InstallAppPrompt = memo(function InstallAppPrompt({ onShowToast }) {
   const [visible, setVisible] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const toastRef = useRef(onShowToast);
+  useEffect(() => {
+    toastRef.current = onShowToast;
+  }, [onShowToast]);
   const [platform] = useState(() => {
     if (typeof navigator === "undefined") return { isIos: false, isAndroid: false, isMobile: false, isInApp: false };
-    return detectInstallPlatform(navigator.userAgent, navigator.maxTouchPoints || 0);
+    return detectInstallPlatform(
+      navigator.userAgent,
+      navigator.maxTouchPoints || 0,
+      navigator.userAgentData?.platform || ""
+    );
   });
 
   useEffect(() => {
@@ -44,19 +53,39 @@ const InstallAppPrompt = memo(function InstallAppPrompt({ onShowToast }) {
       if (sessionStorage.getItem(DISMISS_KEY) === "1") return undefined;
     } catch { /* ignore */ }
 
-    const onBeforeInstall = (e) => {
-      e.preventDefault();
+    const applyPrompt = (e) => {
+      if (!e) return;
+      window.__epDeferredInstallPrompt = e;
       setDeferredPrompt(e);
       setVisible(true);
+      setShowSteps(false);
+    };
+
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      applyPrompt(e);
+    };
+
+    const onEarlyPromptReady = () => {
+      if (window.__epDeferredInstallPrompt) {
+        applyPrompt(window.__epDeferredInstallPrompt);
+      }
     };
 
     const onAppInstalled = () => {
+      window.__epDeferredInstallPrompt = null;
       setDeferredPrompt(null);
       setVisible(false);
-      if (onShowToast) onShowToast("🎉 Eat & Park app installed!", "success");
+      toastRef.current?.("🎉 Eat & Park app installed!", "success");
     };
 
+    // Pick up event captured early in main.jsx before lazy App.jsx mounted
+    if (window.__epDeferredInstallPrompt) {
+      applyPrompt(window.__epDeferredInstallPrompt);
+    }
+
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("ep-install-prompt-ready", onEarlyPromptReady);
     window.addEventListener("appinstalled", onAppInstalled);
 
     // Show immediately on link open for iOS & Android (even when beforeinstallprompt doesn't fire, like iOS Safari / in-app browsers)
@@ -64,16 +93,19 @@ const InstallAppPrompt = memo(function InstallAppPrompt({ onShowToast }) {
     if (platform.isMobile) {
       timer = setTimeout(() => {
         setVisible(true);
-        if (platform.isIos) setShowSteps(true);
+        if (!window.__epDeferredInstallPrompt && (platform.isIos || (platform.isAndroid && platform.isInApp))) {
+          setShowSteps(true);
+        }
       }, 600);
     }
 
     return () => {
       if (timer) clearTimeout(timer);
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("ep-install-prompt-ready", onEarlyPromptReady);
       window.removeEventListener("appinstalled", onAppInstalled);
     };
-  }, [platform.isMobile, platform.isIos, onShowToast]);
+  }, [platform.isMobile, platform.isIos, platform.isAndroid, platform.isInApp]);
 
   const handleDismiss = () => {
     setVisible(false);
@@ -93,6 +125,7 @@ const InstallAppPrompt = memo(function InstallAppPrompt({ onShowToast }) {
       } catch {
         setShowSteps(true);
       } finally {
+        window.__epDeferredInstallPrompt = null;
         setDeferredPrompt(null);
         setInstalling(false);
       }
