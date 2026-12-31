@@ -52,7 +52,7 @@ import {
   getConfirmedVendorPaymentTotal,
 } from "./lib/vendorLedger";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
-import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus, isPendingOnlineApproval } from "./lib/orderRules";
+import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus, isPendingOnlineApproval, getOrderSourceMeta } from "./lib/orderRules";
 import { getCustomerOrderFeatures } from "./lib/customerOrderSync";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
 import { paymentBreakdown, orderCollectedBreakdown, partialPayment, splitPayment, roundBillAmount, outstandingDue, collectedAmount, partyCreditSalesMovement, partyLedgerTenderMovement } from "./lib/billing";
@@ -6215,6 +6215,17 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
                       📞 {phone}
                     </a>
                   )}
+                  {(() => {
+                    const src = getOrderSourceMeta(order);
+                    if (!src) return null;
+                    const bg = src.tone === "green" ? "rgba(34,197,94,0.2)" : src.tone === "blue" ? "rgba(59,130,246,0.22)" : "rgba(249,115,22,0.2)";
+                    const fg = src.tone === "green" ? "#86EFAC" : src.tone === "blue" ? "#93C5FD" : "#FDBA74";
+                    return (
+                      <span style={{ fontSize: 10.5, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: bg, color: fg }}>
+                        {src.emoji} {src.label}
+                      </span>
+                    );
+                  })()}
                   <span style={{ fontSize: 10.5, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: "rgba(249,115,22,0.2)", color: "#FDBA74" }}>
                     Requested: {order.orderType === "parcel" ? "Parcel" : `Table ${order.table || 1}`}
                   </span>
@@ -11420,6 +11431,13 @@ function HistoryView({ C, isMobile, isOwner, onRepeatOrder }) {
                       : <span style={{ background: C[st.color + "Light"] || C.light, color: C[st.color] || C.gray, padding: "2px 8px", borderRadius: 10, fontSize: 10, fontWeight: 800 }}>{st.label}</span>}
                     {o.paid && <span style={{ background: C.greenLight, color: C.green, padding: "2px 8px", borderRadius: 10, fontSize: 10, fontWeight: 800 }}>PAID</span>}
                     {isDue(o) && <span style={{ background: C.redLight, color: C.red, padding: "2px 8px", borderRadius: 10, fontSize: 10, fontWeight: 800 }}>DUE</span>}
+                    {(() => {
+                      const src = getOrderSourceMeta(o);
+                      if (!src) return null;
+                      const bg = src.tone === "green" ? "rgba(34,197,94,0.18)" : src.tone === "blue" ? "rgba(59,130,246,0.2)" : "rgba(245,158,11,0.2)";
+                      const fg = src.tone === "green" ? "#86EFAC" : src.tone === "blue" ? "#93C5FD" : "#FDE68A";
+                      return <span style={{ background: bg, color: fg, padding: "2px 8px", borderRadius: 10, fontSize: 10, fontWeight: 800 }}>{src.emoji} {src.label}</span>;
+                    })()}
                   </div>
                   <div style={{ fontSize: 11, color: C.gray }}>#{(o.id || "").slice(1, 5).toUpperCase()} - {when} - {(o.items || []).length} items</div>
                 </div>

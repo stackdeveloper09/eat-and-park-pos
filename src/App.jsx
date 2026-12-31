@@ -4656,7 +4656,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         payment: paymentMethod,
         paymentStatus: paymentInfo.status, paymentId: paymentInfo.paymentId,
         status: "new", paid: false,
-        source: "customer_app",
+        source: tableQrEntry ? "table_qr" : "online_app",
         approvalStatus: "pending",
         createdAt: Date.now(),
         scheduledDate: isScheduled ? scheduleDate : null,
@@ -4723,7 +4723,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       setIsProcessingPayment(false);
       submitLockRef.current = false;
     }
-  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, custExactAddress, orderType, fulfillmentMode, table, orders, cabinPricingActive, cabinPricing, customerCartLineTotal, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, vipDiscount, couponCode, selectedTip, customerBill, notes, menu, placeOrder, setOrdersState, sendPushNotification, consumeFlashStock, showToast]);
+  }, [isProcessingPayment, cartItems, custName, custPhone, custAddress, custExactAddress, orderType, fulfillmentMode, table, tableQrEntry, orders, cabinPricingActive, cabinPricing, customerCartLineTotal, paymentMethod, finalTotal, subtotal, discountAmount, deliveryFee, claimedReward, newEarnedCoins, isScheduled, scheduleDate, scheduleTime, appliedDiscount, loyaltyDiscount, loyaltyTier, vipDiscount, couponCode, selectedTip, customerBill, notes, menu, placeOrder, setOrdersState, sendPushNotification, consumeFlashStock, showToast]);
 
   
  const handleBooking = async () => {

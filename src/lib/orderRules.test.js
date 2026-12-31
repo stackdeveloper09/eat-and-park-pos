@@ -1,7 +1,7 @@
 import { describe, test, expect } from "vitest";
 import {
   isActiveOrder, isOpenDineIn, isOpenParcel, isDue, paidOrders, paidRevenue, buildPaidPatch, isDeliveryOrder, nextKitchenStatus, OPEN_WINDOW_MS,
-  getOrderMetrics, isPendingOnlineApproval, canCustomerCancelOrder,
+  getOrderMetrics, isPendingOnlineApproval, canCustomerCancelOrder, getOrderSourceMeta,
 } from "./orderRules.js";
 
 const now = () => Date.now();
@@ -171,5 +171,11 @@ describe("order rules", () => {
     expect(isPendingOnlineApproval(legacy)).toBe(false);
     expect(canCustomerCancelOrder(legacy)).toBe(false);
     expect(isPendingOnlineApproval({ ...pending, status: "cancelled" })).toBe(false);
+  });
+  test("getOrderSourceMeta identifies table QR vs online link vs legacy customer orders", () => {
+    expect(getOrderSourceMeta({ source: "table_qr" })).toMatchObject({ key: "table_qr", label: "Table QR" });
+    expect(getOrderSourceMeta({ source: "online_app" })).toMatchObject({ key: "online_app", label: "Online Link" });
+    expect(getOrderSourceMeta({ source: "customer_app" })).toMatchObject({ key: "customer_app", label: "Customer App" });
+    expect(getOrderSourceMeta({})).toBeNull();
   });
 });

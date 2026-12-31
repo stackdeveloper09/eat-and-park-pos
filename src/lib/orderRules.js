@@ -12,6 +12,14 @@ export const isPendingOnlineApproval = (order) =>
 export const canCustomerCancelOrder = (order) =>
   Boolean(order && !order.paid && order.status === "new" && String(order.approvalStatus || "").toLowerCase() === "pending");
 
+export const getOrderSourceMeta = (order) => {
+  const source = String(order?.source || "").trim().toLowerCase();
+  if (source === "table_qr") return { key: "table_qr", label: "Table QR", emoji: "🪑", tone: "green" };
+  if (source === "online_app") return { key: "online_app", label: "Online Link", emoji: "🌐", tone: "blue" };
+  if (source === "customer_app") return { key: "customer_app", label: "Customer App", emoji: "📱", tone: "amber" };
+  return null;
+};
+
 const orderCreatedAt = (order) => {
   const value = order?.createdAt;
   if (typeof value === "number") return value;
