@@ -4,7 +4,7 @@ const addUnitAliases = (dimension, factor, aliases) => {
 };
 
 addUnitAliases("mass", 1000, ["kg", "kgs", "kilogram", "kilograms", "kilo", "kilos", "k"]);
-addUnitAliases("mass", 1, ["g", "gm", "gms", "gram", "grams", "gr"]);
+addUnitAliases("mass", 1, ["g", "gm", "gms", "grm", "grms", "gram", "grams", "gramme", "grammes", "gr"]);
 addUnitAliases("mass", 0.001, ["mg", "milligram", "milligrams"]);
 addUnitAliases("volume", 1000, ["l", "lt", "ltr", "ltrs", "lit", "litre", "litres", "liter", "liters"]);
 addUnitAliases("volume", 1, ["ml", "millilitre", "millilitres", "milliliter", "milliliters"]);
@@ -100,6 +100,75 @@ export function getUnitMismatchInfo(item, inventoryItems = []) {
     inventoryUnit,
     mismatch: !compatible,
     compatible,
+  };
+}
+
+/**
+ * In Indian kirana/restaurant purchasing, even when ordering 500 gm or 500 ml,
+ * prices are almost always quoted per kg / per L. Never default rateUnit to gm/grm/ml.
+ */
+export function defaultRateUnitFor(unit) {
+  const raw = String(unit || "").trim();
+  const def = unitDefinition(raw);
+  if (!def) return raw;
+  if (def.dimension === "mass" && def.factor <= 1) return "kg";
+  if (def.dimension === "volume" && def.factor <= 1) return "L";
+  return raw;
+}
+
+/**
+ * Keeps rateUnit safe when a user edits an item's unit:
+ * - Never overwrites rateUnit when a rate is already typed and units are compatible (e.g. kg <-> gm/grm).
+ * - Automatically uses kg/L as rateUnit when switching to gm/grm/ml.
+ */
+export function smartRateUnitOnUnitChange(nextUnit, prevUnit, currentRateUnit, hasRate = false) {
+  const cleanNext = String(nextUnit || "").trim();
+  const cleanCurrRate = String(currentRateUnit || "").trim();
+  if (!cleanCurrRate) return defaultRateUnitFor(cleanNext);
+  if (hasRate && cleanNext && unitsAreCompatible(cleanNext, cleanCurrRate)) {
+    return cleanCurrRate;
+  }
+  if (prevUnit && cleanCurrRate === prevUnit) {
+    return defaultRateUnitFor(cleanNext);
+  }
+  if (cleanNext && !unitsAreCompatible(cleanNext, cleanCurrRate)) {
+    return defaultRateUnitFor(cleanNext);
+  }
+  return cleanCurrRate;
+}
+
+/**
+ * Detects suspiciously huge totals caused by entering a per-kg / per-L price
+ * with a small rateUnit like gm, grm, g, mg, or ml (e.g. 500 grm @ ₹820/grm = ₹4,10,000!).
+ */
+export function detectSuspectRateUnit(item, qtyOverride = null) {
+  const rate = Number(item?.unitPrice);
+  const qty = Number(qtyOverride ?? item?.quantity);
+  const unit = String(item?.unit || "").trim();
+  const rateUnit = String(item?.rateUnit || unit).trim();
+  if (!Number.isFinite(rate) || rate <= 0 || !Number.isFinite(qty) || qty <= 0 || !rateUnit) {
+    return { suspect: false };
+  }
+  const rateDef = unitDefinition(rateUnit);
+  if (!rateDef) return { suspect: false };
+
+  let suggestedRateUnit = "";
+  if (rateDef.dimension === "mass" && rateDef.factor <= 1 && rate >= 20) {
+    suggestedRateUnit = "kg";
+  } else if (rateDef.dimension === "volume" && rateDef.factor <= 1 && rate >= 10) {
+    suggestedRateUnit = "L";
+  }
+  if (!suggestedRateUnit) return { suspect: false };
+
+  const currentTotal = calculateRateTotal(qty, unit, rate, rateUnit) ?? (qty * rate);
+  const suggestedTotal = calculateRateTotal(qty, unit, rate, suggestedRateUnit);
+  if (suggestedTotal == null) return { suspect: false };
+  return {
+    suspect: true,
+    currentRateUnit: rateUnit,
+    suggestedRateUnit,
+    currentTotal: Math.round(currentTotal * 100) / 100,
+    suggestedTotal: Math.round(suggestedTotal * 100) / 100,
   };
 }
 const toMillis = (value, fallback) => {

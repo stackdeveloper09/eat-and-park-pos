@@ -6,11 +6,14 @@ import {
   canonicalUnit,
   collectReceivedRateCandidates,
   convertQuantityToRateUnit,
+  defaultRateUnitFor,
+  detectSuspectRateUnit,
   findOtherVendorRate,
   findVendorRate,
   getUnitMismatchInfo,
   mergeVendorRateData,
   rateDiffersByMoreThanThirtyPercent,
+  smartRateUnitOnUnitChange,
   vendorItemKey,
   vendorPackSize,
   vendorRateDocId,
@@ -189,6 +192,39 @@ describe("vendor rate memory", () => {
     expect(getUnitMismatchInfo({ name: "New Item", unit: "pc" }, inventory)).toMatchObject({
       matched: false,
       mismatch: false,
+    });
+  });
+
+  test("prevents 1000x gram/grm rate bugs and detects suspect totals like ₹8,10,000", () => {
+    expect(canonicalUnit("grm")).toBe("g");
+    expect(convertQuantityToRateUnit(500, "grm", "kg")).toBe(0.5);
+    expect(calculateRateTotal(500, "grm", 820, "kg")).toBe(410);
+    expect(defaultRateUnitFor("grm")).toBe("kg");
+    expect(defaultRateUnitFor("gm")).toBe("kg");
+    expect(defaultRateUnitFor("ml")).toBe("L");
+    expect(defaultRateUnitFor("pc")).toBe("pc");
+
+    // Changing unit from kg -> grm MUST keep rateUnit as kg when a rate is entered
+    expect(smartRateUnitOnUnitChange("grm", "kg", "kg", true)).toBe("kg");
+    expect(smartRateUnitOnUnitChange("gm", "gm", "gm", false)).toBe("kg");
+    expect(smartRateUnitOnUnitChange("ml", "L", "L", true)).toBe("L");
+
+    expect(detectSuspectRateUnit({ name: "kaju", quantity: 500, unit: "grm", unitPrice: 820, rateUnit: "grm" })).toEqual({
+      suspect: true,
+      currentRateUnit: "grm",
+      suggestedRateUnit: "kg",
+      currentTotal: 410000,
+      suggestedTotal: 410,
+    });
+    expect(detectSuspectRateUnit({ name: "magaj", quantity: 500, unit: "gm", unitPrice: 800, rateUnit: "gm" })).toEqual({
+      suspect: true,
+      currentRateUnit: "gm",
+      suggestedRateUnit: "kg",
+      currentTotal: 400000,
+      suggestedTotal: 400,
+    });
+    expect(detectSuspectRateUnit({ name: "kaju", quantity: 500, unit: "grm", unitPrice: 820, rateUnit: "kg" })).toEqual({
+      suspect: false,
     });
   });
 });

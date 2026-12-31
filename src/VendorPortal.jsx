@@ -26,8 +26,11 @@ import {
 import { blobToDataUrl, compressVendorPhoto } from "./lib/vendorMedia";
 import {
   calculateRateTotal,
+  defaultRateUnitFor,
+  detectSuspectRateUnit,
   findVendorRate,
   rateDiffersByMoreThanThirtyPercent,
+  smartRateUnitOnUnitChange,
   STANDARD_VENDOR_UNITS,
 } from "./lib/vendorRates";
 import { saveQuoteAndVendorRates } from "./lib/vendorRateStore";
@@ -1099,12 +1102,15 @@ export default function VendorPortal() {
         setLedgerError(`Enter a valid optional rate for "${name}".`);
         return;
       }
-      const total = unitPrice == null ? 0 : Math.round(quantity * unitPrice * 100) / 100;
+      const rateUnit = hasRate ? defaultRateUnitFor(unit) : unit;
+      const total = unitPrice == null
+        ? 0
+        : Math.round((calculateRateTotal(quantity, unit, unitPrice, rateUnit) ?? (quantity * unitPrice)) * 100) / 100;
       normalizedItems.push({
         name,
         quantity,
         unit,
-        rateUnit: unit,
+        rateUnit,
         unitPrice,
         total,
       });
@@ -1250,6 +1256,14 @@ export default function VendorPortal() {
       const items = currentItems.map((stock, itemIndex) => {
         if (itemIndex !== index) return stock;
         const updated = { ...stock, [field]: value };
+        if (field === "unit") {
+          updated.rateUnit = smartRateUnitOnUnitChange(
+            value,
+            stock.unit,
+            stock.rateUnit || stock.unit,
+            String(stock.unitPrice ?? "").trim() !== "",
+          );
+        }
         const quantity = Number(updated.quantity);
         if (field === "quantity" || field === "unit" || field === "unitPrice" || field === "rateUnit") {
           const total = updated.unitPrice !== ""
@@ -1823,6 +1837,16 @@ export default function VendorPortal() {
                                   </small>}
                                   {savedRate && rateDiffersByMoreThanThirtyPercent(stock.unitPrice, savedRate.rate)
                                     && <small role="status" style={{ display: "block", color: "#ffd09b", marginTop: 3 }}>Rate pichhli baar se bahut alag hai</small>}
+                                  {(() => {
+                                    const suspect = detectSuspectRateUnit(stock);
+                                    if (!suspect.suspect) return null;
+                                    return (
+                                      <button type="button" className="vendor-portal-status-filter" style={{ marginTop: 4, borderColor: "#f59e0b", color: "#fde68a", fontSize: 11 }}
+                                        onClick={() => updateRequirementQuote(item, index, "rateUnit", suspect.suggestedRateUnit)}>
+                                        Fix → /{suspect.suggestedRateUnit} ({currency(suspect.suggestedTotal)})
+                                      </button>
+                                    );
+                                  })()}
                                 </div>
                                 <input className="vendor-portal-field" aria-label={`Rate unit ${stock.name}`} maxLength={20}
                                   value={stock.rateUnit} onChange={(event) => updateRequirementQuote(item, index, "rateUnit", event.target.value)} placeholder={stock.unit || "Rate unit"} />

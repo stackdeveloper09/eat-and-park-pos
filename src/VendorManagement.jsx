@@ -40,11 +40,14 @@ import {
   calculateRateTotal,
   canonicalUnit,
   collectReceivedRateCandidates,
+  defaultRateUnitFor,
+  detectSuspectRateUnit,
   findInventoryItemMatch,
   findOtherVendorRate,
   findVendorRate,
   getUnitMismatchInfo,
   rateDiffersByMoreThanThirtyPercent,
+  smartRateUnitOnUnitChange,
   STANDARD_VENDOR_UNITS,
   vendorRateDocId,
 } from "./lib/vendorRates";
@@ -1447,6 +1450,53 @@ export default function VendorManagement({
         setSaving(false);
         sendingRef.current = false;
       }
+    }
+  };
+
+  const fixSuspectRateUnits = async (entry) => {
+    if (!entry?.id) return;
+    const isSynced = entry.syncedToInventory === true;
+    const sourceItems = isSynced && Array.isArray(entry.receivedItems) && entry.receivedItems.length
+      ? entry.receivedItems
+      : (entry.items || []);
+    let changedCount = 0;
+    const fixedItems = sourceItems.map((item) => {
+      const check = detectSuspectRateUnit(item);
+      if (!check.suspect) return item;
+      changedCount += 1;
+      const total = check.suggestedTotal;
+      return {
+        ...item,
+        rateUnit: check.suggestedRateUnit,
+        total,
+      };
+    });
+    if (!changedCount) return;
+    const nextAmount = Math.round(fixedItems.reduce((sum, item) => sum + (Number(item.total) || 0), 0) * 100) / 100;
+    try {
+      if (isSynced) {
+        await updateSyncedVendorRequirementAndInventory({
+          db,
+          requirementId: entry.id,
+          items: fixedItems,
+          receivedAmount: nextAmount,
+          note: String(entry.receivedNote || entry.note || ""),
+          updatedAt: Date.now(),
+          updatedBy: auth.currentUser?.uid || "",
+          receivedDate: entry.receivedDate || entry.date || todayKey(),
+          free: nextAmount === 0,
+        });
+      } else {
+        await updateDoc(doc(db, "vendorRequirements", entry.id), {
+          items: fixedItems,
+          amount: nextAmount,
+          rateReviewedAt: Date.now(),
+          rateReviewedBy: auth.currentUser?.uid || "",
+        });
+      }
+      showNotice(`Fixed ${changedCount} rate unit${changedCount === 1 ? "" : "s"} — total updated to ${money(nextAmount)}.`);
+    } catch (error) {
+      showNotice(`Could not fix rate units: ${error.message}`, "error");
     }
   };
 
@@ -3155,15 +3205,32 @@ export default function VendorManagement({
                         const matchingRate = findVendorRate(vendorRates, requirement.vendorId, name);
                         const invMatch = findInventoryItemMatch(inventoryItems, name);
                         const nextUnit = invMatch?.unit ? canonicalUnit(invMatch.unit) : null;
+                        const safeRateUnit = matchingRate?.rateUnit || (nextUnit ? defaultRateUnitFor(nextUnit) : undefined);
                         updateItem({
                           name,
-                          ...(nextUnit ? { unit: nextUnit, rateUnit: matchingRate?.rateUnit || nextUnit } : {}),
+                          ...(nextUnit ? { unit: nextUnit, rateUnit: safeRateUnit } : {}),
                           ...(!String(item.unitPrice || "").trim() && matchingRate
                             ? { unitPrice: String(matchingRate.rate), rateUnit: matchingRate.rateUnit }
                             : {}),
                         });
                       }} />
-                      {invInfo.matched && (
+                      {(() => {
+                      const suspect = detectSuspectRateUnit(item);
+                      if (!suspect.suspect) return null;
+                      return (
+                        <div className="vendor-unit-banner is-warn">
+                          <span>
+                            ⚠ <strong>₹{item.unitPrice} / {suspect.currentRateUnit}</strong> = <strong>{money(suspect.currentTotal)}</strong>!
+                            Did you mean <strong>/{suspect.suggestedRateUnit}</strong> ({money(suspect.suggestedTotal)})?
+                          </span>
+                          <button type="button" className="vendor-inline-fix-btn"
+                            onClick={() => updateRow({ rateUnit: suspect.suggestedRateUnit })}>
+                            Fix → /{suspect.suggestedRateUnit} ({money(suspect.suggestedTotal)})
+                          </button>
+                        </div>
+                      );
+                    })()}
+                    {invInfo.matched && (
                         <small style={{ display: "block", marginTop: 3, fontSize: 10, color: invInfo.mismatch ? "#fca5a5" : "#86efac" }}>
                           Inventory: {invInfo.inventoryUnit}
                           {invInfo.mismatch && (
@@ -3181,12 +3248,29 @@ export default function VendorManagement({
                     <input className={field} type="number" min="0.01" step="0.01" value={item.quantity} placeholder="Qty" aria-label="Quantity"
                       onChange={(event) => updateItem({ quantity: event.target.value })} />
                     <input className={field} list="vendor-standard-units" maxLength={20} value={item.unit} placeholder="Unit" aria-label="Unit"
-                      onChange={(event) => updateItem({ unit: event.target.value, ...(!item.rateUnit || item.rateUnit === item.unit ? { rateUnit: event.target.value } : {}) })} />
+                      onChange={(event) => {
+                        const nextUnit = event.target.value;
+                        const hasRate = String(item.unitPrice ?? "").trim() !== "";
+                        updateItem({
+                          unit: nextUnit,
+                          rateUnit: smartRateUnitOnUnitChange(nextUnit, item.unit, item.rateUnit || item.unit, hasRate),
+                        });
+                      }} />
                     <div>
                       <input className={field} type="number" min="0" step="0.01" value={item.unitPrice}
                         placeholder={otherRate ? `Other: Rs ${otherRate.rate}/${otherRate.rateUnit}` : "Unit ₹ optional"}
                         aria-label="Unit price (optional; vendor may quote)"
                         onChange={(event) => updateItem({ unitPrice: event.target.value })} />
+                      {(() => {
+                        const suspect = detectSuspectRateUnit({ ...item, rateUnit: item.rateUnit || item.unit });
+                        if (!suspect.suspect) return null;
+                        return (
+                          <button type="button" className="vendor-inline-fix-btn" style={{ marginTop: 4 }}
+                            onClick={() => updateItem({ rateUnit: suspect.suggestedRateUnit })}>
+                            Fix → /{suspect.suggestedRateUnit} ({money(suspect.suggestedTotal)})
+                          </button>
+                        );
+                      })()}
                       {savedRate && <small style={{ display: "block", color: "#9ba8ba" }}>{lastRateLabel(savedRate)}</small>}
                       {!savedRate && otherRate && <button type="button" className={button} style={{ padding: "3px 6px", color: "#9ba8ba", fontSize: 9 }}
                         onClick={() => updateItem({ unitPrice: String(otherRate.rate), rateUnit: otherRate.rateUnit })}>
@@ -3410,6 +3494,15 @@ export default function VendorManagement({
               .map((item) => ({ item, info: getUnitMismatchInfo(item, inventoryItems) }))
               .filter(({ info }) => info.mismatch)
             : [];
+          const suspectRateItems = rowItems
+            .map((item) => ({ item, check: detectSuspectRateUnit(item) }))
+            .filter(({ check }) => check.suspect);
+          const suspectFixedTotal = suspectRateItems.length
+            ? Math.round(rowItems.reduce((sum, item) => {
+              const check = detectSuspectRateUnit(item);
+              return sum + (check.suspect ? check.suggestedTotal : (Number(item.total) || 0));
+            }, 0) * 100) / 100
+            : null;
           const itemsPreviewText = rowItems
             .slice(0, 3)
             .map((item) => `${item.name} ${item.quantity} ${item.unit || ""}`.trim())
@@ -3425,7 +3518,7 @@ export default function VendorManagement({
                 ? `Received ${money(entry.receivedAmount ?? entry.amount)}`
                 : money(entry.amount);
           return (
-            <article key={entry.id} className={`vendor-requirement-row${mismatchedItems.length ? " has-unit-mismatch" : ""}`}>
+            <article key={entry.id} className={`vendor-requirement-row${mismatchedItems.length || suspectRateItems.length ? " has-unit-mismatch" : ""}`}>
               <div className="vendor-req-card-main">
                 <button type="button" className="vendor-requirement-summary" aria-expanded={expanded}
                   onClick={() => setExpandedRequirementId(expanded ? "" : entry.id)}>
@@ -3440,6 +3533,11 @@ export default function VendorManagement({
                           ⚠ Unit mismatch ({mismatchedItems.length})
                         </span>
                       )}
+                      {suspectRateItems.length > 0 && (
+                        <span className="vendor-chip vendor-chip-warn">
+                          ⚠ Check rate unit (should be /kg or /L?)
+                        </span>
+                      )}
                     </strong>
                     <small className="vendor-req-items-preview">{itemsPreviewText || "No items"}</small>
                   </div>
@@ -3449,6 +3547,15 @@ export default function VendorManagement({
                   <span className="vendor-requirement-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
                 </button>
                 <div className="vendor-req-actions-bar">
+                  {suspectRateItems.length > 0 && (
+                    <button
+                      type="button"
+                      className="vendor-inline-fix-btn"
+                      onClick={() => void fixSuspectRateUnits(entry)}
+                    >
+                      Fix Rate Unit → {money(suspectFixedTotal)}
+                    </button>
+                  )}
                   {canManageVendorAccess && isPendingApproval && (
                     <>
                       <button
@@ -4147,7 +4254,15 @@ export default function VendorManagement({
                       </label>
                       <label className="vendor-labeled-field">Unit
                         <input className={field} list="vendor-standard-units" aria-label={`Unit ${index + 1}`} maxLength={20} value={item.unit}
-                          onChange={(event) => updateRow({ unit: event.target.value, unitAction: "auto", ...(!item.rateUnit || item.rateUnit === item.unit ? { rateUnit: event.target.value } : {}) })} />
+                          onChange={(event) => {
+                            const nextUnit = event.target.value;
+                            const hasRate = String(item.unitPrice ?? "").trim() !== "";
+                            updateRow({
+                              unit: nextUnit,
+                              unitAction: "auto",
+                              rateUnit: smartRateUnitOnUnitChange(nextUnit, item.unit, item.rateUnit || item.unit, hasRate),
+                            });
+                          }} />
                       </label>
                       <label className="vendor-labeled-field">Rate (₹)
                         <input className={field} aria-label={`Unit rate ${index + 1}`} type="number" min="0" step="0.01" value={item.unitPrice}
@@ -4175,6 +4290,22 @@ export default function VendorManagement({
                       {savedRate && rateDiffersByMoreThanThirtyPercent(item.unitPrice, savedRate.rate)
                         && <span style={{ color: "#fdba74" }}>Rate pichhli baar se alag hai</span>}
                     </div>
+                    {(() => {
+                      const suspect = detectSuspectRateUnit(item);
+                      if (!suspect.suspect) return null;
+                      return (
+                        <div className="vendor-unit-banner is-warn">
+                          <span>
+                            ⚠ <strong>₹{item.unitPrice} / {suspect.currentRateUnit}</strong> = <strong>{money(suspect.currentTotal)}</strong>!
+                            Did you mean <strong>/{suspect.suggestedRateUnit}</strong> ({money(suspect.suggestedTotal)})?
+                          </span>
+                          <button type="button" className="vendor-inline-fix-btn"
+                            onClick={() => updateRow({ rateUnit: suspect.suggestedRateUnit })}>
+                            Fix → /{suspect.suggestedRateUnit} ({money(suspect.suggestedTotal)})
+                          </button>
+                        </div>
+                      );
+                    })()}
                     {invInfo.matched && (
                       <div className={`vendor-unit-banner${invInfo.mismatch && item.unitAction === "auto" ? " is-warn" : ""}`}>
                         <span>
@@ -4279,7 +4410,15 @@ export default function VendorManagement({
                       </label>
                       <label className="vendor-labeled-field">Unit
                         <input className={field} list="vendor-standard-units" maxLength={20} value={item.unit}
-                          onChange={(event) => updateRow({ unit: event.target.value, unitAction: "auto", rateUnit: event.target.value })} />
+                          onChange={(event) => {
+                            const nextUnit = event.target.value;
+                            const hasRate = String(item.unitPrice ?? "").trim() !== "";
+                            updateRow({
+                              unit: nextUnit,
+                              unitAction: "auto",
+                              rateUnit: smartRateUnitOnUnitChange(nextUnit, item.unit, item.rateUnit || item.unit, hasRate),
+                            });
+                          }} />
                       </label>
                       <label className="vendor-labeled-field">Rate (₹ opt)
                         <input className={field} type="number" min="0" step="0.01" placeholder="Optional" value={item.unitPrice}
@@ -4401,7 +4540,15 @@ export default function VendorManagement({
                       </label>
                       <label className="vendor-labeled-field">Unit
                         <input className={field} list="vendor-standard-units" maxLength={20} value={item.unit}
-                          onChange={(event) => updateRow({ unit: event.target.value, unitAction: "auto", rateUnit: event.target.value })} />
+                          onChange={(event) => {
+                            const nextUnit = event.target.value;
+                            const hasRate = String(item.unitPrice ?? "").trim() !== "";
+                            updateRow({
+                              unit: nextUnit,
+                              unitAction: "auto",
+                              rateUnit: smartRateUnitOnUnitChange(nextUnit, item.unit, item.rateUnit || item.unit, hasRate),
+                            });
+                          }} />
                       </label>
                       <label className="vendor-labeled-field">Rate (₹)
                         <input className={field} type="number" min="0" step="0.01" placeholder="Optional" value={item.unitPrice ?? ""}
@@ -4416,6 +4563,22 @@ export default function VendorManagement({
                         <strong>{money(calculateRateTotal(item.receivedQuantity, item.unit, item.unitPrice, item.rateUnit || item.unit) ?? ((Number(item.receivedQuantity) || 0) * (Number(item.unitPrice) || 0)))}</strong>
                       </div>
                     </div>
+                    {(() => {
+                      const suspect = detectSuspectRateUnit(item);
+                      if (!suspect.suspect) return null;
+                      return (
+                        <div className="vendor-unit-banner is-warn">
+                          <span>
+                            ⚠ <strong>₹{item.unitPrice} / {suspect.currentRateUnit}</strong> = <strong>{money(suspect.currentTotal)}</strong>!
+                            Did you mean <strong>/{suspect.suggestedRateUnit}</strong> ({money(suspect.suggestedTotal)})?
+                          </span>
+                          <button type="button" className="vendor-inline-fix-btn"
+                            onClick={() => updateRow({ rateUnit: suspect.suggestedRateUnit })}>
+                            Fix → /{suspect.suggestedRateUnit} ({money(suspect.suggestedTotal)})
+                          </button>
+                        </div>
+                      );
+                    })()}
                     {invInfo.matched && (
                       <div className={`vendor-unit-banner${invInfo.mismatch && item.unitAction === "auto" ? " is-warn" : ""}`}>
                         <span>
