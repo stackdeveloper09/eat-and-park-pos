@@ -6,13 +6,17 @@ import {
   buildEventUpiUrl,
   buildEventWhatsAppText,
   computeEventBill,
+  computeEventPassBill,
   computeVenueAdvance,
   createDefaultFoodBreakdown,
   downloadBookingReceipt,
   formatFoodPreferenceBreakdown,
+  formatPassSummary,
   getBookingPaymentAmounts,
   getEventBookingShareUrl,
+  mergeFoodBreakdowns,
   normalizeEventGuests,
+  normalizeEventPassTiers,
   parseFoodPreferenceOptions,
   reconcileFoodBreakdown,
   sanitizeFoodBreakdown,
@@ -53,6 +57,8 @@ export default function EventBookingModal({
   onToast,
   onClose,
 }) {
+  const usePassPricing = event?.passPricingEnabled !== false;
+  const passTiers = usePassPricing ? normalizeEventPassTiers(event?.passTiers) : [];
   const foodOptions = event?.foodPreferenceEnabled === false
     ? []
     : parseFoodPreferenceOptions(event?.foodPreferenceOptions);
@@ -60,22 +66,49 @@ export default function EventBookingModal({
   const [name, setName] = useState(defaultName);
   const [phone, setPhone] = useState(defaultPhone);
   const [guests, setGuests] = useState(2);
+  const [passSelection, setPassSelection] = useState(() => (
+    passTiers.length > 0 ? { [passTiers[0].id]: 1 } : {}
+  ));
   const [time, setTime] = useState(event?.time || "08:00 PM");
   const [foodBreakdown, setFoodBreakdown] = useState(() => createDefaultFoodBreakdown(foodOptions, 2));
+  const [flexFoodBreakdown, setFlexFoodBreakdown] = useState(() => createDefaultFoodBreakdown(foodOptions, 2));
   const [notes, setNotes] = useState("");
   const [utr, setUtr] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [savedBooking, setSavedBooking] = useState(null);
 
-  const guestCount = normalizeEventGuests(guests);
-  const activeFoodBreakdown = foodOptions.length > 0
-    ? reconcileFoodBreakdown(foodBreakdown, foodOptions, guestCount)
+  const passBill = usePassPricing ? computeEventPassBill(passSelection, passTiers) : null;
+  const guestCount = usePassPricing
+    ? passBill.guests
+    : normalizeEventGuests(guests);
+  const foodTargetGuests = usePassPricing ? passBill.flexGuests : guestCount;
+  const activeFlexFoodBreakdown = foodOptions.length > 0 && foodTargetGuests > 0
+    ? reconcileFoodBreakdown(usePassPricing ? flexFoodBreakdown : foodBreakdown, foodOptions, foodTargetGuests)
     : {};
-  const assignedFoodGuests = sumFoodBreakdown(activeFoodBreakdown);
-  const remainingFoodGuests = Math.max(0, guestCount - assignedFoodGuests);
-  const foodSummaryText = foodOptions.length > 0
-    ? formatFoodPreferenceBreakdown(activeFoodBreakdown, foodOptions)
-    : "";
+  const activeFoodBreakdown = usePassPricing
+    ? mergeFoodBreakdowns(passBill.fixedFoodBreakdown, activeFlexFoodBreakdown)
+    : activeFlexFoodBreakdown;
+  const assignedFoodGuests = sumFoodBreakdown(activeFlexFoodBreakdown);
+  const remainingFoodGuests = Math.max(0, foodTargetGuests - assignedFoodGuests);
+  const foodSummaryText = formatFoodPreferenceBreakdown(activeFoodBreakdown, foodOptions);
+
+  const updatePassQty = (tierId, nextQty) => {
+    const clamped = Math.max(0, Math.min(50, Math.floor(Number(nextQty) || 0)));
+    setPassSelection((prev) => {
+      const next = { ...prev };
+      if (clamped > 0) next[tierId] = clamped;
+      else delete next[tierId];
+      const nextFlexGuests = computeEventPassBill(next, passTiers).flexGuests;
+      if (foodOptions.length > 0 && nextFlexGuests > 0) {
+        setFlexFoodBreakdown((prevFood) => {
+          const clean = sanitizeFoodBreakdown(prevFood, foodOptions);
+          if (sumFoodBreakdown(clean) === 0) return createDefaultFoodBreakdown(foodOptions, nextFlexGuests);
+          return reconcileFoodBreakdown(clean, foodOptions, nextFlexGuests);
+        });
+      }
+      return next;
+    });
+  };
 
   const updateGuestsAndFood = (rawNext, commitNormalized = false) => {
     const prevCount = normalizeEventGuests(guests);
@@ -113,11 +146,14 @@ export default function EventBookingModal({
     };
   };
 
-  const bill = computeEventBill({ pricePerGuest: event?.pricePerGuest, guests });
-  const venueAdvance = computeVenueAdvance({ event, totalAmount: bill.totalAmount, guests: bill.guests });
+  const bill = usePassPricing
+    ? { pricePerGuest: 0, guests: passBill.guests, totalAmount: passBill.totalAmount }
+    : computeEventBill({ pricePerGuest: event?.pricePerGuest, guests });
+  const passSummaryText = usePassPricing ? formatPassSummary(passSelection, passTiers) : "";
+  const venueAdvance = computeVenueAdvance({ event, totalAmount: bill.totalAmount, guests: bill.guests || 1 });
   const upiId = restaurant?.upiId || "";
-  const requiresVenueAdvance = Boolean(upiId) && venueAdvance.required && venueAdvance.advanceAmount < bill.totalAmount;
-  const fullPaymentRequired = Boolean(upiId) && venueAdvance.required && venueAdvance.advanceAmount >= bill.totalAmount;
+  const requiresVenueAdvance = Boolean(upiId) && bill.totalAmount > 0 && venueAdvance.required && venueAdvance.advanceAmount < bill.totalAmount;
+  const fullPaymentRequired = Boolean(upiId) && bill.totalAmount > 0 && venueAdvance.required && venueAdvance.advanceAmount >= bill.totalAmount;
   const savedPayAmounts = savedBooking ? getBookingPaymentAmounts(savedBooking) : null;
   const upiPayAmount = savedPayAmounts ? savedPayAmounts.payNowAmount : 0;
   const upiUrl = savedBooking
@@ -140,8 +176,17 @@ export default function EventBookingModal({
       onToast?.("⚠️ Valid 10-digit phone number enter karein", "error");
       return;
     }
-    if (foodOptions.length > 0 && assignedFoodGuests !== bill.guests) {
-      onToast?.(`⚠️ Sabhi ${bill.guests} guests ki food preference select karein (${assignedFoodGuests}/${bill.guests} selected)`, "error");
+    if (usePassPricing && passBill.totalPasses <= 0) {
+      onToast?.("⚠️ Kam se kam 1 entry pass select karein", "error");
+      return;
+    }
+    if (foodOptions.length > 0 && foodTargetGuests > 0 && assignedFoodGuests !== foodTargetGuests) {
+      onToast?.(
+        usePassPricing
+          ? `⚠️ Couple entry ke sabhi ${foodTargetGuests} guests ki food preference select karein (${assignedFoodGuests}/${foodTargetGuests})`
+          : `⚠️ Sabhi ${bill.guests} guests ki food preference select karein (${assignedFoodGuests}/${bill.guests} selected)`,
+        "error",
+      );
       return;
     }
 
@@ -159,23 +204,28 @@ export default function EventBookingModal({
       date: event?.date || new Date().toISOString().slice(0, 10),
       time: String(time || event?.time || "08:00 PM").slice(0, 20),
       guests: bill.guests,
-      table: null,
-      pricePerGuest: bill.pricePerGuest,
       totalAmount: bill.totalAmount,
       paymentMethod: wantVenueAdvance ? "venue_advance" : (wantFullUpi ? "upi" : "venue"),
       paymentStatus: wantVenueAdvance
         ? "advance_pending"
         : (wantFullUpi ? "payment_initiated" : "pay_at_venue"),
-      notes: String(notes || "").trim().slice(0, 200),
       status: "pending",
       createdAt: Date.now(),
     };
+    const cleanNotes = String(notes || "").trim().slice(0, 200);
+    if (cleanNotes) payload.notes = cleanNotes;
+    if (usePassPricing) {
+      payload.passSummary = passSummaryText.slice(0, 140);
+      payload.passBreakdown = { ...passBill.selection };
+    } else {
+      payload.pricePerGuest = bill.pricePerGuest;
+    }
     if (wantVenueAdvance) {
       payload.advanceAmount = venueAdvance.advanceAmount;
     }
-    if (foodOptions.length > 0 && foodSummaryText) {
+    if (foodSummaryText && Object.keys(activeFoodBreakdown).length > 0) {
       payload.foodPreference = foodSummaryText.slice(0, 120);
-      payload.foodPreferenceBreakdown = sanitizeFoodBreakdown(activeFoodBreakdown, foodOptions);
+      payload.foodPreferenceBreakdown = activeFoodBreakdown;
     }
 
     setSubmitting(true);
@@ -323,54 +373,148 @@ export default function EventBookingModal({
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            <div>
-              <label style={labelStyle}>Guests / Passes *</label>
-              <div style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
-                <button
-                  type="button"
-                  onClick={() => updateGuestsAndFood(Number(guests) - 1, true)}
-                  style={{ width: 38, height: 42, border: 0, background: "#F3F4F6", fontSize: 18, fontWeight: 800, cursor: "pointer", color: "#111827" }}
-                >
-                  −
-                </button>
+          {usePassPricing ? (
+            <>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                  <label style={{ ...labelStyle, marginBottom: 0 }}>🎟️ Select Entry Passes *</label>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: guestCount > 0 ? "#15803D" : "#B45309", background: guestCount > 0 ? "#DCFCE7" : "#FEF3C7", padding: "2px 8px", borderRadius: 999 }}>
+                    {guestCount > 0 ? `${guestCount} guest${guestCount > 1 ? "s" : ""} total` : "Select pass"}
+                  </span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {passTiers.map((tier) => {
+                    const qty = passBill.selection[tier.id] || 0;
+                    const { accent, tint } = getFoodAccent(tier.foodType || tier.label);
+                    return (
+                      <div
+                        key={tier.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          padding: "10px 12px",
+                          borderRadius: 13,
+                          border: `1.5px solid ${qty > 0 ? accent : "#E5E7EB"}`,
+                          background: qty > 0 ? tint : "#FFFFFF",
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            {tier.foodType && (
+                              <span
+                                style={{
+                                  width: 11,
+                                  height: 11,
+                                  borderRadius: 3,
+                                  border: `1.5px solid ${accent}`,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  background: "#fff",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <span style={{ width: 5, height: 5, borderRadius: "50%", background: accent }} />
+                              </span>
+                            )}
+                            <span style={{ fontSize: 13.5, fontWeight: 800, color: "#111827" }}>
+                              {tier.label}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: qty > 0 ? accent : "#6B7280", marginTop: 2 }}>
+                            ₹{tier.price} {tier.guests > 1 ? `· ${tier.guests} Guests` : "· 1 Guest"}
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 10, overflow: "hidden", background: "#FFFFFF", flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            aria-label={`Decrease ${tier.label}`}
+                            disabled={qty <= 0}
+                            onClick={() => updatePassQty(tier.id, qty - 1)}
+                            style={{ width: 34, height: 36, border: 0, background: qty <= 0 ? "#F3F4F6" : "#FFFFFF", color: qty <= 0 ? "#9CA3AF" : "#111827", fontSize: 18, fontWeight: 800, cursor: qty <= 0 ? "not-allowed" : "pointer" }}
+                          >
+                            −
+                          </button>
+                          <span style={{ width: 32, textAlign: "center", fontSize: 14, fontWeight: 800, color: "#111827" }}>
+                            {qty}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Increase ${tier.label}`}
+                            onClick={() => updatePassQty(tier.id, qty + 1)}
+                            style={{ width: 34, height: 36, border: 0, background: "#FFFFFF", color: "#111827", fontSize: 18, fontWeight: 800, cursor: "pointer" }}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <label style={labelStyle}>Arrival Time</label>
                 <input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={guests}
-                  onChange={(e) => updateGuestsAndFood(e.target.value, false)}
-                  onBlur={() => updateGuestsAndFood(guests, true)}
-                  style={{ width: "100%", textAlign: "center", border: 0, outline: "none", fontSize: 15, fontWeight: 800, color: "#111827" }}
+                  type="text"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  placeholder="08:00 PM"
+                  style={fieldStyle}
                 />
-                <button
-                  type="button"
-                  onClick={() => updateGuestsAndFood(Number(guests) + 1, true)}
-                  style={{ width: 38, height: 42, border: 0, background: "#F3F4F6", fontSize: 18, fontWeight: 800, cursor: "pointer", color: "#111827" }}
-                >
-                  +
-                </button>
+              </div>
+            </>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <div>
+                <label style={labelStyle}>Guests / Passes *</label>
+                <div style={{ display: "flex", alignItems: "center", border: "1px solid #D1D5DB", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
+                  <button
+                    type="button"
+                    onClick={() => updateGuestsAndFood(Number(guests) - 1, true)}
+                    style={{ width: 38, height: 42, border: 0, background: "#F3F4F6", fontSize: 18, fontWeight: 800, cursor: "pointer", color: "#111827" }}
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={guests}
+                    onChange={(e) => updateGuestsAndFood(e.target.value, false)}
+                    onBlur={() => updateGuestsAndFood(guests, true)}
+                    style={{ width: "100%", textAlign: "center", border: 0, outline: "none", fontSize: 15, fontWeight: 800, color: "#111827" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => updateGuestsAndFood(Number(guests) + 1, true)}
+                    style={{ width: 38, height: 42, border: 0, background: "#F3F4F6", fontSize: 18, fontWeight: 800, cursor: "pointer", color: "#111827" }}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label style={labelStyle}>Arrival Time</label>
+                <input
+                  type="text"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  placeholder="08:00 PM"
+                  style={fieldStyle}
+                />
               </div>
             </div>
-            <div>
-              <label style={labelStyle}>Arrival Time</label>
-              <input
-                type="text"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                placeholder="08:00 PM"
-                style={fieldStyle}
-              />
-            </div>
-          </div>
+          )}
 
-          {foodOptions.length > 0 && (
+          {foodOptions.length > 0 && foodTargetGuests > 0 && (
             <div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
                 <label style={{ ...labelStyle, marginBottom: 0 }}>
-                  🍽️ Food Preference {guestCount > 1 ? "(per guest)" : ""}
+                  🍽️ {usePassPricing ? "Couple Entry Food Preference" : `Food Preference ${guestCount > 1 ? "(per guest)" : ""}`}
                 </label>
-                {guestCount > 1 && foodOptions.length > 1 && (
+                {foodTargetGuests > 1 && foodOptions.length > 1 && (
                   <span
                     style={{
                       fontSize: 11,
@@ -382,22 +526,22 @@ export default function EventBookingModal({
                     }}
                   >
                     {remainingFoodGuests === 0
-                      ? `✓ ${assignedFoodGuests}/${guestCount} selected`
-                      : `${remainingFoodGuests} baaki (${assignedFoodGuests}/${guestCount})`}
+                      ? `✓ ${assignedFoodGuests}/${foodTargetGuests} selected`
+                      : `${remainingFoodGuests} baaki (${assignedFoodGuests}/${foodTargetGuests})`}
                   </span>
                 )}
               </div>
 
-              {guestCount === 1 || foodOptions.length === 1 ? (
+              {foodTargetGuests === 1 || foodOptions.length === 1 ? (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
                   {foodOptions.map((opt) => {
-                    const active = (activeFoodBreakdown[opt] || 0) > 0;
+                    const active = (activeFlexFoodBreakdown[opt] || 0) > 0;
                     const { accent, tint } = getFoodAccent(opt);
                     return (
                       <button
                         key={opt}
                         type="button"
-                        onClick={() => setFoodBreakdown({ [opt]: guestCount })}
+                        onClick={() => (usePassPricing ? setFlexFoodBreakdown({ [opt]: foodTargetGuests }) : setFoodBreakdown({ [opt]: foodTargetGuests }))}
                         style={{
                           padding: "8px 13px",
                           borderRadius: 999,
@@ -418,9 +562,10 @@ export default function EventBookingModal({
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 7, background: "#F9FAFB", border: "1px solid #E5E7EB", borderRadius: 12, padding: 9 }}>
                   {foodOptions.map((opt) => {
-                    const count = activeFoodBreakdown[opt] || 0;
+                    const count = activeFlexFoodBreakdown[opt] || 0;
                     const maxForOpt = count + remainingFoodGuests;
                     const { accent, tint } = getFoodAccent(opt);
+                    const setTargetFood = usePassPricing ? setFlexFoodBreakdown : setFoodBreakdown;
                     return (
                       <div
                         key={opt}
@@ -454,10 +599,10 @@ export default function EventBookingModal({
                           <span style={{ fontSize: 13, fontWeight: 800, color: count > 0 ? accent : "#1F2937" }}>
                             {opt}
                           </span>
-                          {count !== guestCount && (
+                          {count !== foodTargetGuests && (
                             <button
                               type="button"
-                              onClick={() => setFoodBreakdown({ [opt]: guestCount })}
+                              onClick={() => setTargetFood({ [opt]: foodTargetGuests })}
                               style={{
                                 padding: "2px 7px",
                                 borderRadius: 999,
@@ -470,7 +615,7 @@ export default function EventBookingModal({
                                 fontFamily: "inherit",
                               }}
                             >
-                              All {guestCount}
+                              All {foodTargetGuests}
                             </button>
                           )}
                         </div>
@@ -479,7 +624,7 @@ export default function EventBookingModal({
                             type="button"
                             aria-label={`Decrease ${opt}`}
                             disabled={count <= 0}
-                            onClick={() => setFoodBreakdown((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, count - 1, guestCount))}
+                            onClick={() => setTargetFood((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, count - 1, foodTargetGuests))}
                             style={{
                               width: 32,
                               height: 32,
@@ -501,7 +646,7 @@ export default function EventBookingModal({
                             value={count}
                             onChange={(e) => {
                               const raw = e.target.value === "" ? 0 : Number(e.target.value);
-                              setFoodBreakdown((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, raw, guestCount));
+                              setTargetFood((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, raw, foodTargetGuests));
                             }}
                             style={{ width: 38, height: 32, textAlign: "center", border: 0, outline: "none", fontSize: 13.5, fontWeight: 800, color: "#111827", background: "#fff" }}
                           />
@@ -509,7 +654,7 @@ export default function EventBookingModal({
                             type="button"
                             aria-label={`Increase ${opt}`}
                             disabled={remainingFoodGuests <= 0}
-                            onClick={() => setFoodBreakdown((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, count + 1, guestCount))}
+                            onClick={() => setTargetFood((prev) => adjustFoodBreakdownOption(prev, foodOptions, opt, count + 1, foodTargetGuests))}
                             style={{
                               width: 32,
                               height: 32,
@@ -529,7 +674,7 @@ export default function EventBookingModal({
                   })}
                   {foodSummaryText && (
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: remainingFoodGuests === 0 ? "#15803D" : "#4B5563", padding: "2px 4px 0" }}>
-                      Selected: {foodSummaryText}
+                      Meal Split: {foodSummaryText}
                     </div>
                   )}
                 </div>
@@ -559,10 +704,25 @@ export default function EventBookingModal({
             <div style={{ fontSize: 11.5, fontWeight: 800, color: "#9A3412", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 6 }}>
               🧾 Event Bill Summary
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "#374151" }}>
-              <span>{bill.pricePerGuest > 0 ? `₹${bill.pricePerGuest} × ${bill.guests} guest${bill.guests > 1 ? "s" : ""}` : `${bill.guests} Free Pass${bill.guests > 1 ? "es" : ""}`}</span>
-              <span style={{ fontWeight: 700 }}>₹{bill.totalAmount}</span>
-            </div>
+            {usePassPricing ? (
+              passBill.lines.length === 0 ? (
+                <div style={{ fontSize: 12.5, color: "#6B7280" }}>Koi pass select nahi kiya hai</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  {passBill.lines.map((l) => (
+                    <div key={l.id} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "#374151" }}>
+                      <span>{l.qty}× {l.label} (₹{l.price})</span>
+                      <span style={{ fontWeight: 700 }}>₹{l.lineAmount}</span>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : (
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "#374151" }}>
+                <span>{bill.pricePerGuest > 0 ? `₹${bill.pricePerGuest} × ${bill.guests} guest${bill.guests > 1 ? "s" : ""}` : `${bill.guests} Free Pass${bill.guests > 1 ? "es" : ""}`}</span>
+                <span style={{ fontWeight: 700 }}>₹{bill.totalAmount}</span>
+              </div>
+            )}
             <div style={{ height: 1, background: "#FED7AA", margin: "8px 0" }} />
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 16, fontWeight: 800, color: "#111827" }}>
               <span>Total Payable</span>
@@ -720,6 +880,12 @@ export default function EventBookingModal({
           <div style={{ fontSize: 13, color: "#4B5563", lineHeight: 1.5 }}>
             <strong>{savedBooking.eventTitle}</strong><br />
             {savedBooking.name} · {savedBooking.guests} guests · ₹{savedBooking.totalAmount}<br />
+            {savedBooking.passSummary && (
+              <>
+                <span style={{ color: "#1F2937", fontWeight: 700 }}>🎟️ {savedBooking.passSummary}</span>
+                <br />
+              </>
+            )}
             {savedPayAmounts?.isVenueAdvance && (
               <>
                 <span style={{ color: "#9A3412", fontWeight: 700 }}>

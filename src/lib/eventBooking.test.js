@@ -7,16 +7,22 @@ import {
   buildEventUpiUrl,
   buildEventWhatsAppText,
   computeEventBill,
+  computeEventPassBill,
   computeVenueAdvance,
   createDefaultFoodBreakdown,
+  DEFAULT_EVENT_PASS_TIERS,
   DEFAULT_FEATURED_EVENT,
   EVENT_BOOKINGS_STORAGE_KEY,
+  formatEventPriceSummary,
   formatFoodPreferenceBreakdown,
+  formatPassSummary,
   getBookingPaymentAmounts,
   getEventBookingShareUrl,
   isDirectEventBookingUrl,
   loadSavedBookings,
+  mergeFoodBreakdowns,
   normalizeEventGuests,
+  normalizeEventPassTiers,
   normalizeFeaturedEvent,
   parseFoodPreferenceOptions,
   reconcileFoodBreakdown,
@@ -336,9 +342,76 @@ describe("eventBooking helpers", () => {
       date: "2026-12-31",
       time: "08:00 PM",
       pricePerGuest: 499,
+      passPricingEnabled: false,
     }, url);
     expect(msg).toContain("New Year Eve Party");
     expect(msg).toContain("₹499/guest");
     expect(msg).toContain("https://eatndpark.vercel.app/event");
+  });
+
+  test("supports tiered pass pricing for Solo Veg (699), Solo Non-Veg (799), and Couple (1199)", async () => {
+    expect(DEFAULT_EVENT_PASS_TIERS.map((t) => [t.id, t.price, t.guests])).toEqual([
+      ["solo_veg", 699, 1],
+      ["solo_nonveg", 799, 1],
+      ["couple", 1199, 2],
+    ]);
+
+    // Legacy Firestore doc without passTiers upgrades to default pass pricing
+    const ev = normalizeFeaturedEvent({ enabled: true, title: "NYE Party", pricePerGuest: 499 });
+    expect(ev.passPricingEnabled).toBe(true);
+    expect(normalizeEventPassTiers(ev.passTiers)).toHaveLength(3);
+    expect(formatEventPriceSummary(ev)).toContain("₹699");
+    expect(formatEventPriceSummary(ev)).toContain("₹799");
+    expect(formatEventPriceSummary(ev)).toContain("₹1199");
+
+    const passBill = computeEventPassBill(
+      { solo_veg: 1, solo_nonveg: 1, couple: 1 },
+      ev.passTiers,
+    );
+    expect(passBill.totalPasses).toBe(3);
+    expect(passBill.guests).toBe(4);
+    expect(passBill.totalAmount).toBe(699 + 799 + 1199);
+    expect(passBill.fixedFoodBreakdown).toEqual({ Veg: 1, "Non-Veg": 1 });
+    expect(passBill.flexGuests).toBe(2);
+
+    const summary = formatPassSummary(passBill.selection, ev.passTiers);
+    expect(summary).toBe("1× Solo Entry (Veg), 1× Solo Entry (Non-Veg), 1× Couple Entry");
+
+    const combinedFood = mergeFoodBreakdowns(passBill.fixedFoodBreakdown, { Veg: 1, "Non-Veg": 1 });
+    expect(combinedFood).toEqual({ Veg: 2, "Non-Veg": 2 });
+
+    const shareMsg = buildEventShareMessage(ev, "https://eatndpark.vercel.app/event");
+    expect(shareMsg).toContain("Solo Entry (Veg): ₹699");
+    expect(shareMsg).toContain("Solo Entry (Non-Veg): ₹799");
+    expect(shareMsg).toContain("Couple Entry: ₹1199");
+
+    const booking = {
+      id: "ev_tiers_1",
+      type: "event",
+      eventTitle: "NYE Party",
+      name: "Rahul",
+      phone: "9876543210",
+      date: "2026-12-31",
+      time: "08:00 PM",
+      guests: passBill.guests,
+      totalAmount: passBill.totalAmount,
+      passSummary: summary,
+      passBreakdown: passBill.selection,
+      foodPreference: formatFoodPreferenceBreakdown(combinedFood, ["Veg", "Non-Veg", "Both"]),
+      foodPreferenceBreakdown: combinedFood,
+      paymentMethod: "upi",
+      paymentStatus: "payment_initiated",
+      status: "pending",
+      createdAt: 1700000000000,
+    };
+    const waText = buildEventWhatsAppText(booking, "UTR9988");
+    expect(waText).toContain("Passes: 1× Solo Entry (Veg), 1× Solo Entry (Non-Veg), 1× Couple Entry");
+    expect(waText).toContain("Total Bill: *₹2697*");
+
+    const pdfText = await buildBookingReceiptPdf(booking).text();
+    expect(pdfText).toContain("Passes");
+    expect(pdfText).toContain("Solo Entry \\(Veg\\)");
+    expect(pdfText).toContain("Entry Passes \\(4 guests\\)");
+    expect(pdfText).toContain("Rs. 2697");
   });
 });

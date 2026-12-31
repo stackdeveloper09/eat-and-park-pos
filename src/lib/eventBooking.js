@@ -8,6 +8,12 @@ export const DEFAULT_FOOD_PREFERENCE_PRESETS = [
   "Kids Menu",
 ];
 
+export const DEFAULT_EVENT_PASS_TIERS = [
+  { id: "solo_veg", label: "Solo Entry (Veg)", price: 699, guests: 1, foodType: "Veg" },
+  { id: "solo_nonveg", label: "Solo Entry (Non-Veg)", price: 799, guests: 1, foodType: "Non-Veg" },
+  { id: "couple", label: "Couple Entry", price: 1199, guests: 2, foodType: "" },
+];
+
 export const DEFAULT_FEATURED_EVENT = {
   enabled: false,
   id: "ny-eve-2026",
@@ -16,7 +22,9 @@ export const DEFAULT_FEATURED_EVENT = {
   badge: "TONIGHT'S EVENT",
   date: "2026-12-31",
   time: "08:00 PM",
-  pricePerGuest: 499,
+  pricePerGuest: 699,
+  passPricingEnabled: true,
+  passTiers: DEFAULT_EVENT_PASS_TIERS,
   ctaLabel: "Book Now",
   note: "Limited seats · Pay via UPI or at venue to confirm",
   foodPreferenceEnabled: true,
@@ -51,12 +59,43 @@ export function parseFoodPreferenceOptions(raw) {
   return out;
 }
 
+export function normalizeEventPassTiers(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return DEFAULT_EVENT_PASS_TIERS.map((t) => ({ ...t }));
+  }
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    const rawId = String(item.id || `pass_${i + 1}`).trim().toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 32);
+    const id = rawId || `pass_${i + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const label = cleanText(item.label, `Pass ${i + 1}`, 48);
+    const parsedPrice = Number(item.price);
+    const price = Number.isFinite(parsedPrice) && parsedPrice >= 0
+      ? Math.min(100000, Math.round(parsedPrice))
+      : 0;
+    const parsedGuests = Math.floor(Number(item.guests));
+    const guests = Number.isFinite(parsedGuests) && parsedGuests >= 1
+      ? Math.min(20, parsedGuests)
+      : 1;
+    const foodType = String(item.foodType ?? "").trim().slice(0, 32);
+    out.push({ id, label, price, guests, foodType });
+    if (out.length >= 6) break;
+  }
+  return out.length > 0 ? out : DEFAULT_EVENT_PASS_TIERS.map((t) => ({ ...t }));
+}
+
 export function normalizeFeaturedEvent(raw) {
-  if (!raw || typeof raw !== "object") return { ...DEFAULT_FEATURED_EVENT };
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_FEATURED_EVENT, passTiers: DEFAULT_EVENT_PASS_TIERS.map((t) => ({ ...t })) };
   const parsedPrice = Number(raw.pricePerGuest);
   const pricePerGuest = Number.isFinite(parsedPrice) && parsedPrice >= 0
     ? Math.min(100000, Math.round(parsedPrice))
     : DEFAULT_FEATURED_EVENT.pricePerGuest;
+  const passPricingEnabled = raw.passPricingEnabled !== false;
+  const passTiers = normalizeEventPassTiers(raw.passTiers);
   const foodPreferenceEnabled = raw.foodPreferenceEnabled !== false;
   const rawOptions = raw.foodPreferenceOptions !== undefined
     ? String(raw.foodPreferenceOptions ?? "").trim()
@@ -79,6 +118,8 @@ export function normalizeFeaturedEvent(raw) {
     date: cleanText(raw.date, DEFAULT_FEATURED_EVENT.date, 20),
     time: cleanText(raw.time, DEFAULT_FEATURED_EVENT.time, 20),
     pricePerGuest,
+    passPricingEnabled,
+    passTiers,
     ctaLabel: cleanText(raw.ctaLabel, DEFAULT_FEATURED_EVENT.ctaLabel, 24),
     note: cleanText(raw.note, DEFAULT_FEATURED_EVENT.note, 140),
     foodPreferenceEnabled,
@@ -224,6 +265,89 @@ export function computeEventBill({ pricePerGuest, guests }) {
   };
 }
 
+export function sanitizePassSelection(selection, tiers = []) {
+  if (!selection || typeof selection !== "object") return {};
+  const list = normalizeEventPassTiers(tiers);
+  const allowed = new Set(list.map((t) => t.id));
+  const out = {};
+  for (const [id, rawQty] of Object.entries(selection)) {
+    if (!allowed.has(id)) continue;
+    const qty = Math.floor(Number(rawQty));
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    out[id] = Math.min(50, qty);
+  }
+  return out;
+}
+
+export function computeEventPassBill(selection, tiers = []) {
+  const list = normalizeEventPassTiers(tiers);
+  const clean = sanitizePassSelection(selection, list);
+  let totalAmount = 0;
+  let totalGuests = 0;
+  let totalPasses = 0;
+  let flexGuests = 0;
+  const fixedFoodBreakdown = {};
+  const lines = [];
+
+  for (const tier of list) {
+    const qty = clean[tier.id] || 0;
+    if (qty <= 0) continue;
+    const lineGuests = qty * tier.guests;
+    const lineAmount = qty * tier.price;
+    totalPasses += qty;
+    totalGuests += lineGuests;
+    totalAmount += lineAmount;
+    if (tier.foodType) {
+      fixedFoodBreakdown[tier.foodType] = (fixedFoodBreakdown[tier.foodType] || 0) + lineGuests;
+    } else {
+      flexGuests += lineGuests;
+    }
+    lines.push({ ...tier, qty, lineGuests, lineAmount });
+  }
+
+  return {
+    selection: clean,
+    lines,
+    totalPasses,
+    guests: totalGuests,
+    totalAmount,
+    fixedFoodBreakdown,
+    flexGuests,
+  };
+}
+
+export function formatPassSummary(selection, tiers = []) {
+  const { lines } = computeEventPassBill(selection, tiers);
+  if (lines.length === 0) return "";
+  return lines.map((l) => `${l.qty}× ${l.label}`).join(", ");
+}
+
+export function mergeFoodBreakdowns(...breakdowns) {
+  const out = {};
+  for (const b of breakdowns) {
+    if (!b || typeof b !== "object") continue;
+    for (const [key, raw] of Object.entries(b)) {
+      const n = Math.floor(Number(raw));
+      if (!Number.isFinite(n) || n <= 0) continue;
+      const k = String(key).trim().slice(0, 32);
+      if (!k) continue;
+      out[k] = (out[k] || 0) + n;
+    }
+  }
+  return out;
+}
+
+export function formatEventPriceSummary(event = {}) {
+  if (event?.passPricingEnabled !== false) {
+    const tiers = normalizeEventPassTiers(event?.passTiers);
+    return tiers
+      .map((t) => `${t.label.replace(/\s*Entry\s*/i, " ").replace(/\s+/g, " ").trim()} ₹${t.price}`)
+      .join(" · ");
+  }
+  const price = Number(event?.pricePerGuest) || 0;
+  return price > 0 ? `₹${price}/guest` : "Free Entry";
+}
+
 export function computeVenueAdvance({ event, totalAmount, guests }) {
   const total = Math.max(0, Math.round(Number(totalAmount) || 0));
   if (total <= 0) {
@@ -306,14 +430,22 @@ export function getEventBookingShareUrl(origin) {
 }
 
 export function buildEventShareMessage(event = {}, shareUrl = "") {
-  const price = Number(event?.pricePerGuest) || 0;
   const lines = [
     `🎉 *${event?.title || "Special Event"}*`,
   ];
   if (event?.subtitle) lines.push(event.subtitle);
   const when = [event?.date, event?.time].filter(Boolean).join(" · ");
   if (when) lines.push(`📅 ${when}`);
-  lines.push(price > 0 ? `🎟️ Entry: ₹${price}/guest` : "🎟️ Free Entry Pass");
+  if (event?.passPricingEnabled !== false) {
+    const tiers = normalizeEventPassTiers(event?.passTiers);
+    lines.push(`🎟️ Entry Passes:`);
+    for (const tier of tiers) {
+      lines.push(`• ${tier.label}: ₹${tier.price}${tier.guests > 1 ? ` (${tier.guests} guests)` : ""}`);
+    }
+  } else {
+    const price = Number(event?.pricePerGuest) || 0;
+    lines.push(price > 0 ? `🎟️ Entry: ₹${price}/guest` : "🎟️ Free Entry Pass");
+  }
   if (shareUrl) {
     lines.push("", `👉 Direct Book Now:`, shareUrl);
   }
@@ -352,10 +484,18 @@ export function buildEventWhatsAppText(booking, utr = "") {
   const foodPrefLabel = booking.foodPreference || formatFoodPreferenceBreakdown(booking.foodPreferenceBreakdown);
   if (foodPrefLabel) lines.push(`Food Preference: ${foodPrefLabel}`);
   if (isEvent) {
-    lines.push(
-      `Bill: ₹${Number(booking.pricePerGuest) || 0} x ${booking.guests} = *₹${Number(booking.totalAmount) || 0}*`,
-      `Payment: ${payLabel}`,
-    );
+    if (booking.passSummary) {
+      lines.push(
+        `Passes: ${booking.passSummary}`,
+        `Total Bill: *₹${Number(booking.totalAmount) || 0}*`,
+        `Payment: ${payLabel}`,
+      );
+    } else {
+      lines.push(
+        `Bill: ₹${Number(booking.pricePerGuest) || 0} x ${booking.guests} = *₹${Number(booking.totalAmount) || 0}*`,
+        `Payment: ${payLabel}`,
+      );
+    }
     if (payAmounts.isVenueAdvance && payAmounts.balanceAmount > 0) {
       lines.push(`Advance Now: ₹${payAmounts.advanceAmount} | Balance at Venue: ₹${payAmounts.balanceAmount}`);
     }
@@ -498,6 +638,9 @@ export function buildBookingReceiptPdf(booking = {}, restaurant = {}, opts = {})
   if (foodPrefLabel) {
     addRow("Food Preference", foodPrefLabel, true);
   }
+  if (isEvent && booking?.passSummary) {
+    addRow("Passes", booking.passSummary, true);
+  }
   if (booking?.notes) {
     addRow("Special Notes", booking.notes);
   }
@@ -525,9 +668,11 @@ export function buildBookingReceiptPdf(booking = {}, restaurant = {}, opts = {})
 
     text("BILL SUMMARY", 72, boxTop - 22, 10, true, 0.6, 0.2, 0.07);
     text(
-      pricePerGuest > 0
-        ? `Entry Charge (Rs. ${pricePerGuest} x ${guests} guest${guests > 1 ? "s" : ""})`
-        : `Free Event Pass (${guests} guest${guests > 1 ? "s" : ""})`,
+      booking?.passSummary
+        ? `Entry Passes (${guests} guest${guests > 1 ? "s" : ""})`
+        : pricePerGuest > 0
+          ? `Entry Charge (Rs. ${pricePerGuest} x ${guests} guest${guests > 1 ? "s" : ""})`
+          : `Free Event Pass (${guests} guest${guests > 1 ? "s" : ""})`,
       72,
       boxTop - 44,
       11,

@@ -6231,6 +6231,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                                 {b.name} · {b.guests} guest{Number(b.guests) > 1 ? "s" : ""}
                                 {b.foodPreference ? <span style={{ color: "#15803D", fontWeight: 700 }}> · 🍽️ {b.foodPreference}</span> : null}
                               </div>
+                              {b.passSummary && (
+                                <div style={{ fontSize: 11.5, fontWeight: 700, color: "#1F2937", marginTop: 3 }}>
+                                  🎟️ {b.passSummary}
+                                </div>
+                              )}
                               {payAmounts?.isVenueAdvance && (
                                 <div style={{ fontSize: 11.5, fontWeight: 700, color: "#9A3412", marginTop: 3 }}>
                                   Advance: ₹{payAmounts.advanceAmount} · Venue Balance: ₹{payAmounts.balanceAmount}

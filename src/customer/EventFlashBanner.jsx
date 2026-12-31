@@ -1,9 +1,10 @@
 import { memo } from "react";
+import { formatEventPriceSummary } from "../lib/eventBooking";
 
 const EventFlashBanner = memo(function EventFlashBanner({ event, onBookNow }) {
   if (!event || !event.enabled) return null;
 
-  const price = Number(event.pricePerGuest) || 0;
+  const priceSummary = formatEventPriceSummary(event);
 
   return (
     <div style={{ padding: "12px 14px 0" }}>
@@ -70,7 +71,7 @@ const EventFlashBanner = memo(function EventFlashBanner({ event, onBookNow }) {
             </div>
             <div style={{ marginTop: 5, display: "flex", flexWrap: "wrap", gap: 6, fontSize: 10.5, fontWeight: 700, color: "#FEF08A" }}>
               <span>📅 {event.date} · {event.time}</span>
-              <span>· {price > 0 ? `₹${price}/guest` : "Free Entry"}</span>
+              <span>· {priceSummary}</span>
             </div>
           </div>
 

@@ -8,6 +8,7 @@ import {
   formatFoodPreferenceBreakdown,
   getBookingPaymentAmounts,
   getEventBookingShareUrl,
+  normalizeEventPassTiers,
   normalizeFeaturedEvent,
   parseFoodPreferenceOptions,
 } from "../lib/eventBooking";
@@ -329,6 +330,96 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
               <input value={eventCfg.note} onChange={(e) => setEventCfg((p) => ({ ...p, note: e.target.value }))} style={inputStyle} />
             </div>
 
+            {/* Entry Pass Pricing Tiers */}
+            <div style={{ gridColumn: isMobile ? "auto" : "span 3", background: C.bg, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: C.ink }}>🎟️ Entry Pass Pricing Tiers</div>
+                  <div style={{ fontSize: 11, color: C.gray }}>
+                    Solo Veg (₹699), Solo Non-Veg (₹799), Couple Entry (₹1199) jaise alag-alag pass prices set karein.
+                  </div>
+                </div>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: C.ink, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={eventCfg.passPricingEnabled !== false}
+                    onChange={(e) => setEventCfg((p) => ({ ...p, passPricingEnabled: e.target.checked }))}
+                  />
+                  <span>Enable Pass Tiers</span>
+                </label>
+              </div>
+              {eventCfg.passPricingEnabled !== false && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {normalizeEventPassTiers(eventCfg.passTiers).map((tier, idx) => (
+                    <div
+                      key={tier.id}
+                      style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "2fr 1fr 0.8fr 1fr", gap: 8, alignItems: "end", background: C.card, border: `1px solid ${C.line}`, borderRadius: 10, padding: 8 }}
+                    >
+                      <div style={{ gridColumn: isMobile ? "span 2" : "auto" }}>
+                        <label style={labelStyle}>Pass Name</label>
+                        <input
+                          value={tier.label}
+                          onChange={(e) => {
+                            const list = normalizeEventPassTiers(eventCfg.passTiers);
+                            list[idx] = { ...list[idx], label: e.target.value };
+                            setEventCfg((p) => ({ ...p, passTiers: list }));
+                          }}
+                          style={inputStyle}
+                        />
+                      </div>
+                      <div>
+                        <label style={labelStyle}>Price (₹)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100000}
+                          value={tier.price}
+                          onChange={(e) => {
+                            const list = normalizeEventPassTiers(eventCfg.passTiers);
+                            list[idx] = { ...list[idx], price: e.target.value };
+                            setEventCfg((p) => ({ ...p, passTiers: list }));
+                          }}
+                          style={inputStyle}
+                        />
+                      </div>
+                      <div>
+                        <label style={labelStyle}>Guests</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={tier.guests}
+                          onChange={(e) => {
+                            const list = normalizeEventPassTiers(eventCfg.passTiers);
+                            list[idx] = { ...list[idx], guests: e.target.value };
+                            setEventCfg((p) => ({ ...p, passTiers: list }));
+                          }}
+                          style={inputStyle}
+                        />
+                      </div>
+                      <div style={{ gridColumn: isMobile ? "span 2" : "auto" }}>
+                        <label style={labelStyle}>Fixed Food Type</label>
+                        <select
+                          value={tier.foodType || ""}
+                          onChange={(e) => {
+                            const list = normalizeEventPassTiers(eventCfg.passTiers);
+                            list[idx] = { ...list[idx], foodType: e.target.value };
+                            setEventCfg((p) => ({ ...p, passTiers: list }));
+                          }}
+                          style={inputStyle}
+                        >
+                          <option value="">Guest chooses (Veg / Non-Veg)</option>
+                          <option value="Veg">Fixed: Veg</option>
+                          <option value="Non-Veg">Fixed: Non-Veg</option>
+                          <option value="Both">Fixed: Both</option>
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Food Preference Section */}
             <div style={{ gridColumn: isMobile ? "auto" : "span 3", background: C.bg, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
@@ -524,7 +615,7 @@ export default function StaffEventBookingsPanel({ db, bookings = [], isOwner = f
                   <div style={{ fontSize: 12, fontWeight: 800, color: C.ink, marginTop: 5 }}>
                     Bill: ₹{Number(b.totalAmount) || 0}
                     <span style={{ fontWeight: 600, color: C.gray, fontSize: 11 }}>
-                      {" "}({Number(b.pricePerGuest) > 0 ? `₹${b.pricePerGuest} × ${b.guests}` : "Free pass"})
+                      {" "}({b.passSummary ? b.passSummary : Number(b.pricePerGuest) > 0 ? `₹${b.pricePerGuest} × ${b.guests}` : "Free pass"})
                     </span>
                     {payAmounts.isVenueAdvance && (
                       <div style={{ fontSize: 11.5, fontWeight: 700, color: b.paymentStatus === "paid" ? C.green : C.amber, marginTop: 2 }}>
