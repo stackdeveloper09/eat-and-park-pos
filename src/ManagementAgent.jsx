@@ -90,8 +90,8 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
 
   const panelStyle = useMemo(() => ({
     position: "fixed",
-    left: isMobile ? 10 : 18,
-    right: "auto",
+    left: isMobile ? 10 : "auto",
+    right: isMobile ? "auto" : 18,
     bottom: isMobile ? (inBilling ? 210 : 76) : 18,
     zIndex: 1300,
     width: isMobile ? "min(420px, calc(100vw - 20px))" : 400,
@@ -298,9 +298,9 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
           onClick={() => setIsOpen(true)}
           style={{
             position: "fixed",
-            left: isMobile ? 10 : 12,
-            right: "auto",
-            bottom: isMobile ? (inBilling ? 210 : 74) : 12,
+            left: isMobile ? 10 : "auto",
+            right: isMobile ? "auto" : 18,
+            bottom: isMobile ? (inBilling ? 210 : 74) : 18,
             zIndex: 1100,
             width: isMobile ? 38 : 36,
             height: isMobile ? 38 : 36,

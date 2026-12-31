@@ -477,6 +477,8 @@ export async function updateSyncedVendorRequirementAndInventory({
     });
 
     const finalAmount = Number(receivedAmount);
+    const shouldPromoteToReceived = String(existing.status || "").trim().toLowerCase() === "partial"
+      && Number.isFinite(finalAmount);
     transaction.set(itemsRef, { list, updatedAt }, { merge: true });
     transaction.set(stateRef, {
       stock,
@@ -494,6 +496,7 @@ export async function updateSyncedVendorRequirementAndInventory({
       receivedItems: cleanItems,
       amount: finalAmount,
       receivedAmount: finalAmount,
+      ...(shouldPromoteToReceived ? { status: "Received" } : {}),
       free: free === true || finalAmount === 0,
       ...(note !== undefined ? { note: String(note || "").trim(), receivedNote: String(note || "").trim() } : {}),
       inventorySyncedItems: nextSyncedItems,

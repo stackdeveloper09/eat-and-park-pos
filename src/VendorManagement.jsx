@@ -1501,6 +1501,25 @@ export default function VendorManagement({
     }
   };
 
+  const markPartialRequirementReceived = async (entry) => {
+    if (!canManageVendorAccess || !entry?.id || entry.status !== "Partial") return;
+    const settledAmount = entry.receivedAmount != null
+      ? Number(entry.receivedAmount)
+      : Number(entry.amount) || 0;
+    try {
+      await updateDoc(doc(db, "vendorRequirements", entry.id), {
+        status: "Received",
+        amount: settledAmount,
+        receivedAmount: settledAmount,
+        markedReceivedAt: Date.now(),
+        markedReceivedBy: auth.currentUser?.uid || "",
+      });
+      showNotice("Marked as Received — no expected due remaining.");
+    } catch (error) {
+      showNotice(`Could not mark as Received: ${error.message}`, "error");
+    }
+  };
+
   const openRequirementEditor = (entry) => {
     const sourceItems = entry.syncedToInventory === true && Array.isArray(entry.receivedItems) && entry.receivedItems.length
       ? entry.receivedItems
@@ -3654,14 +3673,22 @@ export default function VendorManagement({
                 <div className="vendor-req-item-list">
                   {rowItems.map((item, idx) => {
                     const info = getUnitMismatchInfo(item, inventoryItems);
+                    const unitDiffers = info.matched
+                      && String(item.unit || "").trim().toLowerCase() !== String(info.inventoryUnit || "").trim().toLowerCase();
+                    const lineTotal = item.total != null && Number.isFinite(Number(item.total))
+                      ? Number(item.total)
+                      : item.unitPrice != null
+                        ? calculateRateTotal(item.quantity, item.unit, item.unitPrice, item.rateUnit || item.unit)
+                        : null;
                     return (
                       <div key={`${entry.id}-detail-${idx}`} className={`vendor-req-item-detail${!isSynced && info.mismatch ? " is-mismatch" : ""}`}>
                         <strong>{item.name}</strong>
                         <span>{item.quantity} {item.unit || ""}</span>
                         <span>{item.unitPrice == null ? "Rate optional" : `${money(item.unitPrice)} / ${item.rateUnit || item.unit}`}</span>
+                        {lineTotal != null && <span className="vendor-req-item-total">{money(lineTotal)}</span>}
                         {info.matched && (
                           <span className={`vendor-chip ${!isSynced && info.mismatch ? "vendor-chip-warn" : "vendor-chip-ok"}`}>
-                            Inv: {info.inventoryUnit}
+                            {unitDiffers && !info.mismatch ? `${item.unit || ""} → Inv: ${info.inventoryUnit}` : `Inv: ${info.inventoryUnit}`}
                           </span>
                         )}
                       </div>
@@ -3673,14 +3700,39 @@ export default function VendorManagement({
                 {entry.photo?.dataUrl && <img className="vendor-message-photo" src={entry.photo.dataUrl} alt="Stock requirement bill or slip" />}
                 {entry.vendorRemark && <div className="vendor-requirement-remark">Vendor: {entry.vendorRemark}</div>}
                 {entry.status === "Approved" && entry.receiptRequired === true && !isSynced && (
-                  <div>Expected due: {money(entry.amount)} · not included in current due</div>
+                  <div className="vendor-req-receipt-summary">
+                    <div className="vendor-req-receipt-stat is-due">
+                      <span>Expected due</span>
+                      <strong>{money(entry.amount)}</strong>
+                    </div>
+                    <span style={{ color: "#a89f99", fontSize: 11 }}>Not included in current due yet</span>
+                  </div>
                 )}
-                {["Received", "Partial"].includes(displayStatus) && <>
-                  <div>Received amount: {money(entry.receivedAmount ?? entry.amount)}</div>
-                  {entry.status === "Partial" && <div>Expected due remaining: {money(calculateVendorExpectedDue([entry]))}</div>}
-                  {entry.receivedNote && <div>Receipt note: {entry.receivedNote}</div>}
-                </>}
+                {["Received", "Partial"].includes(displayStatus) && (() => {
+                  const remainingDue = entry.status === "Partial" ? calculateVendorExpectedDue([entry]) : 0;
+                  return (
+                    <div className="vendor-req-receipt-summary">
+                      <div className="vendor-req-receipt-stat">
+                        <span>Received amount</span>
+                        <strong>{money(entry.receivedAmount ?? entry.amount)}</strong>
+                      </div>
+                      {entry.status === "Partial" && (
+                        <div className={`vendor-req-receipt-stat ${remainingDue > 0 ? "is-due" : "is-clear"}`}>
+                          <span>Expected due remaining</span>
+                          <strong>{money(remainingDue)}</strong>
+                        </div>
+                      )}
+                      {entry.receivedNote && <div className="vendor-req-receipt-note">Receipt note: {entry.receivedNote}</div>}
+                    </div>
+                  );
+                })()}
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  {canManageVendorAccess && entry.status === "Partial" && calculateVendorExpectedDue([entry]) <= 0 && (
+                    <button type="button" className={`${button} primary vendor-btn-sm vendor-btn-green`}
+                      onClick={() => void markPartialRequirementReceived(entry)}>
+                      Mark as Received
+                    </button>
+                  )}
                   {["Requested", "Pending Vendor Approval"].includes(entry.status) && (
                     <button type="button" className={`${button} danger vendor-btn-sm`}
                       disabled={cancellingRequirementId === entry.id}

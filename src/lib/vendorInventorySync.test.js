@@ -171,4 +171,26 @@ describe("vendor receipt inventory sync", () => {
       note: "Corrected quantity",
     });
   });
+
+  test("promotes a Partial synced entry to Received when edited with settled bill amount", async () => {
+    await saveVendorReceiptAndSyncInventory({ ...receipt, status: "Partial" });
+    expect(firestore.documents.get("vendorRequirements/req-1").status).toBe("Partial");
+
+    await expect(updateSyncedVendorRequirementAndInventory({
+      db: {},
+      requirementId: "req-1",
+      items: [{ name: "Flour", quantity: 2, unit: "kg", total: 120 }],
+      receivedAmount: 120,
+      note: "Settled",
+      updatedAt: 1760000010000,
+      updatedBy: "admin-1",
+      receivedDate: "2025-10-09",
+    })).resolves.toBe("updated");
+
+    expect(firestore.documents.get("vendorRequirements/req-1")).toMatchObject({
+      status: "Received",
+      amount: 120,
+      receivedAmount: 120,
+    });
+  });
 });
