@@ -6485,7 +6485,40 @@ function whatsappBill(order) {
   let phone = String(order.customer?.phone || order.duePhone || "").replace(/\D/g, "");
   if (phone.length < 10) phone = (window.prompt("Customer WhatsApp number (10 digit)?", "") || "").replace(/\D/g, "");
   if (phone.length < 10) return;
-  if (phone.length === 10) phone = "91" + phone;
+  const digits10 = phone.length === 12 && phone.startsWith("91")
+    ? phone.slice(2)
+    : phone.length === 11 && phone.startsWith("0")
+      ? phone.slice(1)
+      : phone.slice(-10);
+  if (/^[6-9]\d{9}$/.test(digits10)) {
+    const rawName = String(order.customer?.name || order.dueName || "").trim();
+    const cleanName = rawName && !/^walk[-\s]*in$/i.test(rawName) ? rawName.slice(0, 80) : "";
+    const subForDb = order.subtotal || (order.items || []).reduce((s, it) => s + it.price * it.qty, 0);
+    const totalForDb = Number(order.finalTotal ?? subForDb) || 0;
+    const now = Date.now();
+    const safeBillNo = String(order.id || "").slice(1, 9).toUpperCase() || "ORDER";
+    const customerRef = doc(db, "customers", digits10);
+    getDoc(customerRef)
+      .then((snap) => setDoc(customerRef, {
+        phone: digits10,
+        ...(cleanName ? { name: cleanName } : {}),
+        ...(!snap.exists() ? { createdAt: now } : {}),
+        source: "whatsapp_bill",
+        lastBillNo: safeBillNo,
+        lastOrderAmount: totalForDb,
+        lastOrderAt: now,
+        updatedAt: now,
+      }, { merge: true }))
+      .catch((err) => console.warn("Could not save WhatsApp bill customer:", err));
+    if (order.id) {
+      updateDoc(doc(db, "orders", order.id), {
+        "customer.phone": digits10,
+        ...(cleanName ? { "customer.name": cleanName } : {}),
+        updatedAt: now,
+      }).catch((err) => console.warn("Could not attach WhatsApp phone to order:", err));
+    }
+  }
+  const waPhone = digits10.length === 10 ? "91" + digits10 : phone;
   const lines = (order.items || []).flatMap(it => [
     `${it.qty} x ${it.name}${it.portion ? ` (${it.portion})` : ""} - Rs ${it.price * it.qty}`,
     ...(it.selectedAddons || []).map(addon => `   + ${addon?.name || "Add-on"}`),
@@ -6493,7 +6526,7 @@ function whatsappBill(order) {
   const sub = order.subtotal || (order.items || []).reduce((s, it) => s + it.price * it.qty, 0);
   const total = order.finalTotal || sub;
   const msg = `*${RESTAURANT.name}*\nBill #${order.id.slice(1,9).toUpperCase()}\n\n${lines}\n\n*Total: Rs ${total}*\n\nThank you! Visit again`;
-  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, "_blank");
+  window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`, "_blank");
 }
 
 function printSplitBills(order, selected) {

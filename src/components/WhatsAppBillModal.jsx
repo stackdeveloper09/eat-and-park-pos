@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { doc, getDoc, increment, setDoc } from "firebase/firestore";
+import { doc, getDoc, increment, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "../lib/stampRewards";
 import {
@@ -20,21 +20,30 @@ const initialPhoneFromOrder = (order) => {
   return cleaned.valid ? cleaned.digits : raw;
 };
 
+const initialNameFromOrder = (order) => {
+  const raw = String(order?.customer?.name || order?.dueName || "").trim();
+  return raw && !/^walk[-\s]*in$/i.test(raw) ? raw : "";
+};
+
 export default function WhatsAppBillModal({ C = {}, isMobile = false, order, onClose }) {
   const [phoneInput, setPhoneInput] = useState(() => initialPhoneFromOrder(order));
+  const [nameInput, setNameInput] = useState(() => initialNameFromOrder(order));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [whatsAppUrl, setWhatsAppUrl] = useState("");
   const receiptIdRef = useRef("");
   const receiptSavedRef = useRef(false);
+  const customerSavedPhoneRef = useRef("");
 
   useEffect(() => {
     setPhoneInput(initialPhoneFromOrder(order));
+    setNameInput(initialNameFromOrder(order));
     setError("");
     setSaving(false);
     setWhatsAppUrl("");
     receiptIdRef.current = createReceiptId();
     receiptSavedRef.current = false;
+    customerSavedPhoneRef.current = "";
   }, [order]);
 
   if (!order) return null;
@@ -117,38 +126,58 @@ export default function WhatsAppBillModal({ C = {}, isMobile = false, order, onC
       return;
     }
 
-    const rawName = String(order?.customer?.name || order?.dueName || "").trim();
-    const cleanName = rawName && !/^walk[-\s]*in$/i.test(rawName) ? rawName : "";
+    const rawName = String(nameInput || order?.customer?.name || order?.dueName || "").trim();
+    const cleanName = rawName && !/^walk[-\s]*in$/i.test(rawName) ? rawName.slice(0, 80) : "";
     const customerRef = doc(db, "customers", check.digits);
-    try {
-      const [customerSnap, rewardSettingsSnap] = await Promise.all([
-        getDoc(customerRef).catch(() => null),
-        getDoc(doc(db, "settings", "customerLoyalty")).catch(() => null),
-      ]);
-      const currentStamps = customerSnap?.exists() ? Number(customerSnap.data().stamps) || 0 : 0;
-      const threshold = normalizeStampRewardThreshold(
-        rewardSettingsSnap?.exists()
-          ? rewardSettingsSnap.data().stampRewardThreshold
-          : DEFAULT_STAMP_REWARD_THRESHOLD,
-      );
-      const nextStamps = currentStamps + 1;
-      void setDoc(
-        customerRef,
-        {
-          phone: check.digits,
-          ...(cleanName ? { name: cleanName } : {}),
-          lastOrderAmount: finalTotal,
-          lastOrderAt: Date.now(),
-          visitCount: increment(1),
-          stamps: increment(1),
-          rewardUnlocked: nextStamps >= threshold,
-          ...(nextStamps >= threshold ? { rewardRedeemed: false } : {}),
-          updatedAt: Date.now(),
-        },
-        { merge: true },
-      ).catch((err) => console.warn("Could not queue customer loyalty update:", err));
-    } catch (err) {
-      console.warn("Could not prepare customer loyalty update:", err);
+    const now = Date.now();
+    if (customerSavedPhoneRef.current !== check.digits) {
+      try {
+        const [customerSnap, rewardSettingsSnap] = await Promise.all([
+          getDoc(customerRef).catch(() => null),
+          getDoc(doc(db, "settings", "customerLoyalty")).catch(() => null),
+        ]);
+        const exists = customerSnap?.exists() === true;
+        const currentStamps = exists ? Number(customerSnap.data().stamps) || 0 : 0;
+        const threshold = normalizeStampRewardThreshold(
+          rewardSettingsSnap?.exists()
+            ? rewardSettingsSnap.data().stampRewardThreshold
+            : DEFAULT_STAMP_REWARD_THRESHOLD,
+        );
+        const nextStamps = currentStamps + 1;
+        await setDoc(
+          customerRef,
+          {
+            phone: check.digits,
+            ...(cleanName ? { name: cleanName } : {}),
+            ...(!exists ? { createdAt: now } : {}),
+            source: "whatsapp_bill",
+            lastBillNo: safeBillNo,
+            lastReceiptId: receiptId,
+            lastOrderAmount: finalTotal,
+            lastOrderAt: now,
+            totalSpent: increment(finalTotal),
+            visitCount: increment(1),
+            stamps: increment(1),
+            rewardUnlocked: nextStamps >= threshold,
+            ...(nextStamps >= threshold ? { rewardRedeemed: false } : {}),
+            updatedAt: now,
+          },
+          { merge: true },
+        );
+        customerSavedPhoneRef.current = check.digits;
+        if (billNo) {
+          updateDoc(doc(db, "orders", billNo), {
+            "customer.phone": check.digits,
+            ...(cleanName ? { "customer.name": cleanName } : {}),
+            updatedAt: now,
+          }).catch((orderErr) => console.warn("Could not attach phone to order:", orderErr));
+        }
+      } catch (err) {
+        console.error("Failed to save customer phone to database:", err);
+        setError("Customer number save nahi ho paaya. Connection check karke dobara try karein.");
+        setSaving(false);
+        return;
+      }
     }
 
     const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -300,6 +329,32 @@ export default function WhatsAppBillModal({ C = {}, isMobile = false, order, onC
               {error}
             </span>
           )}
+        </label>
+
+        <label style={{ display: "grid", gap: 6, fontSize: 12, fontWeight: 700, color: C.gray || "#cbd5e1" }}>
+          Customer Name (optional)
+          <input
+            type="text"
+            placeholder="e.g. Rahul Kumar"
+            value={nameInput}
+            onChange={(event) => setNameInput(event.target.value)}
+            maxLength={80}
+            style={{
+              width: "100%",
+              minWidth: 0,
+              padding: "10px 12px",
+              borderRadius: 10,
+              border: `1px solid ${C.line || "#2e3646"}`,
+              background: C.cardAlt || "#10141c",
+              color: C.ink || "#f5f7fb",
+              fontSize: 14,
+              fontWeight: 600,
+              boxSizing: "border-box",
+            }}
+          />
+          <span style={{ fontSize: 10.5, fontWeight: 500, color: C.gray || "#9ca3af" }}>
+            Ye number automatically Customers database mein save hoga.
+          </span>
         </label>
 
         {whatsAppUrl ? (
