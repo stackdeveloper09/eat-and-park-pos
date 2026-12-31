@@ -25,6 +25,7 @@ import {
   getSalaryAdvanceBreakdown,
   haversineDistanceMeters,
   isAttendanceLate,
+  isDateCountedInPayroll,
   isLateFineApplicable,
   isValidDateKey,
   LATE_FINE_PER_DAY,
@@ -426,15 +427,16 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     if (isAttendanceLate({ ...record, status: effective }, shift)) summary.late += 1;
     return summary;
   }, { present: 0, halfDay: 0, absent: 0, leave: 0, late: 0 });
-  const selectedPresentDays = selectedMonthRecords.reduce((total, record) => {
+  const selectedPayrollRecords = selectedMonthRecords.filter((record) => isDateCountedInPayroll(record.date));
+  const selectedPresentDays = selectedPayrollRecords.reduce((total, record) => {
     const shift = shifts[record.shiftId] || staffShift || null;
     const effective = resolveEffectiveStatus(record, shift);
     return total + (effective === "Paid Leave" ? 0 : attendanceDayValue(effective));
   }, 0);
-  const selectedPaidLeaveDays = selectedMonthRecords.filter((record) => (
+  const selectedPaidLeaveDays = selectedPayrollRecords.filter((record) => (
     resolveEffectiveStatus(record, shifts[record.shiftId] || staffShift || null) === "Paid Leave"
   )).length;
-  const selectedLateFineDays = selectedMonthRecords.filter((record) => (
+  const selectedLateFineDays = selectedPayrollRecords.filter((record) => (
     isLateFineApplicable(record, shifts[record.shiftId] || staffShift || null)
   )).length;
   const salaryMonthlyAmount = (() => {

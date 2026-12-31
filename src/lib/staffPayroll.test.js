@@ -11,6 +11,7 @@ import {
   getSalaryAdvanceDateRange,
   haversineDistanceMeters,
   isAttendanceLate,
+  isDateCountedInPayroll,
   isLateFineApplicable,
   LATE_FINE_PER_DAY,
   normalizeAttendanceRadiusMeters,
@@ -196,5 +197,36 @@ describe("staff salary", () => {
     [1000.33, 999, { paid: 999, balanceDue: 1 }],
   ])("treats a sub-₹0.50 payroll difference as settled (%s payable, %s paid)", (payable, paid, expected) => {
     expect(calculateSalaryBalance(payable, paid)).toEqual(expected);
+  });
+
+  test("excludes the 31st day from 30-day payroll while keeping earned leaves unchanged", () => {
+    expect(isDateCountedInPayroll("2026-12-01")).toBe(true);
+    expect(isDateCountedInPayroll("2026-12-30")).toBe(true);
+    expect(isDateCountedInPayroll("2026-12-31")).toBe(false);
+    expect(isDateCountedInPayroll("2026-02-28")).toBe(true);
+    expect(isDateCountedInPayroll("2026-02-29")).toBe(false);
+
+    // 24 Present + 5 Half Days (2.5) within Dec 1–30; Dec 31 ignored even if Present
+    const payrollDays = [
+      ...Array.from({ length: 24 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, "0")}`, status: "Present" })),
+      ...Array.from({ length: 5 }, (_, i) => ({ date: `2026-12-${String(i + 25).padStart(2, "0")}`, status: "Half Day" })),
+      { date: "2026-12-30", status: "Absent" },
+      { date: "2026-12-31", status: "Present" },
+    ];
+    const presentDays = payrollDays
+      .filter((entry) => isDateCountedInPayroll(entry.date))
+      .reduce((sum, entry) => sum + attendanceDayValue(entry.status), 0);
+    expect(presentDays).toBe(26.5);
+    expect(calculateStaffSalary({
+      monthlySalary: 30000,
+      presentDays,
+      totalApprovedAdvance: 0,
+    })).toMatchObject({
+      perDaySalary: 1000,
+      earnedLeaves: 3,
+      totalPaidDays: 29.5,
+      grossSalary: 29500,
+      finalPayable: 29500,
+    });
   });
 });

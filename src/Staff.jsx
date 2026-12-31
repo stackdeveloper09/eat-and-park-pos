@@ -27,6 +27,7 @@ import {
   daysInMonth,
   getAdvancePayrollMonth,
   isAttendanceLate,
+  isDateCountedInPayroll,
   isLateFineApplicable,
   isValidDateKey,
   LATE_FINE_PER_DAY,
@@ -881,6 +882,7 @@ export default function Staff({ C, isMobile }) {
     const stats = new Map();
     allAttendanceRecords.forEach((record) => {
       if (!record.date?.startsWith(`${month}-`)) return;
+      if (!isDateCountedInPayroll(record.date)) return;
       const staffId = resolveCanonicalStaffId(getStaffId(record));
       const current = stats.get(staffId) || {
         presentDays: 0,
@@ -3769,6 +3771,11 @@ export default function Staff({ C, isMobile }) {
                   )}
                   {payrollRow?.carryForwardIn > 0 && (
                     <div style={{ color: C.gold, fontSize: 12, marginTop: 8 }}>Previous month carry forward: {formatCurrency(payrollRow.carryForwardIn)}</div>
+                  )}
+                  {calendarCount > 30 && (
+                    <div style={{ color: C.gray, fontSize: 11, marginTop: 8 }}>
+                      Salary basis: Days 1–30 only (31st day is excluded from payroll; earned leaves unchanged).
+                    </div>
                   )}
 
                   <h4 style={{ color: C.ink, margin: "20px 0 8px" }}>Attendance calendar</h4>

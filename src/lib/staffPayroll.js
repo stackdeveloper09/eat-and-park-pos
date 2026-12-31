@@ -42,6 +42,14 @@ export function daysInMonth(monthKey) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+export const PAYROLL_CYCLE_MAX_DAY = 30;
+
+export function isDateCountedInPayroll(dateKey) {
+  if (!isValidDateKey(dateKey)) return false;
+  const day = Number(String(dateKey).slice(8, 10));
+  return day >= 1 && day <= PAYROLL_CYCLE_MAX_DAY;
+}
+
 export function isValidDateKey(dateKey) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey || "")) return false;
   const date = new Date(`${dateKey}T00:00:00Z`);
