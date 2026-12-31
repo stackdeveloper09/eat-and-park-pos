@@ -8852,6 +8852,19 @@ function BillingView({ C, isMobile, table, menu, orders, setOrders, cart, setCar
         duePaymentMode: existingOrder.duePaymentMode || existingOrder.payment || "cash",
         duePaymentSplit: existingOrder.duePaymentSplit || existingOrder.paymentSplit,
       });
+      const actualTenders = mode === "cash"
+        ? { cash: receivedCash, online: 0, card: 0 }
+        : mode === "upi"
+          ? { cash: 0, online: applied.preSettlementTotals.balance, card: 0 }
+          : mode === "card"
+            ? { cash: 0, online: 0, card: applied.preSettlementTotals.balance }
+            : { cash: splitAmounts.cash, online: splitAmounts.online, card: 0 };
+      const settledTenders = {
+        cash: priorTenders.cash + actualTenders.cash,
+        online: priorTenders.upi + actualTenders.online,
+        card: priorTenders.card + actualTenders.card,
+      };
+      const paidPatch = buildPaidPatch(existingOrder, mode, waiterName);
       // status "served" ka rule: buildPaidPatch (orderRules.js) - billing
       await updateDoc(doc(db, "orders", existingOrder.id), {
         ...paidPatch,

@@ -2,7 +2,7 @@ const RELOAD_FLAG = "ep_fs_recover_ts";
 const CHUNK_RELOAD_FLAG = "ep_chunk_recover_ts";
 const RELOAD_COOLDOWN_MS = 60_000;
 const FS_ERROR_PATTERN = /INTERNAL ASSERTION FAILED|isCorePipeline|getTargetData/i;
-const CHUNK_ERROR_PATTERN = /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk \d+ failed|ChunkLoadError|error loading dynamically imported module/i;
+const CHUNK_ERROR_PATTERN = /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk \d+ failed|ChunkLoadError|error loading dynamically imported module|reading 'default'/i;
 
 function getErrorMessage(err) {
   if (!err) return "";
@@ -58,7 +58,9 @@ async function wipeFirestoreIndexedDB() {
 
 export async function hardReloadWithFreshCache() {
   await clearAppCachesAndUpdateSW();
-  window.location.reload();
+  const url = new URL(window.location.href);
+  url.searchParams.set("_r", String(Date.now()));
+  window.location.replace(url.toString());
 }
 
 export async function tryRecover(err) {
@@ -109,7 +111,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("vite:preloadError", (e) => {
     e.preventDefault();
     showRuntimeBanner("Naya update load ho raha hai...");
-    tryRecover(e.payload || "Failed to fetch dynamically imported module");
+    void tryRecover(e.payload || "Failed to fetch dynamically imported module");
   });
   window.addEventListener("error", (e) => {
     const err = e.error || e.message;
