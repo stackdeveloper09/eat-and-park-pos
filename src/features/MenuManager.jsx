@@ -1927,7 +1927,8 @@ function MenuManagerInner({ C, isMobile, menu = [], onMenuUpdate, parcelMarkupEn
   );
 }
 
-function CustomerControlEditModal({ control, C, menu = [], customerConfig, onClose, onSaveConfig, onNotice }) {
+function CustomerControlEditModal({ control, C = {}, menu = [], customerConfig, onClose, onSaveConfig, onNotice }) {
+  const labelStyle = { display: "grid", gap: 5, color: C.gray || "#CBD5E1", fontSize: 11, fontWeight: 800 };
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState("");
