@@ -1,6 +1,7 @@
 import { memo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import StampPunchCard from "./StampPunchCard";
+import { DEFAULT_STAMP_REWARD_THRESHOLD } from "../lib/stampRewards";
 
 const TOP_UP_AMOUNTS = [100, 200, 500, 1000];
 
@@ -8,7 +9,7 @@ const WalletCreditsView = memo(function WalletCreditsView({
   balanceCoins = 0,
   tierName = "Bronze",
   stampCount = 0,
-  stampThreshold = 5,
+  stampThreshold = DEFAULT_STAMP_REWARD_THRESHOLD,
   stampRewardAvailable = false,
   isLoggedIn = true,
   coinLogs = [],

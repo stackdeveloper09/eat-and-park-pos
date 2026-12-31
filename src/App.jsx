@@ -55,7 +55,12 @@ import TableQrExperience from "./TableQrExperience";
 import SyncStatusBadge from "./components/SyncStatusBadge";
 import { STRUCTURED_CATEGORIES, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import { getMenuTableNumber } from "./lib/menuRoutes";
-import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "./lib/stampRewards";
+import {
+  DEFAULT_STAMP_REWARD_THRESHOLD,
+  normalizeStampRewardThreshold,
+  readCachedStampThreshold,
+  saveCachedStampThreshold,
+} from "./lib/stampRewards";
 import "./customer/customerUx.css";
 import CustomerHeroCard from "./customer/CustomerHeroCard";
 import DishDetailSheet from "./customer/DishDetailSheet";
@@ -3296,7 +3301,8 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
 
   const cartTotal = Math.max(0, subtotal - discountAmount) + deliveryFee;
   const [myLoyalty, setMyLoyalty] = useState(null);
-  const [stampRewardThreshold, setStampRewardThreshold] = useState(DEFAULT_STAMP_REWARD_THRESHOLD);
+  const [stampRewardThreshold, setStampRewardThreshold] = useState(() => readCachedStampThreshold());
+  const effectiveStampThreshold = stampRewardThreshold ?? DEFAULT_STAMP_REWARD_THRESHOLD;
   const [featuredEvent, setFeaturedEvent] = useState(DEFAULT_FEATURED_EVENT);
   const [featuredEventLoaded, setFeaturedEventLoaded] = useState(false);
   useEffect(() => {
@@ -3316,11 +3322,17 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
     const unsub = onSnapshot(
       doc(db, "settings", "customerLoyalty"),
       (snap) => {
-        setStampRewardThreshold(normalizeStampRewardThreshold(
-          snap.exists() ? snap.data().stampRewardThreshold : DEFAULT_STAMP_REWARD_THRESHOLD,
-        ));
+        if (snap.exists() && snap.data().stampRewardThreshold !== undefined) {
+          const next = normalizeStampRewardThreshold(snap.data().stampRewardThreshold);
+          setStampRewardThreshold(next);
+          saveCachedStampThreshold(next);
+        } else {
+          setStampRewardThreshold((prev) => prev ?? DEFAULT_STAMP_REWARD_THRESHOLD);
+        }
       },
-      () => {},
+      () => {
+        setStampRewardThreshold((prev) => prev ?? readCachedStampThreshold() ?? DEFAULT_STAMP_REWARD_THRESHOLD);
+      },
     );
     return () => unsub();
   }, []);
@@ -3366,7 +3378,7 @@ const subtotal = cartItems.reduce((s, [id, entry]) => {
   const activePhone = HX.cleanPhone(custPhone);
   const stampCount = Number(myLoyalty?.stamps) || 0;
   const stampRewardAvailable = !myLoyalty?.rewardRedeemed
-    && (myLoyalty?.rewardUnlocked || stampCount >= stampRewardThreshold);
+    && (myLoyalty?.rewardUnlocked || (stampRewardThreshold !== null && stampCount >= stampRewardThreshold));
   const activeUser = isLoggedIn ? (loyaltyUsers.find(u => HX.cleanPhone(u.phone || u.id) === activePhone) || myLoyalty) : null;
 
 // 👇 VIP wala code yahan aayega 👇
@@ -5076,7 +5088,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         );
       })()}
 
-      {appCfg.showLoyaltyCard && !searchQuery.trim() && catPickerOpen && (
+      {appCfg.showLoyaltyCard && stampRewardThreshold !== null && !searchQuery.trim() && catPickerOpen && (
         <div style={{ padding: "12px 14px 0" }}>
           <StampPunchCard
             stampCount={stampCount}
@@ -5755,7 +5767,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         custPhone={custPhone}
         balanceCoins={currentCoins}
         stampCount={stampCount}
-        stampThreshold={stampRewardThreshold}
+        stampThreshold={effectiveStampThreshold}
         activeOrderCount={myActiveOrders.length}
         activeOrderTotal={myActiveOrders.reduce((s, o) => s + calcCustomerOrderBill(o, CUSTOMER_GST_PCT).finalTotal, 0)}
         viewMode={viewMode}
@@ -5989,7 +6001,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 <div className="mb-3 flex flex-col gap-2.5 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
                   <input type="text" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Your Name (optional)" : "Your Name *"} value={custName} onChange={(e) => setCustName(e.target.value)} style={cartFieldStyle} />
                   <input type="tel" placeholder={guestMode && fulfillmentMode !== "delivery" ? "Phone (optional)" : "Phone *"} value={custPhone} onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} style={cartFieldStyle} />
-                  {appCfg.showLoyaltyCard && (
+                  {appCfg.showLoyaltyCard && stampRewardThreshold !== null && (
                     <StampPunchCard
                       stampCount={stampCount}
                       threshold={stampRewardThreshold}
@@ -6363,7 +6375,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                 balanceCoins={currentCoins}
                 tierName={loyaltyTier.name}
                 stampCount={stampCount}
-                stampThreshold={stampRewardThreshold}
+                stampThreshold={effectiveStampThreshold}
                 stampRewardAvailable={stampRewardAvailable}
                 isLoggedIn={isLoggedIn}
                 coinLogs={myCoinLogs}

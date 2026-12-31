@@ -1,15 +1,17 @@
 import { memo } from "react";
+import { DEFAULT_STAMP_REWARD_THRESHOLD } from "../lib/stampRewards";
 
 const StampPunchCard = memo(function StampPunchCard({
   stampCount = 0,
-  threshold = 5,
+  threshold = DEFAULT_STAMP_REWARD_THRESHOLD,
   rewardAvailable = false,
   noteAdded = false,
   isLoggedIn = true,
   onToggleRedeem,
   onOrderNow,
 }) {
-  const safeThreshold = Math.max(1, Math.min(12, Number(threshold) || 5));
+  const safeThreshold = Math.max(1, Math.min(100, Math.round(Number(threshold) || DEFAULT_STAMP_REWARD_THRESHOLD)));
+  const showPunchGrid = safeThreshold <= 12;
   const filled = Math.min(safeThreshold, Math.max(0, Number(stampCount) || 0));
   const remaining = Math.max(0, safeThreshold - filled);
   const pct = Math.min(100, Math.round((filled / safeThreshold) * 100));
@@ -113,59 +115,66 @@ const StampPunchCard = memo(function StampPunchCard({
       </div>
 
       {/* Compact clickable stamp strip */}
-      <div
-        aria-label={`${filled} of ${safeThreshold} stamps earned`}
-        style={{
-          display: "grid",
-          gridTemplateColumns: `repeat(${Math.min(safeThreshold, 6)}, minmax(0, 1fr))`,
-          gap: 5,
-          marginTop: 8,
-        }}
-      >
-        {Array.from({ length: safeThreshold }, (_, idx) => {
-          const isFilled = idx < filled;
-          const isGoal = idx === safeThreshold - 1;
-          return (
-            <button
-              key={idx}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                triggerPrimaryAction();
-              }}
-              aria-label={isGoal ? "Free reward stamp — tap to order" : `Stamp ${idx + 1} — tap to order`}
-              className="ep-z-compact"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 2,
-                height: 26,
-                minHeight: 26,
-                padding: 0,
-                borderRadius: 8,
-                cursor: canClick ? "pointer" : "default",
-                border: isFilled
-                  ? "1px solid #FDE047"
-                  : isGoal
-                    ? "1px dashed #FDE047"
-                    : "1px dashed rgba(255,255,255,0.35)",
-                background: isFilled
-                  ? "linear-gradient(135deg, #FACC15 0%, #F59E0B 100%)"
-                  : isGoal
-                    ? "rgba(251, 191, 36, 0.18)"
-                    : "rgba(255,255,255,0.08)",
-                color: isFilled ? "#1C1917" : isGoal ? "#FDE68A" : "rgba(255,255,255,0.85)",
-                fontSize: 10.5,
-                fontWeight: 800,
-              }}
-            >
-              <span>{isFilled ? "★" : isGoal ? "🎁" : idx + 1}</span>
-              {isGoal && <span style={{ fontSize: 8.5, fontWeight: 800 }}>FREE</span>}
-            </button>
-          );
-        })}
-      </div>
+      {showPunchGrid ? (
+        <div
+          aria-label={`${filled} of ${safeThreshold} stamps earned`}
+          style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${Math.min(safeThreshold, 6)}, minmax(0, 1fr))`,
+            gap: 5,
+            marginTop: 8,
+          }}
+        >
+          {Array.from({ length: safeThreshold }, (_, idx) => {
+            const isFilled = idx < filled;
+            const isGoal = idx === safeThreshold - 1;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerPrimaryAction();
+                }}
+                aria-label={isGoal ? "Free reward stamp — tap to order" : `Stamp ${idx + 1} — tap to order`}
+                className="ep-z-compact"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 2,
+                  height: 26,
+                  minHeight: 26,
+                  padding: 0,
+                  borderRadius: 8,
+                  cursor: canClick ? "pointer" : "default",
+                  border: isFilled
+                    ? "1px solid #FDE047"
+                    : isGoal
+                      ? "1px dashed #FDE047"
+                      : "1px dashed rgba(255,255,255,0.35)",
+                  background: isFilled
+                    ? "linear-gradient(135deg, #FACC15 0%, #F59E0B 100%)"
+                    : isGoal
+                      ? "rgba(251, 191, 36, 0.18)"
+                      : "rgba(255,255,255,0.08)",
+                  color: isFilled ? "#1C1917" : isGoal ? "#FDE68A" : "rgba(255,255,255,0.85)",
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                }}
+              >
+                <span>{isFilled ? "★" : isGoal ? "🎁" : idx + 1}</span>
+                {isGoal && <span style={{ fontSize: 8.5, fontWeight: 800 }}>FREE</span>}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div style={{ marginTop: 8, display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.9)" }}>
+          <span>⭐ {filled} earned</span>
+          <span style={{ color: "#FDE68A" }}>🎁 Goal: {safeThreshold} stamps</span>
+        </div>
+      )}
 
       {/* Slim progress bar */}
       <div style={{ marginTop: 7, height: 4, borderRadius: 999, background: "rgba(255,255,255,0.2)", overflow: "hidden" }}>

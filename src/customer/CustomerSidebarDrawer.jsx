@@ -1,5 +1,6 @@
 import { memo, useEffect } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import { DEFAULT_STAMP_REWARD_THRESHOLD } from "../lib/stampRewards";
 
 const ICONS = {
   receipt: (
@@ -144,7 +145,7 @@ const CustomerSidebarDrawer = memo(function CustomerSidebarDrawer({
   custPhone,
   balanceCoins = 0,
   stampCount = 0,
-  stampThreshold = 5,
+  stampThreshold = DEFAULT_STAMP_REWARD_THRESHOLD,
   activeOrderCount = 0,
   activeOrderTotal = 0,
   viewMode,

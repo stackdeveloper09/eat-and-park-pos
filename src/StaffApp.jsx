@@ -62,7 +62,12 @@ import {
   isCustomerDueOrder,
   normalizeCustomerPhone,
 } from "./lib/customerFeatures";
-import { DEFAULT_STAMP_REWARD_THRESHOLD, normalizeStampRewardThreshold } from "./lib/stampRewards";
+import {
+  DEFAULT_STAMP_REWARD_THRESHOLD,
+  normalizeStampRewardThreshold,
+  readCachedStampThreshold,
+  saveCachedStampThreshold,
+} from "./lib/stampRewards";
 import { DEFAULT_CUSTOMER_APP_CONFIG, normalizeCustomerAppConfig } from "./lib/customerAppConfig";
 import { calcBillTotals, printBill as printReceipt } from "./billPrint";
 import {
@@ -14773,8 +14778,8 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [flt, setFlt] = useState("all");
-  const [stampThreshold, setStampThreshold] = useState(DEFAULT_STAMP_REWARD_THRESHOLD);
-  const [stampThresholdInput, setStampThresholdInput] = useState(String(DEFAULT_STAMP_REWARD_THRESHOLD));
+  const [stampThreshold, setStampThreshold] = useState(() => readCachedStampThreshold() ?? DEFAULT_STAMP_REWARD_THRESHOLD);
+  const [stampThresholdInput, setStampThresholdInput] = useState(() => String(readCachedStampThreshold() ?? DEFAULT_STAMP_REWARD_THRESHOLD));
   const stampActionLockRef = useRef(new Set());
   const [offer, setOffer] = useState(() => safeStorageGet("staff_bday_offer", "Flat 20% OFF + free dessert"));
   const [tpl, setTpl] = useState(() => safeStorageGet("staff_bday_tpl", defaultBdayTpl()));
@@ -14817,11 +14822,28 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
       );
       setStampThreshold(threshold);
       setStampThresholdInput(String(threshold));
+      saveCachedStampThreshold(threshold);
     } catch (e) { toast("Customers load nahi hue: " + e.message, "error"); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { if (isOwner) load(); }, [load, isOwner]);
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    const unsub = onSnapshot(
+      doc(db, "settings", "customerLoyalty"),
+      (snap) => {
+        if (snap.exists() && snap.data().stampRewardThreshold !== undefined) {
+          const threshold = normalizeStampRewardThreshold(snap.data().stampRewardThreshold);
+          setStampThreshold(threshold);
+          setStampThresholdInput(String(threshold));
+          saveCachedStampThreshold(threshold);
+        }
+      },
+      () => {},
+    );
+    return () => unsub();
+  }, [isOwner]);
 
+  useEffect(() => { if (isOwner) load(); }, [load, isOwner]);
   const rows = useMemo(() => list.map((c) => {
     const phone = String(c.phone || c.id || "").replace(/\D/g, "").slice(-10);
     const paid = paidByPhone[phone] || { orders: 0, spent: 0 };
@@ -14859,6 +14881,8 @@ function CustomersView({ C, isMobile, isOwner, waiterName, orders = [], dueOrder
           updatedAt: Date.now(),
         }, { merge: true });
         setStampThreshold(threshold);
+        setStampThresholdInput(String(threshold));
+        saveCachedStampThreshold(threshold);
         toast(`Stamp reward ${threshold} stamps par set hua`, "success");
       } catch (error) {
         toast("Stamp reward setting save nahi hui: " + error.message, "error");
