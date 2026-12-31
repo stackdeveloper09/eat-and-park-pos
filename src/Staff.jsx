@@ -3162,13 +3162,25 @@ export default function Staff({ C, isMobile }) {
                 </tr></thead>
                 <tbody>
                   {advanceHistory.map((advance) => {
-                    const member = members.find((entry) => entry.id === getStaffId(advance));
+                    const rawStaffId = getStaffId(advance);
+                    const canonicalId = resolveCanonicalStaffId(rawStaffId);
+                    const member = membersById.get(canonicalId) || members.find((entry) => entry.id === rawStaffId);
+                    const memberName = member ? displayStaffName(member) : "";
+                    const fallbackLabel = String(advance.staffName || advance.name || member?.email || member?.phone || rawStaffId || "Unknown").trim();
+                    const isUnlinked = !member || !memberName;
                     const cancelled = String(advance.status || "").toLowerCase() === "cancelled";
                     const rowBusy = busyId === `cancel-advance-${advance.id}`;
                     return (
                       <tr key={`${advance.collectionName}-${advance.id}`}>
                         <td style={{ padding: 9, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{advance.date || advance.month || "—"}</td>
-                        <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{member ? displayStaffName(member) : advance.staffName || advance.name || getStaffId(advance)}</td>
+                        <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>
+                          {memberName || fallbackLabel}
+                          {isUnlinked && (
+                            <span style={{ display: "block", fontSize: 10, color: "#fbbf24", marginTop: 2 }}>
+                              ⚠ {!member ? `Unlinked ID: ${rawStaffId || "missing"}` : `No name on staff doc (${member.id})`}
+                            </span>
+                          )}
+                        </td>
                         <td style={{ padding: 9, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{formatCurrency(Number(advance.amount || 0))}</td>
                         <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{advance.status || "Pending"}</td>
                         <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{advance.source || "request"}</td>
