@@ -398,11 +398,13 @@ exports.setStaffRole = functions.https.onCall(async (data, context) => {
   }
 
   const targetUser = await admin.auth().getUser(uid);
+  const staffRef = admin.firestore().collection("staff").doc(uid);
+  const staffSnap = await staffRef.get();
+  if (!staffSnap.exists) {
+    throw new functions.https.HttpsError("not-found", "Staff profile pehle banao (naam aur salary ke saath).");
+  }
   await admin.auth().setCustomUserClaims(uid, { ...(targetUser.customClaims || {}), role });
-  await admin.firestore().collection("staff").doc(uid).set(
-    { role, updatedAt: Date.now() },
-    { merge: true }
-  );
+  await staffRef.update({ role, updatedAt: Date.now() });
 
   return { ok: true, uid, role };
 });
@@ -521,9 +523,10 @@ exports.manageAdminNumber = functions.https.onCall(async (data, context) => {
     const numberData = number.data();
     const shouldDeactivate = action === "remove" || data.active === false;
     let linkedStaffRef = null;
+    let linkedStaffSnap = null;
     if (numberData.uid) {
       linkedStaffRef = firestore.collection("staff").doc(numberData.uid);
-      await transaction.get(linkedStaffRef);
+      linkedStaffSnap = await transaction.get(linkedStaffRef);
     }
     if (numberData.active === true && shouldDeactivate) {
       const allNumbers = await transaction.get(firestore.collection("adminPhones"));
@@ -540,10 +543,12 @@ exports.manageAdminNumber = functions.https.onCall(async (data, context) => {
     }
     if (action === "remove") transaction.delete(numberRef);
     else transaction.update(numberRef, { active: data.active === true });
-    if (linkedStaffRef && shouldDeactivate) {
-      transaction.set(linkedStaffRef, { active: false, updatedAt: Date.now() }, { merge: true });
-    } else if (linkedStaffRef && data.active === true) {
-      transaction.set(linkedStaffRef, { active: true, updatedAt: Date.now() }, { merge: true });
+    if (linkedStaffRef && linkedStaffSnap?.exists) {
+      if (shouldDeactivate) {
+        transaction.update(linkedStaffRef, { active: false, updatedAt: Date.now() });
+      } else if (data.active === true) {
+        transaction.update(linkedStaffRef, { active: true, updatedAt: Date.now() });
+      }
     }
   });
   return { ok: true };

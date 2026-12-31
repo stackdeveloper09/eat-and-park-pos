@@ -119,6 +119,13 @@ function displayStaffName(member) {
   return String(member?.name || member?.fullName || member?.displayName || member?.staffName || "").trim();
 }
 
+function displayStaffFallback(member) {
+  const name = displayStaffName(member);
+  if (name) return name;
+  const fallback = String(member?.email || member?.phone || member?.id || "Unknown").trim();
+  return `⚠ Unnamed (${fallback})`;
+}
+
 function staffInitials(member) {
   const name = displayStaffName(member) || member?.email || "ST";
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
@@ -416,16 +423,21 @@ export default function Staff({ C, isMobile }) {
     const unsubscribe = onSnapshot(collection(db, "staff"), (snapshot) => {
       const staffList = snapshot.docs
         .map((staffDoc) => normalizeStaffMember({ id: staffDoc.id, ...staffDoc.data() }, shifts))
-        .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+        .sort((a, b) => {
+          const nameA = displayStaffName(a);
+          const nameB = displayStaffName(b);
+          if (Boolean(nameA) !== Boolean(nameB)) return nameA ? -1 : 1;
+          return nameA.localeCompare(nameB) || String(a.id || "").localeCompare(String(b.id || ""));
+        });
       setMembers(staffList);
       setAttendanceForm((form) => {
         if (form.staffId) return form;
-        const firstActiveMember = staffList.find((member) => member.active !== false);
+        const firstActiveMember = staffList.find((member) => member.active !== false && displayStaffName(member));
         return firstActiveMember ? { ...form, staffId: firstActiveMember.id } : form;
       });
       setAdvanceForm((form) => {
         if (form.staffId) return form;
-        const firstActiveMember = staffList.find((member) => member.active !== false);
+        const firstActiveMember = staffList.find((member) => member.active !== false && displayStaffName(member));
         return firstActiveMember ? { ...form, staffId: firstActiveMember.id } : form;
       });
       setStaffLoadError("");
@@ -957,8 +969,27 @@ export default function Staff({ C, isMobile }) {
       || salaryCarryForwards.some((entry) => resolveCanonicalStaffId(getStaffId(entry)) === member.id && entry.month === month);
     if (member.active === false) return hasActivity;
     if (monthlySalary > 0 || hasActivity) return true;
+    if (!displayStaffName(member)) return false;
     return !["admin", "owner"].includes(String(member.role || "").toLowerCase());
   }), [
+    attendanceStatsByStaff,
+    approvedAdvanceTotals,
+    legacyPayroll,
+    members,
+    month,
+    resolveCanonicalStaffId,
+    salaryCarryForwards,
+    salaryPayments,
+  ]);
+  const hiddenUnnamedCount = useMemo(() => members.filter((member) => {
+    if (member.active === false || displayStaffName(member)) return false;
+    const monthlySalary = resolveMemberMonthlySalary(member, legacyPayroll);
+    const hasActivity = attendanceStatsByStaff.has(member.id)
+      || approvedAdvanceTotals.has(member.id)
+      || salaryPayments.some((payment) => resolveCanonicalStaffId(getStaffId(payment)) === member.id && payment.month === month)
+      || salaryCarryForwards.some((entry) => resolveCanonicalStaffId(getStaffId(entry)) === member.id && entry.month === month);
+    return monthlySalary <= 0 && !hasActivity;
+  }).length, [
     attendanceStatsByStaff,
     approvedAdvanceTotals,
     legacyPayroll,
@@ -3065,7 +3096,7 @@ export default function Staff({ C, isMobile }) {
               Staff
               <select required value={advanceForm.staffId} onChange={(event) => setAdvanceForm((form) => ({ ...form, staffId: event.target.value }))} style={inputStyle}>
                 <option value="">Select staff</option>
-                {activeMembers.map((member) => <option key={member.id} value={member.id}>{displayStaffName(member)}</option>)}
+                {activeMembers.map((member) => <option key={member.id} value={member.id}>{displayStaffFallback(member)}</option>)}
               </select>
             </label>
             <label style={labelStyle}>
@@ -3093,17 +3124,17 @@ export default function Staff({ C, isMobile }) {
                 <div style={{ display: "grid", gap: 10 }}>
                   {pendingRequests.map((advance) => {
                     const staffId = getStaffId(advance);
-                    const member = members.find((entry) => entry.id === staffId);
+                    const member = membersById.get(resolveCanonicalStaffId(staffId)) || members.find((entry) => entry.id === staffId);
                     const requestBusy = busyId === `advance-${advance.id}`;
                     return (
                       <article key={`${advance.collectionName}-${advance.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, padding: 13, border: `1px solid ${C.line}`, borderRadius: 11 }}>
                         <div>
-                          <div style={{ color: C.ink, fontWeight: 800 }}>{member ? displayStaffName(member) : advance.staffName || advance.name || staffId || "Unknown staff"}</div>
+                          <div style={{ color: C.ink, fontWeight: 800 }}>{member ? displayStaffFallback(member) : advance.staffName || advance.name || staffId || "Unknown staff"}</div>
                           <div style={{ color: C.gray, fontSize: 12, marginTop: 4 }}>
                             {advance.reason || advance.note || "No note"} · {advance.date || advance.month || ""}
                           </div>
                           <input
-                            aria-label={`Admin note for ${displayStaffName(member)}`}
+                            aria-label={`Admin note for ${displayStaffFallback(member || { id: staffId })}`}
                             placeholder="Optional admin note"
                             value={advanceNoteDrafts[advance.id] || ""}
                             onChange={(event) => setAdvanceNoteDrafts((current) => ({ ...current, [advance.id]: event.target.value }))}
@@ -3135,7 +3166,7 @@ export default function Staff({ C, isMobile }) {
                 </tr></thead>
                 <tbody>{members.map((member) => {
                   const total = approvedAdvanceSummary.byStaff.get(member.id) || { month: 0, overall: 0 };
-                  return <tr key={member.id}><td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{displayStaffName(member)}</td><td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{formatCurrency(total.month)}</td><td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{formatCurrency(total.overall)}</td></tr>;
+                  return <tr key={member.id}><td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{displayStaffFallback(member)}</td><td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{formatCurrency(total.month)}</td><td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{formatCurrency(total.overall)}</td></tr>;
                 })}</tbody>
               </table>
             </div>
@@ -3147,7 +3178,7 @@ export default function Staff({ C, isMobile }) {
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <select aria-label="Filter advances by staff" value={advanceFilterStaff} onChange={(event) => setAdvanceFilterStaff(event.target.value)} style={{ ...inputStyle, width: 180 }}>
                   <option value="all">All staff</option>
-                  {members.map((member) => <option key={member.id} value={member.id}>{displayStaffName(member)}</option>)}
+                  {members.map((member) => <option key={member.id} value={member.id}>{displayStaffFallback(member)}</option>)}
                 </select>
                 <select aria-label="Filter advances by month" value={advanceFilterMonth} onChange={(event) => setAdvanceFilterMonth(event.target.value)} style={{ ...inputStyle, width: 150 }}>
                   <option value="all">All months</option>
@@ -3521,7 +3552,7 @@ export default function Staff({ C, isMobile }) {
                     return (
                       <article key={record.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", padding: 10, border: `1px solid ${C.line}`, borderRadius: 9 }}>
                         <div style={{ color: C.ink, fontSize: 12 }}>
-                          <strong>{displayStaffName(member || { id: getStaffId(record) })}</strong>
+                          <strong>{displayStaffFallback(member || { id: getStaffId(record) })}</strong>
                           {" · "}{record.date} · {record.checkInAt ? formatIndiaTime(record.checkInAt) : "Time unavailable"}
                           <div style={{ color: C.gray, marginTop: 3 }}>
                             {Number.isFinite(Number(distance)) ? `Distance ${Math.round(Number(distance))}m` : "Distance unavailable"}
@@ -3556,7 +3587,7 @@ export default function Staff({ C, isMobile }) {
                 }));
               }} style={inputStyle}>
                 <option value="">Select staff</option>
-                {activeMembers.map((member) => <option key={member.id} value={member.id}>{displayStaffName(member) || member.email || member.phone || member.id}</option>)}
+                {activeMembers.map((member) => <option key={member.id} value={member.id}>{displayStaffFallback(member)}</option>)}
               </select>
             </label>
             <label style={labelStyle}>
@@ -3597,6 +3628,11 @@ export default function Staff({ C, isMobile }) {
           {(gpsAttendanceLoading || manualAttendanceLoading) && (
             <div style={{ color: C.gray, padding: 12 }}>Attendance data load ho raha hai...</div>
           )}
+          {hiddenUnnamedCount > 0 && (
+            <div style={{ color: "#fbbf24", background: "rgba(251, 191, 36, 0.08)", border: "1px solid rgba(251, 191, 36, 0.25)", borderRadius: 10, padding: "8px 12px", fontSize: 12, marginBottom: 10 }}>
+              ℹ {hiddenUnnamedCount} blank-name staff doc{hiddenUnnamedCount > 1 ? "s" : ""} (0 activity, ₹0 salary) payroll se hide kiye gaye hain. Naam/salary set karne ke liye Staff tab → Existing staff dekhein.
+            </div>
+          )}
           <div className="adm-table-wrap">
             <table className="adm-table" style={{ minWidth: 1120 }}>
               <thead>
@@ -3626,7 +3662,7 @@ export default function Staff({ C, isMobile }) {
                         }
                       }}
                       tabIndex={0}
-                      aria-label={`View payroll details for ${displayStaffName(member)}`}
+                      aria-label={`View payroll details for ${displayStaffFallback(member)}`}
                       style={{ cursor: "pointer" }}
                     >
                       <td style={{ fontWeight: 800, whiteSpace: "nowrap" }}>
@@ -3636,6 +3672,11 @@ export default function Staff({ C, isMobile }) {
                           </span>
                           <div>
                             <div style={{ color: "#fff" }}>{displayStaffName(member) || member.email || member.phone || member.id}</div>
+                            {!displayStaffName(member) && (
+                              <small style={{ display: "block", color: "#fbbf24", fontSize: 10, fontWeight: 700, marginTop: 1 }}>
+                                ⚠ Unnamed staff doc — naam/salary set karein ya link karein
+                              </small>
+                            )}
                             <div className="adm-mini-progress">
                               <small style={{ color: "var(--adm-muted)", fontSize: 10, fontWeight: 600 }}>
                                 {dutyRoleLabels[member.dutyRole] || "Unassigned"} · {taskPct}%
@@ -3754,7 +3795,7 @@ export default function Staff({ C, isMobile }) {
                 >
                   <header style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "start" }}>
                     <div>
-                      <h3 id="payroll-detail-title" style={{ margin: 0, color: C.ink }}>{displayStaffName(selectedMember)}</h3>
+                      <h3 id="payroll-detail-title" style={{ margin: 0, color: C.ink }}>{displayStaffFallback(selectedMember)}</h3>
                       <div style={{ color: C.gray, marginTop: 4, fontSize: 12 }}>{selectedMember.role || "staff"} · Salary {formatCurrency(monthlySalary)} · {month}</div>
                     </div>
                     <button type="button" onClick={() => setSelectedMemberId("")} aria-label="Close payroll details" style={{ ...buttonStyle, padding: "7px 11px" }}>Close</button>
@@ -3924,7 +3965,7 @@ export default function Staff({ C, isMobile }) {
                   onClick={(event) => event.stopPropagation()}
                   style={{ display: "grid", gap: 12 }}
                 >
-                  <h3 id="salary-payment-title" style={{ margin: 0, color: C.ink }}>Salary payment · {displayStaffName(paymentRow.member)}</h3>
+                  <h3 id="salary-payment-title" style={{ margin: 0, color: C.ink }}>Salary payment · {displayStaffFallback(paymentRow.member)}</h3>
                   <label style={labelStyle}>
                     Payable amount (₹)
                     <input readOnly value={paymentRow.payable.toFixed(2)} style={inputStyle} />
