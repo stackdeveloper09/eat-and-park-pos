@@ -56,6 +56,17 @@ const isOpenBase = (o) =>
 export const isOpenParcel = (o) => o.orderType === "parcel" && isOpenBase(o);
 export const isOpenDineIn = (o) => o.orderType === "dine_in" && isOpenBase(o);
 
+export const getTableActiveOrders = (orders, tableNumber, excludeOrderId = "") => {
+  const num = Number(tableNumber);
+  if (!Number.isFinite(num) || num < 1) return [];
+  return (orders || []).filter((o) =>
+    o
+    && o.id !== excludeOrderId
+    && Number(o.table) === num
+    && isOpenDineIn(o)
+    && !isPendingOnlineApproval(o));
+};
+
 // "Active" = unpaid, due nahi, cancelled nahi (Tables, Dashboard, Orders tab teeno yahi)
 const isActiveOrderAt = (order, now) =>
   !isCancelled(order) && !order.paid && order.paymentStatus !== "due" && order.paymentStatus !== "partial" &&

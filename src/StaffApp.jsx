@@ -52,7 +52,7 @@ import {
   getConfirmedVendorPaymentTotal,
 } from "./lib/vendorLedger";
 import { normalizeIndianPhone } from "./lib/vendorPhone";
-import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus, isPendingOnlineApproval, getOrderSourceMeta } from "./lib/orderRules";
+import { PAID_STATUSES, OPEN_WINDOW_MS, isOpenParcel, isOpenDineIn, isActiveOrder, paidOrders, paidRevenue, getOrderMetrics, buildPaidPatch, isDeliveryOrder, nextKitchenStatus, isPendingOnlineApproval, getOrderSourceMeta, getTableActiveOrders } from "./lib/orderRules";
 import { getCustomerOrderFeatures } from "./lib/customerOrderSync";
 import { Chip, StatusBadge, TypeBadge, PrimaryButton, SecondaryButton, IconButton, KpiCard } from "./DesignSystem";
 import { paymentBreakdown, orderCollectedBreakdown, partialPayment, splitPayment, roundBillAmount, outstandingDue, collectedAmount, partyCreditSalesMovement, partyLedgerTenderMovement } from "./lib/billing";
@@ -6102,6 +6102,7 @@ function OrdersView({ C, isMobile, orders, menu, waiterName, isOwner, isAdmin = 
 function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions = DEFAULT_TABLES, waiterName, toast }) {
   const [tableChoices, setTableChoices] = useState({});
   const [busyOrderId, setBusyOrderId] = useState("");
+  const [conflictConfirm, setConflictConfirm] = useState(null);
   const pendingOrders = useMemo(() => (orders || []).filter(
     (order) => isPendingOnlineApproval(order) && Date.now() - (Number(order.createdAt) || 0) < OPEN_WINDOW_MS,
   ).sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)), [orders]);
@@ -6119,13 +6120,16 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
     return String(order.table);
   };
 
-  const acceptOrder = async (order) => {
+  const formatShortOrderId = (order) => `#${String(order?.id || "").slice(1, 5).toUpperCase()}`;
+  const freeTablesFor = (excludeOrderId) =>
+    uniqueTables.filter((num) => getTableActiveOrders(orders, num, excludeOrderId).length === 0);
+
+  const performAcceptOrder = async (order, choice) => {
     if (busyOrderId) return;
     if (isBrowserOffline()) {
       toast("Order accept karne ke liye internet chahiye.", "warning");
       return;
     }
-    const choice = selectedValueFor(order);
     const isParcel = choice === "parcel";
     const assignedTable = isParcel ? 0 : Number(choice);
     const patch = {
@@ -6140,12 +6144,31 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
     try {
       await updateDoc(doc(db, "orders", order.id), patch);
       setOrders((prev) => prev.map((item) => item.id === order.id ? { ...item, ...patch } : item));
-      toast(`✅ Order #${String(order.id || "").slice(1, 5).toUpperCase()} accepted → ${isParcel ? "Parcel" : `Table ${assignedTable}`}`, "success");
+      setConflictConfirm(null);
+      toast(`✅ Order ${formatShortOrderId(order)} accepted → ${isParcel ? "Parcel" : `Table ${assignedTable}`}`, "success");
     } catch (err) {
       toast(`❌ Order accept nahi hua: ${err.message}`, "error");
     } finally {
       setBusyOrderId("");
     }
+  };
+
+  const acceptOrder = async (order) => {
+    if (busyOrderId) return;
+    const choice = selectedValueFor(order);
+    if (choice !== "parcel") {
+      const assignedTable = Number(choice);
+      const existingOrders = getTableActiveOrders(orders, assignedTable, order.id);
+      if (existingOrders.length > 0) {
+        setConflictConfirm({
+          order,
+          table: assignedTable,
+          existingOrders,
+        });
+        return;
+      }
+    }
+    await performAcceptOrder(order, choice);
   };
 
   const rejectOrder = async (order) => {
@@ -6200,6 +6223,11 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
           const itemText = (order.items || []).slice(0, 4).map((it) => `${it.qty || 1}× ${it.name}`).join(", ")
             + ((order.items || []).length > 4 ? ` +${order.items.length - 4} more` : "");
           const busyThis = busyOrderId === order.id;
+          const selectedTableConflicts = choice !== "parcel"
+            ? getTableActiveOrders(orders, Number(choice), order.id)
+            : [];
+          const hasTableConflict = selectedTableConflicts.length > 0;
+          const conflictTotal = selectedTableConflicts.reduce((sum, entry) => sum + (Number(entry.finalTotal) || 0), 0);
           return (
             <div
               key={order.id}
@@ -6212,7 +6240,7 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
                 padding: "10px 12px",
                 borderRadius: 12,
                 background: C.card || "#181310",
-                border: "1px solid rgba(249,115,22,0.45)",
+                border: hasTableConflict ? "1.5px solid #EF4444" : "1px solid rgba(249,115,22,0.45)",
               }}
             >
               <div style={{ minWidth: 200, flex: 1 }}>
@@ -6244,6 +6272,24 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
                   </span>
                 </div>
                 <div style={{ fontSize: 11.5, color: C.gray || "#CBD5E1", marginTop: 3 }}>{itemText}</div>
+                {hasTableConflict && (
+                  <div
+                    role="alert"
+                    style={{
+                      marginTop: 6,
+                      padding: "6px 9px",
+                      borderRadius: 8,
+                      background: "rgba(239,68,68,0.16)",
+                      border: "1px solid rgba(239,68,68,0.45)",
+                      color: "#FECACA",
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    ⚠️ Table {choice} pe pehle se order chal raha hai ({selectedTableConflicts.map((entry) => `${formatShortOrderId(entry)} ${entry.customer?.name || "Guest"}`).join(", ")} · ₹{conflictTotal.toLocaleString("en-IN")}). Alag khali table chunein ya Re-approve karein.
+                  </div>
+                )}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
                 <select
@@ -6254,7 +6300,7 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
                     minHeight: 36,
                     padding: "6px 10px",
                     borderRadius: 8,
-                    border: `1px solid ${C.line || "#334155"}`,
+                    border: hasTableConflict ? "1.5px solid #EF4444" : `1px solid ${C.line || "#334155"}`,
                     background: C.bg || "#0F172A",
                     color: C.ink || "#fff",
                     fontSize: 12,
@@ -6263,9 +6309,18 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
                   }}
                 >
                   <option value="parcel">🛍️ Parcel / Takeaway</option>
-                  {uniqueTables.map((num) => (
-                    <option key={num} value={String(num)}>🪑 Table {num}</option>
-                  ))}
+                  {uniqueTables.map((num) => {
+                    const activeOnTable = getTableActiveOrders(orders, num, order.id);
+                    if (activeOnTable.length > 0) {
+                      const activeAmt = activeOnTable.reduce((sum, entry) => sum + (Number(entry.finalTotal) || 0), 0);
+                      return (
+                        <option key={num} value={String(num)}>
+                          🔴 Table {num} (Busy · ₹{activeAmt.toLocaleString("en-IN")})
+                        </option>
+                      );
+                    }
+                    return <option key={num} value={String(num)}>🟢 Table {num} (Free)</option>;
+                  })}
                 </select>
                 <button
                   type="button"
@@ -6276,7 +6331,7 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
                     padding: "6px 12px",
                     border: 0,
                     borderRadius: 8,
-                    background: "#16A34A",
+                    background: hasTableConflict ? "#D97706" : "#16A34A",
                     color: "#fff",
                     fontWeight: 800,
                     fontSize: 12,
@@ -6284,7 +6339,7 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
                     fontFamily: "inherit",
                   }}
                 >
-                  {busyThis ? "Saving…" : "✓ Accept & Assign"}
+                  {busyThis ? "Saving…" : hasTableConflict ? "⚠️ Busy — Re-approve" : "✓ Accept & Assign"}
                 </button>
                 <button
                   type="button"
@@ -6310,6 +6365,119 @@ function OnlineOrderApprovalBar({ C, isMobile, orders, setOrders, tableOptions =
           );
         })}
       </div>
+      {conflictConfirm && (() => {
+        const freeTables = freeTablesFor(conflictConfirm.order.id);
+        return (
+          <div
+            role="presentation"
+            onClick={() => busyOrderId === "" && setConflictConfirm(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 1400,
+              background: "rgba(0,0,0,0.72)",
+              display: "grid",
+              placeItems: "center",
+              padding: 16,
+            }}
+          >
+            <section
+              role="alertdialog"
+              aria-modal="true"
+              aria-label="Table already has an active order"
+              onClick={(event) => event.stopPropagation()}
+              style={{
+                width: "min(440px, 100%)",
+                background: C.card || "#181310",
+                border: "2px solid #EF4444",
+                borderRadius: 16,
+                padding: 18,
+                color: C.ink || "#fff",
+                display: "grid",
+                gap: 12,
+                textAlign: "left",
+                boxShadow: "0 24px 60px rgba(0,0,0,0.5)",
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17, color: "#FCA5A5" }}>
+                  ⚠️ Table {conflictConfirm.table} pe pehle se order chal raha hai!
+                </h3>
+                <p style={{ margin: "6px 0 0", fontSize: 12.5, color: C.gray || "#CBD5E1", lineHeight: 1.45 }}>
+                  Agar QR move hua tha to ye order alag customer ka ho sakta hai. Kripya check karke khali table chunein ya Re-approve karein.
+                </p>
+              </div>
+              <div style={{ padding: 10, borderRadius: 10, background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.35)", fontSize: 12 }}>
+                <strong style={{ display: "block", color: "#FECACA", marginBottom: 4 }}>
+                  Pehle se chal raha order (Table {conflictConfirm.table}):
+                </strong>
+                {conflictConfirm.existingOrders.map((existing) => (
+                  <div key={existing.id} style={{ color: C.ink || "#fff", marginTop: 3 }}>
+                    <strong>{formatShortOrderId(existing)}</strong> · {existing.customer?.name || "Guest"} · ₹{Number(existing.finalTotal || 0).toLocaleString("en-IN")} · {(existing.items || []).reduce((s, it) => s + (Number(it.qty) || 1), 0)} items
+                  </div>
+                ))}
+              </div>
+              <div style={{ padding: 10, borderRadius: 10, background: "rgba(249,115,22,0.12)", border: "1px solid rgba(249,115,22,0.35)", fontSize: 12 }}>
+                <strong style={{ display: "block", color: "#FDBA74", marginBottom: 3 }}>
+                  Naya order jo approve ho raha hai:
+                </strong>
+                <div>
+                  <strong>{formatShortOrderId(conflictConfirm.order)}</strong> · {conflictConfirm.order.customer?.name || "Guest"} · ₹{Number(conflictConfirm.order.finalTotal || 0).toLocaleString("en-IN")} · {(conflictConfirm.order.items || []).reduce((s, it) => s + (Number(it.qty) || 1), 0)} items
+                </div>
+              </div>
+              {freeTables.length > 0 && (
+                <label style={{ display: "grid", gap: 5, fontSize: 11.5, color: "#86EFAC", fontWeight: 700 }}>
+                  🟢 Khali table pe bhejna ho to yahan se chuno:
+                  <select
+                    defaultValue=""
+                    onChange={(event) => {
+                      const nextVal = event.target.value;
+                      if (!nextVal) return;
+                      setTableChoices((prev) => ({ ...prev, [conflictConfirm.order.id]: nextVal }));
+                      setConflictConfirm(null);
+                      toast(`Table ${nextVal} select ho gaya — ab ✓ Accept & Assign dabayein`, "info");
+                    }}
+                    style={{
+                      minHeight: 38,
+                      padding: "6px 10px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(34,197,94,0.45)",
+                      background: C.bg || "#0F172A",
+                      color: C.ink || "#fff",
+                      fontSize: 12,
+                      fontWeight: 700,
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    <option value="">-- Khali table chunein --</option>
+                    {freeTables.map((num) => (
+                      <option key={num} value={String(num)}>🟢 Table {num} (Free)</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", marginTop: 4 }}>
+                <button
+                  type="button"
+                  disabled={busyOrderId !== ""}
+                  onClick={() => setConflictConfirm(null)}
+                  style={{ minHeight: 38, padding: "8px 14px", borderRadius: 8, border: `1px solid ${C.line || "#475569"}`, background: "transparent", color: C.ink || "#fff", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busyOrderId !== ""}
+                  onClick={() => void performAcceptOrder(conflictConfirm.order, String(conflictConfirm.table))}
+                  style={{ minHeight: 38, padding: "8px 14px", borderRadius: 8, border: 0, background: "#D97706", color: "#fff", fontWeight: 800, fontSize: 12, cursor: busyOrderId !== "" ? "wait" : "pointer", fontFamily: "inherit" }}
+                >
+                  {busyOrderId === conflictConfirm.order.id ? "Approving..." : `⚠️ Haan, Table ${conflictConfirm.table} pe Re-approve`}
+                </button>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
     </section>
   );
 }

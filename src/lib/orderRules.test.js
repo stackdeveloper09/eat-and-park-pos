@@ -1,7 +1,7 @@
 import { describe, test, expect } from "vitest";
 import {
   isActiveOrder, isOpenDineIn, isOpenParcel, isDue, paidOrders, paidRevenue, buildPaidPatch, isDeliveryOrder, nextKitchenStatus, OPEN_WINDOW_MS,
-  getOrderMetrics, isPendingOnlineApproval, canCustomerCancelOrder, getOrderSourceMeta,
+  getOrderMetrics, isPendingOnlineApproval, canCustomerCancelOrder, getOrderSourceMeta, getTableActiveOrders,
 } from "./orderRules.js";
 
 const now = () => Date.now();
@@ -177,5 +177,19 @@ describe("order rules", () => {
     expect(getOrderSourceMeta({ source: "online_app" })).toMatchObject({ key: "online_app", label: "Online Link" });
     expect(getOrderSourceMeta({ source: "customer_app" })).toMatchObject({ key: "customer_app", label: "Customer App" });
     expect(getOrderSourceMeta({})).toBeNull();
+  });
+  test("getTableActiveOrders detects already-approved active dine-in orders on a table", () => {
+    const orders = [
+      mk({ id: "a1", table: 7, approvalStatus: "approved" }),
+      mk({ id: "p1", table: 7, approvalStatus: "pending" }),
+      mk({ id: "paid1", table: 7, paid: true }),
+      mk({ id: "c1", table: 7, status: "cancelled" }),
+      mk({ id: "t3", table: 3 }),
+      mk({ id: "par1", table: 7, orderType: "parcel" }),
+    ];
+    expect(getTableActiveOrders(orders, 7).map((o) => o.id)).toEqual(["a1"]);
+    expect(getTableActiveOrders(orders, 7, "a1")).toEqual([]);
+    expect(getTableActiveOrders(orders, 3).map((o) => o.id)).toEqual(["t3"]);
+    expect(getTableActiveOrders(orders, 9)).toEqual([]);
   });
 });
