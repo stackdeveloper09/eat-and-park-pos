@@ -297,6 +297,12 @@ export default function Staff({ C, isMobile }) {
   const [advanceNoteDrafts, setAdvanceNoteDrafts] = useState({});
   const [advanceAmountDrafts, setAdvanceAmountDrafts] = useState({});
   const [editingAdvance, setEditingAdvance] = useState(null);
+  const [inlineSalaryEdit, setInlineSalaryEdit] = useState(null);
+  const [editingModalProfile, setEditingModalProfile] = useState(false);
+  const pendingAttendanceRef = useRef(null);
+  const modalCalendarRef = useRef(null);
+  const modalPaymentsRef = useRef(null);
+  const modalAdvancesRef = useRef(null);
   const [leaveNoteDrafts, setLeaveNoteDrafts] = useState({});
   const [legacyPayroll, setLegacyPayroll] = useState({});
   const [advanceRequests, setAdvanceRequests] = useState([]);
@@ -1549,6 +1555,52 @@ export default function Staff({ C, isMobile }) {
       setEditingAdvance(null);
     } catch (error) {
       reportError("Advance edit nahi hua", error);
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const openPayrollSection = (memberId, section) => {
+    setEditingModalProfile(false);
+    setSelectedMemberId(memberId);
+    window.setTimeout(() => {
+      if (section === "calendar") modalCalendarRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (section === "payments") modalPaymentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (section === "advances") modalAdvancesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  };
+
+  const handleSaveInlineSalary = async (member) => {
+    if (!inlineSalaryEdit || inlineSalaryEdit.memberId !== member.id) return;
+    const nextSalary = Number(inlineSalaryEdit.value);
+    if (inlineSalaryEdit.value === "" || !Number.isFinite(nextSalary) || nextSalary < 0 || nextSalary > 100000000) {
+      setActionError("Valid monthly salary enter karein (₹0 se zyada).");
+      return;
+    }
+    const adminUid = auth.currentUser?.uid;
+    if (!adminUid) {
+      setActionError("Admin session expire ho gaya. Dobara sign in karein.");
+      return;
+    }
+    setBusyId(`inline-salary-${member.id}`);
+    setActionError("");
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, "staff", member.id), { monthlySalary: nextSalary });
+      batch.set(doc(db, "staffPayroll", member.id), {
+        uid: member.id,
+        monthlySalary: nextSalary,
+        updatedAt: Date.now(),
+        updatedBy: adminUid,
+      }, { merge: true });
+      await batch.commit();
+      setStaffDrafts((current) => ({
+        ...current,
+        [member.id]: { ...current[member.id], monthlySalary: String(nextSalary) },
+      }));
+      setInlineSalaryEdit(null);
+    } catch (error) {
+      reportError("Monthly salary update nahi hui", error);
     } finally {
       setBusyId("");
     }
@@ -3445,77 +3497,6 @@ export default function Staff({ C, isMobile }) {
               </table>
             </div>
           </section>
-
-          {editingAdvance && (() => {
-            const { advance } = editingAdvance;
-            const rawStaffId = getStaffId(advance);
-            const member = membersById.get(resolveCanonicalStaffId(rawStaffId)) || members.find((entry) => entry.id === rawStaffId);
-            const staffLabel = (member ? displayStaffFallback(member) : "") || advance.staffName || advance.name || rawStaffId || "Staff";
-            const savingEdit = busyId === `edit-advance-${advance.id}`;
-            return (
-              <div
-                role="presentation"
-                className="adm-modal-backdrop"
-                onClick={() => !savingEdit && setEditingAdvance(null)}
-              >
-                <form
-                  role="dialog"
-                  aria-modal="true"
-                  aria-labelledby="edit-advance-title"
-                  className="adm-modal-panel is-narrow"
-                  onSubmit={handleSaveEditedAdvance}
-                  onClick={(event) => event.stopPropagation()}
-                  style={{ display: "grid", gap: 12 }}
-                >
-                  <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                    <h3 id="edit-advance-title" style={{ margin: 0, color: C.ink }}>Edit advance</h3>
-                    <button type="button" disabled={savingEdit} onClick={() => setEditingAdvance(null)} style={{ ...buttonStyle, padding: "6px 10px", background: "transparent", border: `1px solid ${C.line}`, color: C.ink }}>Close</button>
-                  </header>
-                  <div style={{ fontSize: 12, color: C.gray }}>
-                    Staff: <strong style={{ color: C.ink }}>{staffLabel}</strong> · Status: <strong style={{ color: C.gold }}>{advance.status || "Pending"}</strong>
-                  </div>
-                  <label style={labelStyle}>
-                    Amount (₹)
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      max="10000000"
-                      step="0.01"
-                      value={editingAdvance.amount}
-                      onChange={(event) => setEditingAdvance((current) => ({ ...current, amount: event.target.value }))}
-                      style={inputStyle}
-                    />
-                  </label>
-                  {advance.collectionName !== "staffAdvances" && (
-                    <label style={labelStyle}>
-                      Date
-                      <input
-                        required
-                        type="date"
-                        value={editingAdvance.date}
-                        onChange={(event) => setEditingAdvance((current) => ({ ...current, date: event.target.value }))}
-                        style={inputStyle}
-                      />
-                    </label>
-                  )}
-                  <label style={labelStyle}>
-                    Note / Reason
-                    <input
-                      maxLength={500}
-                      value={editingAdvance.note}
-                      onChange={(event) => setEditingAdvance((current) => ({ ...current, note: event.target.value }))}
-                      style={inputStyle}
-                    />
-                  </label>
-                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
-                    <button type="button" disabled={savingEdit} onClick={() => setEditingAdvance(null)} style={{ ...buttonStyle, background: "transparent", border: `1px solid ${C.line}`, color: C.ink }}>Cancel</button>
-                    <button type="submit" disabled={savingEdit} style={buttonStyle}>{savingEdit ? "Saving..." : "Save changes"}</button>
-                  </div>
-                </form>
-              </div>
-            );
-          })()}
         </section>
       )}
 
@@ -3808,14 +3789,33 @@ export default function Staff({ C, isMobile }) {
 
           <div className="adm-kpi-grid">
             {[
-              ["Total Gross", payrollSummary.gross, "is-blue"],
-              ["Late Fines", payrollSummary.lateFine, payrollSummary.lateFine > 0 ? "is-red" : ""],
-              ["Advances", payrollSummary.advances, "is-gold"],
-              ["Total Paid", payrollSummary.paid, "is-green"],
-              ["Total Payable", payrollSummary.payable, "is-accent is-highlight"],
-            ].map(([label, amount, tone]) => (
-              <div key={label} className={`adm-kpi-card ${tone}`}>
-                <span className="adm-kpi-label">{label} · {month}</span>
+              ["Total Gross", payrollSummary.gross, "is-blue", null],
+              ["Late Fines", payrollSummary.lateFine, payrollSummary.lateFine > 0 ? "is-red" : "", null],
+              ["Advances", payrollSummary.advances, "is-gold", () => {
+                setAdvanceFilterStaff("all");
+                setAdvanceFilterMonth(month);
+                setAdvanceFilterStatus("Approved");
+                setActiveTab("advances");
+              }],
+              ["Total Paid", payrollSummary.paid, "is-green", null],
+              ["Total Payable", payrollSummary.payable, "is-accent is-highlight", null],
+            ].map(([label, amount, tone, onClick]) => (
+              <div
+                key={label}
+                className={`adm-kpi-card ${tone}`}
+                role={onClick ? "button" : undefined}
+                tabIndex={onClick ? 0 : undefined}
+                onClick={onClick || undefined}
+                onKeyDown={onClick ? (event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onClick();
+                  }
+                } : undefined}
+                style={onClick ? { cursor: "pointer" } : undefined}
+                title={onClick ? "Click to open Advances" : undefined}
+              >
+                <span className="adm-kpi-label">{label} · {month}{onClick ? " ↗" : ""}</span>
                 <strong className="adm-kpi-value">{formatCurrency(amount)}</strong>
               </div>
             ))}
@@ -3830,7 +3830,14 @@ export default function Staff({ C, isMobile }) {
               ["Late", attendanceMonthlySummary.late, "is-orange"],
               ["Pending", attendanceMonthlySummary.pending, attendanceMonthlySummary.pending > 0 ? "is-amber" : ""],
             ].map(([label, count, dotTone]) => (
-              <div key={label} className="adm-att-pill">
+              <div
+                key={label}
+                className="adm-att-pill"
+                role={label === "Pending" ? "button" : undefined}
+                tabIndex={label === "Pending" ? 0 : undefined}
+                onClick={label === "Pending" ? () => pendingAttendanceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }) : undefined}
+                style={label === "Pending" ? { cursor: "pointer" } : undefined}
+              >
                 <span className="adm-att-pill-label">
                   <span className={`adm-att-dot ${dotTone}`} aria-hidden="true" />
                   {label}
@@ -3840,7 +3847,7 @@ export default function Staff({ C, isMobile }) {
             ))}
           </div>
 
-          <section className={`adm-card${pendingApprovalAttendance.length > 0 ? " adm-attention-card" : ""}`} style={{ marginBottom: 14 }}>
+          <section ref={pendingAttendanceRef} className={`adm-card${pendingApprovalAttendance.length > 0 ? " adm-attention-card" : ""}`} style={{ marginBottom: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: pendingApprovalAttendance.length ? 10 : 0 }}>
               <h4 className="adm-card-title" style={{ fontSize: 14 }}>
                 Pending Attendance Approvals
@@ -3948,6 +3955,9 @@ export default function Staff({ C, isMobile }) {
               ℹ {hiddenUnnamedCount} blank-name staff doc{hiddenUnnamedCount > 1 ? "s" : ""} (0 activity, ₹0 salary) payroll se hide kiye gaye hain. Naam/salary set karne ke liye Staff tab → Existing staff dekhein.
             </div>
           )}
+          <div style={{ color: "var(--adm-muted)", fontSize: 11, marginBottom: 8 }}>
+            💡 Har cell clickable hai: <strong>Monthly</strong> pe click karke salary edit karein · <strong>Present / Late / Leave</strong> pe click karke calendar edit karein · <strong>Advances</strong> pe click karke edit/cancel karein · <strong>Paid / Balance</strong> pe click karke payment karein.
+          </div>
           <div className="adm-table-wrap">
             <table className="adm-table" style={{ minWidth: 1120 }}>
               <thead>
@@ -4003,25 +4013,161 @@ export default function Staff({ C, isMobile }) {
                           </div>
                         </div>
                       </td>
-                      <td>{dateValue}</td>
-                      <td>{paidLeaveDays}</td>
-                      <td>{salary.earnedLeaves}</td>
-                      <td><strong>{salary.totalPaidDays}</strong></td>
-                      <td style={{ whiteSpace: "nowrap" }}>{formatCurrency(monthlySalary)}</td>
+                      <td
+                        title="Attendance calendar edit karne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openPayrollSection(member.id, "calendar");
+                        }}
+                        style={{ cursor: "pointer", textDecoration: "underline dotted rgba(148,163,184,0.4)", textUnderlineOffset: 3 }}
+                      >
+                        {dateValue}
+                      </td>
+                      <td
+                        title="Leave/attendance calendar edit karne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openPayrollSection(member.id, "calendar");
+                        }}
+                        style={{ cursor: "pointer" }}
+                      >
+                        {paidLeaveDays}
+                      </td>
+                      <td
+                        title="Attendance calendar dekhne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openPayrollSection(member.id, "calendar");
+                        }}
+                        style={{ cursor: "pointer" }}
+                      >
+                        {salary.earnedLeaves}
+                      </td>
+                      <td
+                        title="Attendance calendar edit karne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openPayrollSection(member.id, "calendar");
+                        }}
+                        style={{ cursor: "pointer" }}
+                      >
+                        <strong>{salary.totalPaidDays}</strong>
+                      </td>
+                      <td
+                        style={{ whiteSpace: "nowrap", cursor: "pointer" }}
+                        title="Monthly salary edit karne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (inlineSalaryEdit?.memberId !== member.id) {
+                            setInlineSalaryEdit({ memberId: member.id, value: String(monthlySalary) });
+                          }
+                        }}
+                      >
+                        {inlineSalaryEdit?.memberId === member.id ? (
+                          <div style={{ display: "inline-flex", gap: 4, alignItems: "center" }} onClick={(event) => event.stopPropagation()}>
+                            <input
+                              type="number"
+                              min="0"
+                              max="100000000"
+                              step="100"
+                              autoFocus
+                              aria-label={`Edit monthly salary for ${displayStaffFallback(member)}`}
+                              value={inlineSalaryEdit.value}
+                              onChange={(event) => setInlineSalaryEdit({ memberId: member.id, value: event.target.value })}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  void handleSaveInlineSalary(member);
+                                } else if (event.key === "Escape") {
+                                  setInlineSalaryEdit(null);
+                                }
+                              }}
+                              style={{ ...inputStyle, width: 88, minHeight: 30, padding: "4px 6px", fontSize: 12 }}
+                            />
+                            <button
+                              type="button"
+                              disabled={busyId === `inline-salary-${member.id}`}
+                              onClick={() => void handleSaveInlineSalary(member)}
+                              style={{ ...buttonStyle, padding: "4px 7px", minHeight: 30, fontSize: 11 }}
+                            >
+                              ✓
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setInlineSalaryEdit(null)}
+                              style={{ ...buttonStyle, padding: "4px 6px", minHeight: 30, fontSize: 11, background: "transparent", border: `1px solid ${C.line}`, color: C.ink }}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ) : (
+                          <span>{formatCurrency(monthlySalary)} <small style={{ color: C.gold, opacity: 0.7 }}>✎</small></span>
+                        )}
+                      </td>
                       <td style={{ whiteSpace: "nowrap", color: "var(--adm-muted)" }}>{formatCurrency(salary.perDaySalary)}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{formatCurrency(salary.grossSalary)}</td>
-                      <td style={{ whiteSpace: "nowrap", color: salary.lateFineAmount > 0 ? "#FCA5A5" : "var(--adm-muted)" }}>
+                      <td
+                        title="Late entries dekhne/edit karne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openPayrollSection(member.id, "calendar");
+                        }}
+                        style={{ whiteSpace: "nowrap", cursor: "pointer", color: salary.lateFineAmount > 0 ? "#FCA5A5" : "var(--adm-muted)" }}
+                      >
                         {salary.lateFineAmount > 0 ? `− ${formatCurrency(salary.lateFineAmount)}` : formatCurrency(0)}
                         {salary.lateFineDays > 0 && <small style={{ display: "block", fontSize: 10 }}>{salary.lateFineDays} × ₹{LATE_FINE_PER_DAY}</small>}
                       </td>
-                      <td style={{ whiteSpace: "nowrap" }}>− {formatCurrency(approvedAdvance)}</td>
+                      <td
+                        title="Advances dekhne/edit karne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openPayrollSection(member.id, "advances");
+                        }}
+                        style={{ whiteSpace: "nowrap", cursor: "pointer", color: approvedAdvance > 0 ? "#fdba74" : undefined, textDecoration: approvedAdvance > 0 ? "underline dotted rgba(253,186,116,0.5)" : "none", textUnderlineOffset: 3 }}
+                      >
+                        − {formatCurrency(approvedAdvance)}
+                      </td>
                       <td style={{ whiteSpace: "nowrap", color: payrollRow.carryForwardIn > 0 ? "#fbbf24" : "var(--adm-muted)" }}>{formatCurrency(payrollRow.carryForwardIn)}</td>
-                      <td style={{ whiteSpace: "nowrap", color: "#fdba74", fontWeight: 900 }}>{formatCurrency(payrollRow.payable)}</td>
-                      <td style={{ whiteSpace: "nowrap", color: "#86efac" }}>{formatCurrency(payrollRow.paid)}</td>
-                      <td style={{ whiteSpace: "nowrap", color: payrollRow.balanceDue > 0 ? "#FCA5A5" : "#86efac", fontWeight: 800 }}>
+                      <td
+                        title="Salary details dekhne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openPayrollSection(member.id, "payments");
+                        }}
+                        style={{ whiteSpace: "nowrap", cursor: "pointer", color: "#fdba74", fontWeight: 900 }}
+                      >
+                        {formatCurrency(payrollRow.payable)}
+                      </td>
+                      <td
+                        title="Payment history dekhne/cancel karne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openPayrollSection(member.id, "payments");
+                        }}
+                        style={{ whiteSpace: "nowrap", cursor: "pointer", color: "#86efac" }}
+                      >
+                        {formatCurrency(payrollRow.paid)}
+                      </td>
+                      <td
+                        title={payrollRow.balanceDue > 0 ? "Pay karne ke liye click karein" : "Payment history dekhne ke liye click karein"}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (payrollRow.balanceDue > 0) openPaymentModal(payrollRow);
+                          else openPayrollSection(member.id, "payments");
+                        }}
+                        style={{ whiteSpace: "nowrap", cursor: "pointer", color: payrollRow.balanceDue > 0 ? "#FCA5A5" : "#86efac", fontWeight: 800 }}
+                      >
                         {formatCurrency(payrollRow.balanceDue)}
                       </td>
-                      <td>
+                      <td
+                        title="Payment record/history kholne ke liye click karein"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (payrollRow.balanceDue > 0) openPaymentModal(payrollRow);
+                          else openPayrollSection(member.id, "payments");
+                        }}
+                        style={{ cursor: "pointer" }}
+                      >
                         <span className={`adm-badge ${statusTone}`}>{payrollRow.status}</span>
                       </td>
                       <td>
@@ -4108,13 +4254,80 @@ export default function Staff({ C, isMobile }) {
                   className="adm-modal-panel"
                   onClick={(event) => event.stopPropagation()}
                 >
-                  <header style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "start" }}>
+                  <header style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "start", flexWrap: "wrap" }}>
                     <div>
                       <h3 id="payroll-detail-title" style={{ margin: 0, color: C.ink }}>{displayStaffFallback(selectedMember)}</h3>
-                      <div style={{ color: C.gray, marginTop: 4, fontSize: 12 }}>{selectedMember.role || "staff"} · Salary {formatCurrency(monthlySalary)} · {month}</div>
+                      <div style={{ color: C.gray, marginTop: 4, fontSize: 12 }}>
+                        {selectedMember.role || "staff"} · Salary {formatCurrency(monthlySalary)} · {month}
+                      </div>
                     </div>
-                    <button type="button" onClick={() => setSelectedMemberId("")} aria-label="Close payroll details" style={{ ...buttonStyle, padding: "7px 11px" }}>Close</button>
+                    <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
+                      <button
+                        type="button"
+                        onClick={() => setEditingModalProfile((current) => !current)}
+                        style={{ ...buttonStyle, padding: "7px 11px", background: "rgba(249,115,22,0.16)", color: "#fdba74", border: "1px solid rgba(249,115,22,0.4)" }}
+                      >
+                        {editingModalProfile ? "Hide Edit" : "✎ Edit Staff & Salary"}
+                      </button>
+                      <button type="button" onClick={() => { setEditingModalProfile(false); setSelectedMemberId(""); }} aria-label="Close payroll details" style={{ ...buttonStyle, padding: "7px 11px" }}>Close</button>
+                    </div>
                   </header>
+
+                  {editingModalProfile && (
+                    <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: C.cardAlt, border: `1px solid ${C.line}`, display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(4, minmax(0, 1fr)) auto", gap: 8, alignItems: "end" }}>
+                      <label style={labelStyle}>
+                        Name
+                        <input
+                          value={staffDrafts[selectedMember.id]?.name ?? displayStaffName(selectedMember)}
+                          onChange={(event) => setStaffDrafts((current) => ({ ...current, [selectedMember.id]: { ...current[selectedMember.id], name: event.target.value } }))}
+                          style={inputStyle}
+                        />
+                      </label>
+                      <label style={labelStyle}>
+                        Monthly Salary (₹)
+                        <input
+                          type="number"
+                          min="0"
+                          max="100000000"
+                          step="100"
+                          value={staffDrafts[selectedMember.id]?.monthlySalary ?? String(monthlySalary)}
+                          onChange={(event) => setStaffDrafts((current) => ({ ...current, [selectedMember.id]: { ...current[selectedMember.id], monthlySalary: event.target.value } }))}
+                          style={inputStyle}
+                        />
+                      </label>
+                      <label style={labelStyle}>
+                        Role
+                        <select
+                          value={staffDrafts[selectedMember.id]?.role ?? selectedMember.role ?? "staff"}
+                          onChange={(event) => setStaffDrafts((current) => ({ ...current, [selectedMember.id]: { ...current[selectedMember.id], role: event.target.value } }))}
+                          style={inputStyle}
+                        >
+                          {ROLES.map((roleOption) => <option key={roleOption.value} value={roleOption.value}>{roleOption.label}</option>)}
+                        </select>
+                      </label>
+                      <label style={labelStyle}>
+                        Shift
+                        <select
+                          value={staffDrafts[selectedMember.id]?.shiftId ?? staffShiftId(selectedMember) ?? ""}
+                          onChange={(event) => setStaffDrafts((current) => ({ ...current, [selectedMember.id]: { ...current[selectedMember.id], shiftId: event.target.value } }))}
+                          style={inputStyle}
+                        >
+                          <option value="">No shift</option>
+                          {Object.entries(shifts).map(([shiftId, shift]) => <option key={shiftId} value={shiftId}>{shift.name}</option>)}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await handleSaveStaffRow(selectedMember);
+                          setEditingModalProfile(false);
+                        }}
+                        style={{ ...buttonStyle, minHeight: 38 }}
+                      >
+                        Save
+                      </button>
+                    </div>
+                  )}
 
                   {actionError && (
                     <div role="alert" style={{ marginTop: 12, padding: 10, color: "#FCA5A5", background: "#451A1A", borderRadius: 9, fontSize: 12 }}>
@@ -4124,19 +4337,24 @@ export default function Staff({ C, isMobile }) {
 
                   <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(6, minmax(0, 1fr))", gap: 8 }}>
                     {[
-                      ["Per day", salary.perDaySalary],
-                      ["Gross", salary.grossSalary],
-                      [`Late fine (${salary.lateFineDays}d)`, salary.lateFineAmount > 0 ? -salary.lateFineAmount : 0],
-                      ["Advances", approvedAdvance],
-                      ["Final payable", payable],
-                      ["Balance due", balanceDue],
-                    ].map(([label, amount]) => (
-                      <div key={label} style={{ background: C.cardAlt, padding: 10, borderRadius: 9 }}>
+                      ["Per day", salary.perDaySalary, () => setEditingModalProfile(true)],
+                      ["Gross", salary.grossSalary, () => modalCalendarRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })],
+                      [`Late fine (${salary.lateFineDays}d)`, salary.lateFineAmount > 0 ? -salary.lateFineAmount : 0, () => modalCalendarRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })],
+                      ["Advances", approvedAdvance, () => modalAdvancesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })],
+                      ["Final payable", payable, () => modalPaymentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })],
+                      ["Balance due", balanceDue, () => { if (payrollRow && balanceDue > 0) openPaymentModal(payrollRow); }],
+                    ].map(([label, amount, onClick]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={onClick}
+                        style={{ background: C.cardAlt, padding: 10, borderRadius: 9, border: `1px solid ${C.line}`, textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}
+                      >
                         <div style={{ color: C.gray, fontSize: 11 }}>{label}</div>
                         <strong style={{ display: "block", color: label === "Final payable" ? C.gold : amount < 0 ? "#FCA5A5" : C.ink, marginTop: 4 }}>
                           {amount < 0 ? `− ${formatCurrency(Math.abs(amount))}` : formatCurrency(amount)}
                         </strong>
-                      </div>
+                      </button>
                     ))}
                   </div>
                   {salary.carryForwardAdvance > 0 && (
@@ -4151,7 +4369,7 @@ export default function Staff({ C, isMobile }) {
                     </div>
                   )}
 
-                  <h4 style={{ color: C.ink, margin: "20px 0 8px" }}>Attendance calendar</h4>
+                  <h4 ref={modalCalendarRef} style={{ color: C.ink, margin: "20px 0 8px" }}>Attendance calendar <small style={{ color: C.gray, fontWeight: 500 }}>(kisi bhi date par click karke edit karein)</small></h4>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 4, color: C.gray, fontSize: 10, textAlign: "center" }}>
                     {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <strong key={day} style={{ padding: 4 }}>{day}</strong>)}
                     {Array.from({ length: firstWeekday }, (_, index) => <span key={`blank-${index}`} />)}
@@ -4221,7 +4439,14 @@ export default function Staff({ C, isMobile }) {
                     </div>
                   )}
 
-                  <h4 style={{ color: C.ink, margin: "20px 0 8px" }}>Salary payment history · {month}</h4>
+                  <div ref={modalPaymentsRef} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "20px 0 8px", flexWrap: "wrap" }}>
+                    <h4 style={{ color: C.ink, margin: 0 }}>Salary payment history · {month}</h4>
+                    {payrollRow && balanceDue > 0 && (
+                      <button type="button" onClick={() => openPaymentModal(payrollRow)} style={{ ...buttonStyle, padding: "5px 10px", fontSize: 11 }}>
+                        + Record Payment
+                      </button>
+                    )}
+                  </div>
                   {paymentHistory.length === 0
                     ? <div style={{ color: C.gray, fontSize: 12 }}>No salary payments recorded for this month.</div>
                     : paymentHistory.map((payment) => {
@@ -4243,15 +4468,55 @@ export default function Staff({ C, isMobile }) {
                       );
                     })}
 
-                  <h4 style={{ color: C.ink, margin: "20px 0 8px" }}>Approved advances</h4>
+                  <div ref={modalAdvancesRef} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "20px 0 8px", flexWrap: "wrap" }}>
+                    <h4 style={{ color: C.ink, margin: 0 }}>Approved advances</h4>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdvanceForm((form) => ({ ...form, staffId: selectedMember.id }));
+                        setAdvanceFilterStaff(selectedMember.id);
+                        setAdvanceFilterMonth(month);
+                        setAdvanceFilterStatus("all");
+                        setSelectedMemberId("");
+                        setActiveTab("advances");
+                      }}
+                      style={{ ...buttonStyle, padding: "5px 10px", fontSize: 11, background: "rgba(249,115,22,0.16)", color: "#fdba74", border: "1px solid rgba(249,115,22,0.4)" }}
+                    >
+                      + Add / Manage Advance
+                    </button>
+                  </div>
                   {(approvedAdvancesByStaff.get(selectedMember.id) || []).length === 0
                     ? <div style={{ color: C.gray, fontSize: 12 }}>Is month mein approved advance nahi hai.</div>
-                    : (approvedAdvancesByStaff.get(selectedMember.id) || []).map((advance) => (
-                      <div key={`${advance.source}-${advance.id}`} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.line}`, color: C.ink, fontSize: 12 }}>
-                        <span>{advance.date || advance.month || (advance.createdAt ? new Date(typeof advance.createdAt.toDate === "function" ? advance.createdAt.toDate() : advance.createdAt).toLocaleDateString("en-CA") : "Date unavailable")}</span>
-                        <strong>{formatCurrency(Number(advance.amount || 0))}</strong>
-                      </div>
-                    ))}
+                    : (approvedAdvancesByStaff.get(selectedMember.id) || []).map((advance) => {
+                      const advCancelBusy = busyId === `cancel-advance-${advance.id}`;
+                      return (
+                        <div key={`${advance.collectionName || advance.source}-${advance.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.line}`, color: C.ink, fontSize: 12, flexWrap: "wrap" }}>
+                          <div>
+                            <strong>{advance.date || advance.month || (advance.createdAt ? new Date(typeof advance.createdAt.toDate === "function" ? advance.createdAt.toDate() : advance.createdAt).toLocaleDateString("en-CA") : "Date unavailable")}</strong>
+                            {" · "}
+                            <strong>{formatCurrency(Number(advance.amount || 0))}</strong>
+                            {(advance.note || advance.reason) && <div style={{ fontSize: 11, color: C.gray, marginTop: 2 }}>{advance.note || advance.reason}</div>}
+                          </div>
+                          <div style={{ display: "inline-flex", gap: 6 }}>
+                            <button
+                              type="button"
+                              onClick={() => openEditAdvance(advance)}
+                              style={{ ...buttonStyle, padding: "5px 9px", fontSize: 11, background: "rgba(249,115,22,0.18)", color: "#fdba74", border: "1px solid rgba(249,115,22,0.4)" }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={advCancelBusy}
+                              onClick={() => handleCancelAdvance(advance)}
+                              style={{ ...buttonStyle, padding: "5px 9px", fontSize: 11, background: "#5B2630", color: "#FCA5A5" }}
+                            >
+                              {advCancelBusy ? "..." : "Cancel"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                 </section>
               </div>
             );
@@ -4320,6 +4585,78 @@ export default function Staff({ C, isMobile }) {
       {activeTab === "rent" && (
         <RentManagement C={C} isMobile={isMobile} />
       )}
+
+      {editingAdvance && (() => {
+        const { advance } = editingAdvance;
+        const rawStaffId = getStaffId(advance);
+        const member = membersById.get(resolveCanonicalStaffId(rawStaffId)) || members.find((entry) => entry.id === rawStaffId);
+        const staffLabel = (member ? displayStaffFallback(member) : "") || advance.staffName || advance.name || rawStaffId || "Staff";
+        const savingEdit = busyId === `edit-advance-${advance.id}`;
+        return (
+          <div
+            role="presentation"
+            className="adm-modal-backdrop"
+            style={{ zIndex: 1150 }}
+            onClick={() => !savingEdit && setEditingAdvance(null)}
+          >
+            <form
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="edit-advance-title"
+              className="adm-modal-panel is-narrow"
+              onSubmit={handleSaveEditedAdvance}
+              onClick={(event) => event.stopPropagation()}
+              style={{ display: "grid", gap: 12 }}
+            >
+              <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <h3 id="edit-advance-title" style={{ margin: 0, color: C.ink }}>Edit advance</h3>
+                <button type="button" disabled={savingEdit} onClick={() => setEditingAdvance(null)} style={{ ...buttonStyle, padding: "6px 10px", background: "transparent", border: `1px solid ${C.line}`, color: C.ink }}>Close</button>
+              </header>
+              <div style={{ fontSize: 12, color: C.gray }}>
+                Staff: <strong style={{ color: C.ink }}>{staffLabel}</strong> · Status: <strong style={{ color: C.gold }}>{advance.status || "Pending"}</strong>
+              </div>
+              <label style={labelStyle}>
+                Amount (₹)
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  max="10000000"
+                  step="0.01"
+                  value={editingAdvance.amount}
+                  onChange={(event) => setEditingAdvance((current) => ({ ...current, amount: event.target.value }))}
+                  style={inputStyle}
+                />
+              </label>
+              {advance.collectionName !== "staffAdvances" && (
+                <label style={labelStyle}>
+                  Date
+                  <input
+                    required
+                    type="date"
+                    value={editingAdvance.date}
+                    onChange={(event) => setEditingAdvance((current) => ({ ...current, date: event.target.value }))}
+                    style={inputStyle}
+                  />
+                </label>
+              )}
+              <label style={labelStyle}>
+                Note / Reason
+                <input
+                  maxLength={500}
+                  value={editingAdvance.note}
+                  onChange={(event) => setEditingAdvance((current) => ({ ...current, note: event.target.value }))}
+                  style={inputStyle}
+                />
+              </label>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+                <button type="button" disabled={savingEdit} onClick={() => setEditingAdvance(null)} style={{ ...buttonStyle, background: "transparent", border: `1px solid ${C.line}`, color: C.ink }}>Cancel</button>
+                <button type="submit" disabled={savingEdit} style={buttonStyle}>{savingEdit ? "Saving..." : "Save changes"}</button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
     </section>
   );
 }
