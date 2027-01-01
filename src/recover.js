@@ -152,6 +152,13 @@ if (typeof window !== "undefined") {
   window.setTimeout(() => {
     void flushErrorQueue();
   }, 4500);
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((err) => {
+        console.warn("[sw] registration skipped:", err?.message || err);
+      });
+    });
+  }
   window.addEventListener("vite:preloadError", (e) => {
     e.preventDefault();
     showRuntimeBanner("Naya update load ho raha hai...", "info");

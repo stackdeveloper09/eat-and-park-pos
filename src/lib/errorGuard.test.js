@@ -83,6 +83,7 @@ describe("errorGuard", () => {
     expect(isIgnoredBrowserNoise(new Error("WebViewJavaScriptBridge is not defined"))).toBe(true);
     expect(isIgnoredBrowserNoise("ResizeObserver loop limit exceeded")).toBe(true);
     expect(isIgnoredBrowserNoise("Script error.")).toBe(true);
+    expect(isIgnoredBrowserNoise("Failed to register a ServiceWorker for scope ('https://eatndpark.vercel.app/') with script ('https://eatndpark.vercel.app/sw.js'): Timed out while trying to start the Service Worker.")).toBe(true);
     expect(isIgnoredBrowserNoise(new Error("Cannot read properties of undefined (reading 'total')"))).toBe(false);
   });
 });

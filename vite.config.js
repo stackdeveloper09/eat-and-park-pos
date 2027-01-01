@@ -10,7 +10,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: false,
-      injectRegister: 'auto',
+      injectRegister: false,
       includeAssets: [
         'manifest.json',
         'staff-manifest.json',

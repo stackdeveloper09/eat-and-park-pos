@@ -11,7 +11,7 @@ const PERMISSION_PATTERN = /permission-denied|Missing or insufficient permission
 const NETWORK_PATTERN = /unavailable|Failed to fetch|NetworkError|network-request-failed|Load failed|ERR_INTERNET_DISCONNECTED|offline/i;
 const QUOTA_PATTERN = /QuotaExceededError|storage quota|resource-exhausted/i;
 const GPS_PATTERN = /geolocation|location.*denied|GPS timeout|PositionError/i;
-const IGNORED_NOISE_PATTERN = /WebViewJavaScriptBridge|ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)|^Script error\.?$|Java object is gone|webkit\.messageHandlers/i;
+const IGNORED_NOISE_PATTERN = /WebViewJavaScriptBridge|ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)|^Script error\.?$|Java object is gone|webkit\.messageHandlers|Failed to register a ServiceWorker.*(?:Timed out while trying to start|user denied permission|SecurityError|InvalidStateError)/i;
 
 export function isIgnoredBrowserNoise(err) {
   const msg = getErrorMessage(err).trim();
@@ -149,6 +149,14 @@ export function diagnoseErrorLocally(errorLike) {
       likelyCause: "Phone mein Location permission band thi ya GPS accuracy weak thi.",
       quickFix: "Browser settings mein Location → Allow aur Precise/Exact Location ON karein.",
       autoHandled: false,
+    };
+  }
+  if (/ServiceWorker/i.test(message)) {
+    return {
+      severity: "info",
+      likelyCause: "Slow phone/network par PWA Service Worker start hone mein timeout hua.",
+      quickFix: "App normally chalta rehta hai; next reload par Service Worker dobara register ho jayega.",
+      autoHandled: true,
     };
   }
   return {
