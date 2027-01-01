@@ -130,6 +130,23 @@ describe("menuCategories", () => {
     ]);
   });
 
+  it("preserves numbered Firestore categories and sorts them numerically", () => {
+    const categories = [
+      "15. Chai, Coffee & Cold Drinks",
+      "2. Party Deals",
+      "1. Value Combos & Party Deals",
+    ];
+    const menu = [
+      { id: "m1", name: "Cold Coffee", category: categories[0] },
+      { id: "m2", name: "Chicken Roll", category: categories[1] },
+      { id: "m3", name: "Paneer Butter Masala", category: categories[2] },
+    ];
+
+    expect(menu.map(resolveStructuredCategory)).toEqual(categories);
+    expect(sortCategoriesByOrder(categories)).toEqual([categories[2], categories[1], categories[0]]);
+    expect(buildCategoryMigrationPreview(menu).changes).toEqual([]);
+  });
+
   it("detects duplicates, Paneer Tikka split, known typos, and price reviews non-destructively", () => {
     const menu = [
       { id: "1", name: "Chicken Lemon Coriander Soup", category: "Soup", price: 180, veg: false },

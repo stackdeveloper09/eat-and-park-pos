@@ -934,89 +934,12 @@ if (typeof window !== 'undefined') {
 // 7. MENU ITEM HELPER
 // ==
 
-const IMG = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=400&q=80`;
-const DEFAULT_IMG_ID = "1546069901-ba9599a7e63c";
-
-const CATEGORY_IMG = [
-  ["Thali", "1585937421612-70a008356fbe"], ["Mutton", "1604908176997-125f25cc6f3d"],
-  ["Fish", "1604908176997-125f25cc6f3d"], ["Egg", "1604908176997-125f25cc6f3d"],
-  ["Chicken", "1604908176997-125f25cc6f3d"], ["Tandoor", "1599487405702-3e28c42b9370"],
-  ["Biryani", "1589302168068-964664d93cb0"], ["Rice", "1589302168068-964664d93cb0"],
-  ["Paneer", "1631452180519-c014fe946bc0"], ["Mushroom", "1631452180519-c014fe946bc0"],
-  ["Dal", "1626082927389-6cd097cdc6ec"], ["Roti", "1626082927389-6cd097cdc6ec"],
-  ["Soya", "1626082895617-2c6ad36f568a"], ["Chinese", "1585032226651-759b368d7246"],
-  ["Momos", "1534422298391-e4f8c172dddb"], ["Pizza", "1513104890138-7c749659a591"],
-  ["Maggi", "1573080496219-bb080dd4f877"], ["Soups", "1547592180-85f173990554"],
-  ["Shakes", "1513558161293-cdaf765ed2fd"], ["Desserts", "1551024506-0bccd828d307"],
-  ["Combos", "1600891964092-4316c288032e"]
-];
-
-const DISH_IMG_RULES = [
-  [/momo/i, "1563245372-f21724e3856d"],
-  [/burger/i, "1568901346375-23c9450c58cd"],
-  [/sandwich/i, "1528735602780-2552fd46c7af"],
-  [/pizza/i, "1574071318508-1cdbab80d002"],
-  [/pasta/i, "1621996346565-e3dbc646d9a9"],
-  [/fries|potato/i, "1573080496219-bb080dd4f877"],
-  [/maggi|noodles/i, "1612929633738-8fe44f7ec841"],
-  [/mojito|nimbu|lime/i, "1551024709-8f23befc6f87"],
-  [/coffee/i, "1461023058943-07fcbe16d735"],
-  [/\btea\b/i, "1564890369478-c89ca6d9cde9"],
-  [/shake/i, "1572490122747-3968b75cc699"],
-  [/ice cream/i, "1563805042-7684c019e1cb"],
-  [/biryani/i, "1589302168068-964664d93cb0"],
-  [/fried rice|pulao/i, "1603133872878-684f208fb84b"],
-  [/chicken.*butter|butter chicken/i, "1603894584373-5ac82b2ae398"],
-  [/tikka|kabab|seekh|tangdi|murgh/i, "1567188040759-fb8a883dc6d8"],
-  [/naan|roti|bhature/i, "1601050690597-df0568f70950"],
-  [/^dal /i, "1546833999-b9f581a1996d"],
-  [/fish/i, "1519708227418-c8fd9a32b7a2"],
-  [/egg|omelette|bhurji/i, "1525351484163-7529414344d8"],
-  [/salad/i, "1512621776951-a57141f2eefd"]
-];
-
-function categoryImage(category) {
-  const c = String(category || "");
-  const hit = CATEGORY_IMG.find(([k]) => c.includes(k));
-  return IMG(hit ? hit[1] : DEFAULT_IMG_ID);
-}
-
-const DISPLAY_CATEGORY_ORDER = [
-  ...STRUCTURED_CATEGORIES,
-  "Starters & Snacks",
-  "Soups",
-  "Momos & Rolls",
-  "Chinese & Noodles",
-  "Pizza, Burgers & Pasta",
-  "Soya Chaap",
-  "Paneer",
-  "Mushroom",
-  "Chicken",
-  "Mutton",
-  "Fish",
-  "Egg",
-  "Dal & Veg Mains",
-  "Thali",
-  "Biryani & Rice",
-  "Breads & Roti",
-  "Combos",
-  "Shakes & Drinks",
-  "Desserts",
-];
-
 function resolveDisplayCategory(item) {
   return resolveStructuredCategory(item);
 }
-function dishImage(name, category) {
-  const n = String(name || "");
-  const hit = DISH_IMG_RULES.find(([re]) => re.test(n));
-  return hit ? IMG(hit[1]) : "";
-}
-const GENERIC_IMAGES = new Set([IMG(DEFAULT_IMG_ID), ...CATEGORY_IMG.map(([, id]) => IMG(id))]);
-const withDishImage = (m) => (!m.image || GENERIC_IMAGES.has(m.image) ? { ...m, image: dishImage(m.name, m.category) } : m);
 
 function mi(id, name, price, category, veg, desc, portion, isBestseller = false, available = true, customImg = "") {
-  return { id, name, desc: desc || "Freshly prepared with premium ingredients.", price, category, veg, available, image: customImg || dishImage(name, category), portion: portion || "", isBestseller };
+  return { id, name, desc: desc || "Freshly prepared with premium ingredients.", price, category, veg, available, image: customImg || "", portion: portion || "", isBestseller };
 }
 
 // ==
@@ -3426,18 +3349,12 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
       if (!entry.image && (m.image || m.imageUrl)) entry.image = m.image || m.imageUrl;
       grouped.set(displayCat, entry);
     });
-    const orderRank = new Map(DISPLAY_CATEGORY_ORDER.map((c, idx) => [c, idx]));
     const orderedNames = sortCategoriesByOrder([...grouped.keys()]);
     return orderedNames
       .map((name) => {
         const entry = grouped.get(name);
-        return { ...entry, image: entry.image || categoryImage(entry.name) };
+        return entry;
       })
-      .sort((a, b) => {
-        const ra = orderRank.has(a.name) ? orderRank.get(a.name) : Number.MAX_SAFE_INTEGER;
-        const rb = orderRank.has(b.name) ? orderRank.get(b.name) : Number.MAX_SAFE_INTEGER;
-        return ra - rb || a.name.localeCompare(b.name);
-      });
   }, [baseVisibleMenu]);
   const visibleCategories = useMemo(
     () => visibleCategoryCards.map((c) => c.name),
@@ -3528,6 +3445,13 @@ useEffect(() => {
     if (q) items = [...items].sort((a, b) => smartSearchScore(b, q) - smartSearchScore(a, q));
     return items;
   }, [baseVisibleMenu, category, deferredSearchQuery]);
+  const partyComboItems = useMemo(
+    () => baseVisibleMenu.filter((item) =>
+      item.available !== false
+      && [item.category, ...(item.alsoIn || [])].some((categoryName) => /combo|party/i.test(String(categoryName || ""))),
+    ),
+    [baseVisibleMenu],
+  );
 
   let emptyReason = 'category_empty';
   if (vegOnly) emptyReason = 'veg_filtered';
@@ -5708,48 +5632,43 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               Party Combos
             </div>
             <span className="text-xs font-medium text-[#6B7280]">
-              {(comboOffers || []).filter((c) => c.active).length} combos
+              {partyComboItems.length} items
             </span>
           </div>
-          {(comboOffers || []).filter((c) => c.active).length === 0 ? (
+          {partyComboItems.length === 0 ? (
             <div className="rounded-2xl border border-gray-100 bg-white px-5 py-9 text-center text-[#6B7280]">
               <div className="mb-2 text-4xl">🎉</div>
-              <div className="text-sm font-bold text-[#1C1C1C]">No active party combos right now</div>
+              <div className="text-sm font-bold text-[#1C1C1C]">No available party combos right now</div>
               <div className="mt-1 text-xs">Switch to All dishes to explore the full menu.</div>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
-              {(comboOffers || []).filter((c) => c.active).map((combo) => (
-                <div key={combo.id} className="rounded-2xl border border-[#D6E4FF] bg-[#EEF4FF] p-3.5 shadow-xs">
-                  <div className="flex items-start gap-3">
-                    <span className="text-3xl">{combo.image}</span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="truncate text-sm font-bold text-[#1C1C1C]">{combo.name}</div>
-                        <span className="shrink-0 rounded-full bg-[#1C9D49] px-2 py-0.5 text-[10px] font-bold text-white">
-                          {combo.discount}% OFF
-                        </span>
-                      </div>
-                      <div className="mt-1 text-xs leading-relaxed text-[#4B5563]">
-                        {(combo.items || []).map((i) => `${i.quantity}× ${i.name}`).join(" · ")}
-                      </div>
-                      <div className="mt-2.5 flex items-center justify-between">
-                        <div>
-                          <span className="text-[15px] font-bold text-[#1C1C1C]">₹{combo.finalPrice}</span>{" "}
-                          <span className="text-xs text-[#6B7280] line-through">₹{combo.totalPrice}</span>
+                {partyComboItems.map((item) => {
+                  const qty = getCartQty(cart[item.id]);
+                  const itemImg = optimizeImageUrl(item.image || item.imageUrl, 120);
+                  return (
+                    <article key={item.id} className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
+                      {showMenuImages && (
+                        <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F4F5F7] text-2xl">
+                          {itemImg ? <img src={itemImg} alt={item.name} loading="lazy" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => addComboToCart(combo)}
-                          className="ep-z-compact ep-cust-press h-9 cursor-pointer rounded-xl border-0 bg-[#E23744] px-4 text-xs font-extrabold text-white shadow-xs"
-                        >
-                          ADD +
-                        </button>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-bold text-[#1C1C1C]">{item.name}</div>
+                        <div className="mt-1 text-sm font-bold text-[#1C1C1C]">{inr(activeCustomerPrice(item.price))}</div>
                       </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
+                      {qty === 0 ? (
+                        <button type="button" onClick={() => handleSetQty(item.id, 1)} aria-label={`Add ${item.name}`} className="ep-z-compact h-9 cursor-pointer rounded-xl border border-[#E23744] bg-[#FFF1F2] px-3 text-xs font-extrabold text-[#E23744]">ADD +</button>
+                      ) : (
+                        <div role="group" aria-label={`${item.name} quantity`} className="flex h-9 items-center rounded-xl bg-[#E23744] text-white">
+                          <button type="button" onClick={() => handleSetQty(item.id, qty - 1)} aria-label={`Remove ${item.name}`} className="ep-z-compact h-full w-8 cursor-pointer border-0 bg-transparent text-base font-bold text-white">−</button>
+                          <strong className="min-w-[18px] text-center text-xs">{qty}</strong>
+                          <button type="button" onClick={() => handleSetQty(item.id, qty + 1)} aria-label={`Add ${item.name}`} className="ep-z-compact h-full w-8 cursor-pointer border-0 bg-transparent text-base font-bold text-white">+</button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
             </div>
           )}
         </div>
@@ -9881,7 +9800,9 @@ function AdminView({ staffRole, dussehraMenu = [], saveDussehraMenu, menu, unava
           <h3 style={{ marginBottom: 16 }}>Existing Menu</h3>
           {menu.map(item => (
             <div key={item.id} style={{ background: '#fff', border: `1px solid ${COLORS.line}`, padding: 16, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-              <img src={item.image} alt="" style={{ width: 50, height: 50, objectFit: 'cover', borderRadius: 10 }} onError={(e) => { e.target.onerror = null; e.target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80"; }} />
+              <div style={{ width: 50, height: 50, flex: "0 0 50px", display: "grid", placeItems: "center", overflow: "hidden", borderRadius: 10, background: COLORS.paper2 }}>
+                {item.image ? <img src={item.image} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
+              </div>
               <div style={{ flex: 1 }}><div style={{ fontWeight: 800, fontSize: 16 }}>{item.name} <span style={{ fontSize: 12, color: COLORS.textLight }}>({item.category})</span></div><div style={{ color: COLORS.copper, fontWeight: 800 }}>{inr(item.price)}</div></div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button onClick={() => { setEditingItem(item); setNewItemName(item.name); setNewItemPrice(item.price); setNewItemCat(item.category); setNewItemImage(item.image); }} style={{ background: COLORS.paper2, border: 'none', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}>Edit</button>
@@ -11042,7 +10963,7 @@ function RestaurantApp() {
         setShowMenuImages(typeof menuSettings.showMenuImages === "boolean" ? menuSettings.showMenuImages : true);
         setCustomerAppConfig(normalizeCustomerAppConfig(menuSettings.customerAppConfig));
         const items = menuSettings.items;
-        if (Array.isArray(items) && items.length > 0) setMenuState(items.map(withDishImage));
+        if (Array.isArray(items) && items.length > 0) setMenuState(items);
       }, (e) => console.error("menu listener:", e));
     }).catch(() => {});
     return () => { off = true; unsub(); };
@@ -11058,7 +10979,7 @@ function RestaurantApp() {
       unsub = onSnapshot(doc(db, "settings", "dussehraMenu"), (snap) => {
         if (!snap.exists()) return;
         const items = snap.data().items;
-        if (Array.isArray(items) && items.length > 0) setDussehraMenu(items.map(withDishImage));
+        if (Array.isArray(items) && items.length > 0) setDussehraMenu(items);
       }, (e) => console.error("dussehraMenu listener:", e));
     }).catch(() => {});
     return () => { off = true; unsub(); };
@@ -11111,7 +11032,7 @@ function RestaurantApp() {
           setShowMenuImages(typeof data.showMenuImages === "boolean" ? data.showMenuImages : true);
           if (data.items && Array.isArray(data.items) && data.items.length > 0) {
             console.log("📦 Using Firestore menu:", data.items.length, "items");
-                        setMenuState(data.items.map(withDishImage));
+                        setMenuState(data.items);
           } else {
             console.log("📦 Firestore menu old/empty. Using DEFAULT_MENU:", DEFAULT_MENU.length, "items");
             setMenuState(DEFAULT_MENU);

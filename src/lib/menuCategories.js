@@ -75,6 +75,11 @@ function isStructuredCategory(category) {
   return STRUCTURED_CATEGORY_SET.has(String(category || "").trim());
 }
 
+function getNumberedCategoryOrder(category) {
+  const match = /^\s*(\d+)\.\s+/.exec(String(category || ""));
+  return match ? Number(match[1]) : null;
+}
+
 /**
  * Returns "veg" or "non-veg" consistently across POS, Menu Book, and Customer QR Menu.
  */
@@ -107,6 +112,7 @@ export function categorizeMenuItem(item) {
   const existingCat = String(item?.category || "").trim();
 
   if (!name && !existingCat) return null;
+  if (getNumberedCategoryOrder(existingCat) !== null) return null;
 
   // Preserve explicit Chef's Special assignments.
   if (CHEF_SPECIAL_PATTERN.test(existingCat)) return "Chef's Special";
@@ -165,6 +171,7 @@ export function categorizeMenuItem(item) {
 export function resolveStructuredCategory(item) {
   const existing = String(item?.category || item?.subCategory || item?.cat || "").trim();
   if (item?.categoryOverride === true && existing) return existing;
+  if (getNumberedCategoryOrder(existing) !== null) return existing;
   if (isStructuredCategory(existing)) return existing;
   const matched = categorizeMenuItem(item);
   if (matched) return matched;
@@ -172,9 +179,9 @@ export function resolveStructuredCategory(item) {
 }
 
 /**
- * Sorts a list of category names so the 19 structured categories always appear
- * first in their exact canonical order, followed by any unmatched existing
- * categories (preserving relative order). Never drops any category.
+ * Sorts numbered categories first numerically, then the 19 structured categories
+ * in canonical order, followed by other categories in their existing order.
+ * Never drops any category.
  */
 export function sortCategoriesByOrder(categories = []) {
   const rank = new Map(STRUCTURED_CATEGORIES.map((name, index) => [name, index]));
@@ -190,6 +197,13 @@ export function sortCategoriesByOrder(categories = []) {
 
   const originalIndex = new Map(unique.map((name, index) => [name, index]));
   return unique.sort((a, b) => {
+    const numberedA = getNumberedCategoryOrder(a);
+    const numberedB = getNumberedCategoryOrder(b);
+    if (numberedA !== null || numberedB !== null) {
+      if (numberedA === null) return 1;
+      if (numberedB === null) return -1;
+      return numberedA - numberedB || (originalIndex.get(a) ?? 0) - (originalIndex.get(b) ?? 0);
+    }
     const ra = rank.has(a) ? rank.get(a) : Number.MAX_SAFE_INTEGER;
     const rb = rank.has(b) ? rank.get(b) : Number.MAX_SAFE_INTEGER;
     if (ra !== rb) return ra - rb;
