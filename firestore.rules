@@ -713,7 +713,7 @@ service cloud.firestore {
         && request.resource.data.fromDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.toDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.fromDate <= request.resource.data.toDate
-        && request.resource.data.type in ['Paid Leave', 'Unpaid Leave', 'Half Day']
+        && request.resource.data.type in ['Unpaid Leave', 'Half Day']
         && request.resource.data.reason is string
         && request.resource.data.reason.size() > 0
         && request.resource.data.reason.size() <= 500

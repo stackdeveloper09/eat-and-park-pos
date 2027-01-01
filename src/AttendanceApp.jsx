@@ -218,7 +218,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
   const [leaveForm, setLeaveForm] = useState({
     fromDate: "",
     toDate: "",
-    type: "Paid Leave",
+    type: "Unpaid Leave",
     reason: "",
   });
   const [submittingLeave, setSubmittingLeave] = useState(false);
@@ -1733,7 +1733,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     const reason = leaveForm.reason.trim();
     if (!staffUid || !isValidDateKey(leaveForm.fromDate) || !isValidDateKey(leaveForm.toDate)
       || leaveForm.fromDate > leaveForm.toDate
-      || !["Paid Leave", "Unpaid Leave", "Half Day"].includes(leaveForm.type)
+      || !["Unpaid Leave", "Half Day"].includes(leaveForm.type)
       || !reason || reason.length > 500) {
       setProfileError(t("validLeave"));
       return;
@@ -2507,7 +2507,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
               <label style={{ display: "grid", gap: 7, color: "#c4ccda", fontSize: 12, fontWeight: 750 }}>
                 Type
                 <select value={leaveForm.type} onChange={(event) => setLeaveForm((form) => ({ ...form, type: event.target.value }))} style={dashboardInputStyle}>
-                  {["Paid Leave", "Unpaid Leave", "Half Day"].map((type) => <option key={type} value={type}>{type}</option>)}
+                  {["Unpaid Leave", "Half Day"].map((type) => <option key={type} value={type}>{type}</option>)}
                 </select>
               </label>
               <label style={{ display: "grid", gap: 7, color: "#c4ccda", fontSize: 12, fontWeight: 750 }}>
