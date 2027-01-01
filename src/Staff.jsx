@@ -296,6 +296,7 @@ export default function Staff({ C, isMobile }) {
   const advanceHistoryRef = useRef(null);
   const [advanceNoteDrafts, setAdvanceNoteDrafts] = useState({});
   const [advanceAmountDrafts, setAdvanceAmountDrafts] = useState({});
+  const [editingAdvance, setEditingAdvance] = useState(null);
   const [leaveNoteDrafts, setLeaveNoteDrafts] = useState({});
   const [legacyPayroll, setLegacyPayroll] = useState({});
   const [advanceRequests, setAdvanceRequests] = useState([]);
@@ -1473,6 +1474,81 @@ export default function Staff({ C, isMobile }) {
       setAdvanceForm((form) => ({ ...form, amount: "", note: "" }));
     } catch (error) {
       reportError("Manual advance save nahi hua", error);
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const openEditAdvance = (advance) => {
+    setActionError("");
+    setEditingAdvance({
+      advance,
+      amount: String(advance.amount ?? ""),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(advance.date || "") ? advance.date : todayIST,
+      note: String(advance.note || advance.reason || ""),
+    });
+  };
+
+  const handleSaveEditedAdvance = async (event) => {
+    event.preventDefault();
+    if (!editingAdvance) return;
+    const { advance } = editingAdvance;
+    const amount = Number(editingAdvance.amount);
+    const date = String(editingAdvance.date || "").trim();
+    const note = String(editingAdvance.note || "").trim();
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000
+      || !isValidDateKey(date) || note.length > 500) {
+      setActionError("Valid amount (₹1–₹1 crore), valid date, aur note (max 500 chars) bharein.");
+      return;
+    }
+    const staffId = getStaffId(advance);
+    const canonicalStaffId = resolveCanonicalStaffId(staffId);
+    const oldMonth = getAdvancePayrollMonth(advance);
+    const newMonth = getAdvancePayrollMonth({ date });
+    const salaryAlreadyPaid = salaryPayments.some((payment) => {
+      const paymentStaffId = resolveCanonicalStaffId(getStaffId(payment));
+      return (paymentStaffId === canonicalStaffId || payment.staffId === staffId)
+        && (payment.month === oldMonth || payment.month === newMonth)
+        && String(payment.status || "paid").toLowerCase() !== "cancelled"
+        && Number(payment.amount) > 0;
+    });
+    if (salaryAlreadyPaid
+      && String(advance.status || "").toLowerCase() === "approved"
+      && !window.confirm("Is month ke salary payment mein ye advance already adjust hua ho sakta hai. Phir bhi edit karein?")) return;
+
+    const adminUid = auth.currentUser?.uid;
+    if (!adminUid) {
+      setActionError("Admin session expire ho gaya. Dobara sign in karein.");
+      return;
+    }
+    const originalAmount = Number(advance.requestedAmount ?? advance.amount ?? amount);
+    const amountChanged = Math.abs(amount - Number(advance.amount || 0)) >= 0.01;
+    setBusyId(`edit-advance-${advance.id}`);
+    setActionError("");
+    try {
+      const isLegacy = advance.collectionName === "staffAdvances";
+      const patch = isLegacy
+        ? {
+          amount,
+          month: newMonth,
+          note,
+          editedBy: adminUid,
+          editedAt: Date.now(),
+        }
+        : {
+          amount,
+          date,
+          month: newMonth,
+          note,
+          reason: note || advance.reason || "Advance",
+          ...(amountChanged && advance.requestedAmount == null ? { requestedAmount: originalAmount } : {}),
+          editedBy: adminUid,
+          editedAt: Date.now(),
+        };
+      await updateDoc(doc(db, advance.collectionName, advance.id), patch);
+      setEditingAdvance(null);
+    } catch (error) {
+      reportError("Advance edit nahi hua", error);
     } finally {
       setBusyId("");
     }
@@ -3335,12 +3411,31 @@ export default function Staff({ C, isMobile }) {
                             </span>
                           )}
                         </td>
-                        <td style={{ padding: 9, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{formatCurrency(Number(advance.amount || 0))}</td>
+                        <td style={{ padding: 9, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>
+                          {formatCurrency(Number(advance.amount || 0))}
+                          {advance.requestedAmount != null && Math.abs(Number(advance.requestedAmount) - Number(advance.amount || 0)) >= 0.01 && (
+                            <span style={{ display: "block", fontSize: 10, color: "#fbbf24", marginTop: 2 }}>
+                              Req: {formatCurrency(Number(advance.requestedAmount))}
+                            </span>
+                          )}
+                        </td>
                         <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{advance.status || "Pending"}</td>
                         <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{advance.source || "request"}</td>
                         <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>{advance.note || advance.reason || "—"}</td>
-                        <td style={{ padding: 9, borderBottom: `1px solid ${C.line}` }}>
-                          {!cancelled && <button type="button" disabled={rowBusy} onClick={() => handleCancelAdvance(advance)} style={{ ...buttonStyle, padding: "6px 9px", background: "#5B2630", color: "#FCA5A5" }}>{rowBusy ? "..." : "Cancel"}</button>}
+                        <td style={{ padding: 9, borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>
+                          {!cancelled && (
+                            <div style={{ display: "inline-flex", gap: 6 }}>
+                              <button
+                                type="button"
+                                disabled={rowBusy || busyId === `edit-advance-${advance.id}`}
+                                onClick={() => openEditAdvance(advance)}
+                                style={{ ...buttonStyle, padding: "6px 9px", background: "rgba(249,115,22,0.18)", color: "#fdba74", border: "1px solid rgba(249,115,22,0.4)" }}
+                              >
+                                Edit
+                              </button>
+                              <button type="button" disabled={rowBusy} onClick={() => handleCancelAdvance(advance)} style={{ ...buttonStyle, padding: "6px 9px", background: "#5B2630", color: "#FCA5A5" }}>{rowBusy ? "..." : "Cancel"}</button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -3350,6 +3445,77 @@ export default function Staff({ C, isMobile }) {
               </table>
             </div>
           </section>
+
+          {editingAdvance && (() => {
+            const { advance } = editingAdvance;
+            const rawStaffId = getStaffId(advance);
+            const member = membersById.get(resolveCanonicalStaffId(rawStaffId)) || members.find((entry) => entry.id === rawStaffId);
+            const staffLabel = (member ? displayStaffFallback(member) : "") || advance.staffName || advance.name || rawStaffId || "Staff";
+            const savingEdit = busyId === `edit-advance-${advance.id}`;
+            return (
+              <div
+                role="presentation"
+                className="adm-modal-backdrop"
+                onClick={() => !savingEdit && setEditingAdvance(null)}
+              >
+                <form
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="edit-advance-title"
+                  className="adm-modal-panel is-narrow"
+                  onSubmit={handleSaveEditedAdvance}
+                  onClick={(event) => event.stopPropagation()}
+                  style={{ display: "grid", gap: 12 }}
+                >
+                  <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                    <h3 id="edit-advance-title" style={{ margin: 0, color: C.ink }}>Edit advance</h3>
+                    <button type="button" disabled={savingEdit} onClick={() => setEditingAdvance(null)} style={{ ...buttonStyle, padding: "6px 10px", background: "transparent", border: `1px solid ${C.line}`, color: C.ink }}>Close</button>
+                  </header>
+                  <div style={{ fontSize: 12, color: C.gray }}>
+                    Staff: <strong style={{ color: C.ink }}>{staffLabel}</strong> · Status: <strong style={{ color: C.gold }}>{advance.status || "Pending"}</strong>
+                  </div>
+                  <label style={labelStyle}>
+                    Amount (₹)
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      max="10000000"
+                      step="0.01"
+                      value={editingAdvance.amount}
+                      onChange={(event) => setEditingAdvance((current) => ({ ...current, amount: event.target.value }))}
+                      style={inputStyle}
+                    />
+                  </label>
+                  {advance.collectionName !== "staffAdvances" && (
+                    <label style={labelStyle}>
+                      Date
+                      <input
+                        required
+                        type="date"
+                        value={editingAdvance.date}
+                        onChange={(event) => setEditingAdvance((current) => ({ ...current, date: event.target.value }))}
+                        style={inputStyle}
+                      />
+                    </label>
+                  )}
+                  <label style={labelStyle}>
+                    Note / Reason
+                    <input
+                      maxLength={500}
+                      value={editingAdvance.note}
+                      onChange={(event) => setEditingAdvance((current) => ({ ...current, note: event.target.value }))}
+                      style={inputStyle}
+                    />
+                  </label>
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+                    <button type="button" disabled={savingEdit} onClick={() => setEditingAdvance(null)} style={{ ...buttonStyle, background: "transparent", border: `1px solid ${C.line}`, color: C.ink }}>Cancel</button>
+                    <button type="submit" disabled={savingEdit} style={buttonStyle}>{savingEdit ? "Saving..." : "Save changes"}</button>
+                  </div>
+                </form>
+              </div>
+            );
+          })()}
         </section>
       )}
 
