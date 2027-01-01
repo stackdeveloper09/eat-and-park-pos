@@ -2445,18 +2445,19 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
                   {Array.from({ length: calendarDays }, (_, index) => {
                     const date = `${selectedMonth}-${String(index + 1).padStart(2, "0")}`;
                     const record = attendanceByDate.get(date);
-                    const label = record?.status || "";
+                    const isAutoAbsent = !record && (date < today || (date === today && serverIndiaMinutes != null && serverIndiaMinutes >= ATTENDANCE_END_MINUTES));
+                    const label = record?.status || (isAutoAbsent ? "Absent" : "");
                     return (
                       <button
                         type="button"
                         key={date}
-                        className={record ? `attendance-calendar-day status-${String(label).toLowerCase().replace(/\s+/g, "-")}` : "attendance-calendar-day"}
-                        title={record ? `${label} · ${record.source || "manual"}` : date}
+                        className={record || isAutoAbsent ? `attendance-calendar-day status-${String(label).toLowerCase().replace(/\s+/g, "-")}` : "attendance-calendar-day"}
+                        title={record ? `${label} · ${record.source || "manual"}` : isAutoAbsent ? "Absent · auto" : date}
                         aria-label={`${date}${label ? `, ${label}` : ""}`}
-                        onClick={() => setSelectedAttendanceDetail(record || null)}
+                        onClick={() => setSelectedAttendanceDetail(record || (isAutoAbsent ? { date, status: "Absent", source: "auto" } : null))}
                       >
                         <span>{index + 1}</span>
-                        <small>{record ? localizeAttendanceStatus(label) : "—"}</small>
+                        <small>{label ? localizeAttendanceStatus(label) : "—"}</small>
                       </button>
                     );
                   })}

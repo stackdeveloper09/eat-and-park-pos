@@ -389,6 +389,75 @@ exports.autoCloseStaffAttendance = onSchedule({
   console.info("Auto-closed staff attendance", { date: today, count: openRecords.length });
 });
 
+exports.autoMarkAbsentStaff = onSchedule({
+  schedule: "15 22 * * *",
+  timeZone: "Asia/Kolkata",
+  region: "asia-south1",
+}, async () => {
+  const firestore = admin.firestore();
+  const today = getTodayIST();
+  const blockedRoles = new Set(["admin", "owner", "delivery"]);
+
+  const [staffSnapshot, attendanceSnapshot, legacySnapshot, leaveSnapshot] = await Promise.all([
+    firestore.collection("staff").get(),
+    firestore.collection("attendance").where("date", "==", today).get(),
+    firestore.collection("staffAttendance").where("date", "==", today).get(),
+    firestore.collection("leaveRequests").where("status", "==", "approved").get(),
+  ]);
+
+  const markedStaffIds = new Set();
+  attendanceSnapshot.docs.forEach((entry) => {
+    const data = entry.data() || {};
+    const sid = String(data.staffId || data.uid || "").trim();
+    if (sid) markedStaffIds.add(sid);
+    const idPrefix = String(entry.id || "").split("_")[0];
+    if (idPrefix) markedStaffIds.add(idPrefix);
+  });
+  legacySnapshot.docs.forEach((entry) => {
+    const data = entry.data() || {};
+    const sid = String(data.uid || data.staffId || "").trim();
+    if (sid) markedStaffIds.add(sid);
+  });
+  leaveSnapshot.docs.forEach((entry) => {
+    const data = entry.data() || {};
+    const fromDate = String(data.fromDate || "");
+    const toDate = String(data.toDate || "");
+    const sid = String(data.staffId || data.uid || "").trim();
+    if (sid && fromDate && toDate && fromDate <= today && today <= toDate) {
+      markedStaffIds.add(sid);
+    }
+  });
+
+  const missingMembers = staffSnapshot.docs
+    .map((entry) => ({ id: entry.id, ...entry.data() }))
+    .filter((member) => {
+      const role = String(member.role || "").trim().toLowerCase();
+      const name = String(member.name || member.fullName || member.displayName || member.staffName || "").trim();
+      return member.active !== false && Boolean(name) && !blockedRoles.has(role) && !markedStaffIds.has(member.id);
+    });
+
+  let createdCount = 0;
+  for (let offset = 0; offset < missingMembers.length; offset += 400) {
+    const batch = firestore.batch();
+    missingMembers.slice(offset, offset + 400).forEach((member) => {
+      const ref = firestore.collection("attendance").doc(`${member.id}_${today}`);
+      batch.set(ref, {
+        staffId: member.id,
+        date: today,
+        status: "Absent",
+        markedBy: "system",
+        source: "auto",
+        autoAbsent: true,
+        createdAt: Date.now(),
+      }, { merge: false });
+      createdCount += 1;
+    });
+    await batch.commit();
+  }
+
+  console.info("Auto-marked absent staff", { date: today, count: createdCount });
+});
+
 exports.setStaffRole = functions.https.onCall(async (data, context) => {
   await requirePhoneAdmin(context.auth);
 

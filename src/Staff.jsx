@@ -4401,7 +4401,8 @@ export default function Staff({ C, isMobile }) {
                       const day = index + 1;
                       const date = `${month}-${String(day).padStart(2, "0")}`;
                       const record = allAttendanceRecords.get(`${selectedMember.id}_${date}`);
-                      const status = record?.status || "";
+                      const isAutoAbsent = !record && (date < todayIST || (date === todayIST && Number.isFinite(attendanceServerMinutes) && attendanceServerMinutes >= 22 * 60));
+                      const status = record?.status || (isAutoAbsent ? "Absent" : "");
                       const color = status === "Present" ? C.green
                         : status === "Half Day" ? C.gold
                           : status === "Late" ? C.gold
@@ -4424,12 +4425,15 @@ export default function Staff({ C, isMobile }) {
                             }));
                             setLateFineDraft(record?.lateFineAmount != null ? String(record.lateFineAmount) : "");
                           }}
-                          title={status ? `${status} · ${record.source === "gps" ? "GPS" : record.source === "leave" ? "Leave" : "Manual"}` : "Not marked"}
+                          title={record
+                            ? `${status} · ${record.source === "gps" ? "GPS" : record.source === "leave" ? "Leave" : record.source === "auto" ? "Auto" : "Manual"}`
+                            : isAutoAbsent ? "Auto Absent (no check-in marked)" : "Not marked"}
                           style={{ minWidth: 0, padding: "6px 2px", border: `1px solid ${date === attendanceForm.date ? C.gold : C.line}`, borderRadius: 7, background: C.bg, color: date > todayIST ? C.gray : color, cursor: date > todayIST ? "not-allowed" : "pointer", opacity: date > todayIST ? 0.45 : 1 }}
                         >
                           <span style={{ display: "block", fontSize: 12, fontWeight: 800 }}>{day}</span>
                           <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", fontSize: 8 }}>{status || "—"}</span>
-                          {record && <span style={{ display: "block", fontSize: 7 }}>{record.source === "gps" ? "GPS" : "Manual"}</span>}
+                          {record && <span style={{ display: "block", fontSize: 7 }}>{record.source === "gps" ? "GPS" : record.source === "leave" ? "Leave" : record.source === "auto" ? "Auto" : "Manual"}</span>}
+                          {isAutoAbsent && <span style={{ display: "block", fontSize: 7, opacity: 0.8 }}>Auto</span>}
                           {record?.checkInAt && <span style={{ display: "block", fontSize: 7 }}>In {formatIndiaTime(record.checkInAt)}</span>}
                           {(record?.effectiveCheckOutAt || record?.checkOutAt) && <span style={{ display: "block", fontSize: 7 }}>Out {formatIndiaTime(record.effectiveCheckOutAt || record.checkOutAt)}</span>}
                           {record?.shiftName && <span style={{ display: "block", fontSize: 7 }}>{record.shiftName}</span>}
