@@ -7,6 +7,7 @@ import {
   dateRangeInclusive,
   daysInMonth,
   getAdvancePayrollMonth,
+  getAttendanceLateFineAmount,
   getSalaryAdvanceBreakdown,
   getSalaryAdvanceDateRange,
   haversineDistanceMeters,
@@ -115,7 +116,7 @@ describe("staff salary", () => {
       totalPaidDays: 34,
       grossSalary: 34000,
       lateFineDays: 0,
-      lateFinePerDay: 100,
+      lateFinePerDay: 50,
       lateFineAmount: 0,
       totalApprovedAdvance: 5000,
       finalPayable: 29000,
@@ -123,14 +124,17 @@ describe("staff salary", () => {
     });
   });
 
-  test("deducts ₹100 per applicable late day without double-deducting Half Day or grace-period entries", () => {
-    expect(LATE_FINE_PER_DAY).toBe(100);
-    expect(isAttendanceLate({ status: "Present", late: false, lateMinutes: 5 })).toBe(false);
-    expect(isLateFineApplicable({ status: "Present", late: false, lateMinutes: 5 })).toBe(false);
-    expect(isLateFineApplicable({ status: "Present", late: true, lateMinutes: 15 })).toBe(true);
+  test("deducts ₹50 per applicable late day (>30m grace), supports custom fine override/waiver, and skips Half Day", () => {
+    expect(LATE_FINE_PER_DAY).toBe(50);
+    expect(isAttendanceLate({ status: "Present", lateMinutes: 30 })).toBe(false);
+    expect(isLateFineApplicable({ status: "Present", lateMinutes: 30 })).toBe(false);
+    expect(isLateFineApplicable({ status: "Present", lateMinutes: 31 })).toBe(true);
     expect(isLateFineApplicable({ status: "Late" })).toBe(true);
-    expect(isLateFineApplicable({ status: "Half Day", late: true, lateMinutes: 45 })).toBe(false);
+    expect(isLateFineApplicable({ status: "Half Day", late: true, lateMinutes: 310 })).toBe(false);
     expect(isLateFineApplicable({ status: "Absent", late: true, lateMinutes: 60 })).toBe(false);
+    expect(getAttendanceLateFineAmount({ status: "Present", late: true, lateMinutes: 45 })).toBe(50);
+    expect(getAttendanceLateFineAmount({ status: "Present", late: true, lateMinutes: 45, lateFineAmount: 0 })).toBe(0);
+    expect(getAttendanceLateFineAmount({ status: "Present", late: true, lateMinutes: 45, lateFineAmount: 25 })).toBe(25);
 
     expect(calculateStaffSalary({
       monthlySalary: 30000,
@@ -142,11 +146,22 @@ describe("staff salary", () => {
       totalPaidDays: 11,
       grossSalary: 11000,
       lateFineDays: 3,
-      lateFinePerDay: 100,
-      lateFineAmount: 300,
+      lateFinePerDay: 50,
+      lateFineAmount: 150,
       totalApprovedAdvance: 500,
-      finalPayable: 10200,
+      finalPayable: 10350,
       carryForwardAdvance: 0,
+    });
+
+    expect(calculateStaffSalary({
+      monthlySalary: 30000,
+      presentDays: 10,
+      lateFineDays: 2,
+      lateFineAmountOverride: 75,
+      totalApprovedAdvance: 0,
+    })).toMatchObject({
+      lateFineAmount: 75,
+      finalPayable: 10925,
     });
   });
 
@@ -179,7 +194,7 @@ describe("staff salary", () => {
       totalPaidDays: 3.5,
       grossSalary: 3.5 * (31000 / 30),
       lateFineDays: 0,
-      lateFinePerDay: 100,
+      lateFinePerDay: 50,
       lateFineAmount: 0,
       totalApprovedAdvance: 6000,
       finalPayable: 0,

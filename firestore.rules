@@ -832,7 +832,7 @@ service cloud.firestore {
           'staffId', 'date', 'status', 'markedBy', 'source', 'leaveRequestId',
           'checkInAt', 'checkOutAt', 'shiftId', 'shiftName', 'shiftStartTime',
           'shiftEndTime', 'breakStart', 'breakEnd', 'halfDayLateMinutes',
-          'lateGraceMinutes', 'earlyLeaveHours', 'late', 'lateMinutes',
+          'lateGraceMinutes', 'earlyLeaveHours', 'late', 'lateMinutes', 'lateFineAmount',
           'incomplete', 'earlyLeave', 'workedMinutes', 'verified', 'verifyReason',
           'lastKnownCoords', 'distanceMeters', 'accuracyMeters', 'autoCheckout',
           'reviewedAt', 'reviewedBy'
@@ -855,7 +855,7 @@ service cloud.firestore {
           'staffId', 'date', 'status', 'markedBy', 'source', 'leaveRequestId',
           'checkInAt', 'checkOutAt', 'shiftId', 'shiftName', 'shiftStartTime',
           'shiftEndTime', 'breakStart', 'breakEnd', 'halfDayLateMinutes',
-          'lateGraceMinutes', 'earlyLeaveHours', 'late', 'lateMinutes',
+          'lateGraceMinutes', 'earlyLeaveHours', 'late', 'lateMinutes', 'lateFineAmount',
           'incomplete', 'earlyLeave', 'workedMinutes', 'distanceMeters',
           'accuracyMeters', 'verified', 'verifyReason', 'lastKnownCoords',
           'autoCheckout', 'reviewedAt', 'reviewedBy'

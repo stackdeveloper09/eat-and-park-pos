@@ -26,6 +26,7 @@ import {
   dateRangeInclusive,
   daysInMonth,
   getAdvancePayrollMonth,
+  getAttendanceLateFineAmount,
   isAttendanceLate,
   isDateCountedInPayroll,
   isLateFineApplicable,
@@ -299,6 +300,7 @@ export default function Staff({ C, isMobile }) {
   const [editingAdvance, setEditingAdvance] = useState(null);
   const [inlineSalaryEdit, setInlineSalaryEdit] = useState(null);
   const [editingModalProfile, setEditingModalProfile] = useState(false);
+  const [lateFineDraft, setLateFineDraft] = useState("");
   const pendingAttendanceRef = useRef(null);
   const modalCalendarRef = useRef(null);
   const modalPaymentsRef = useRef(null);
@@ -879,6 +881,7 @@ export default function Staff({ C, isMobile }) {
       if (!status) return;
       const late = isAttendanceLate({ ...record, status }, shift);
       const lateFineApplicable = isLateFineApplicable({ ...record, status, late }, shift);
+      const effectiveLateFineAmount = getAttendanceLateFineAmount({ ...record, status, late }, shift);
       const normalized = {
         ...record,
         staffId,
@@ -886,6 +889,7 @@ export default function Staff({ C, isMobile }) {
         source: attendanceSource(record),
         late,
         lateFineApplicable,
+        effectiveLateFineAmount,
         effectiveCheckOutAt: derivedCheckOutAt(record, todayIST, attendanceServerMinutes),
       };
       const current = recordsByStaffDate.get(key);
@@ -912,13 +916,18 @@ export default function Staff({ C, isMobile }) {
         paidLeaveDays: 0,
         lateDays: 0,
         lateFineDays: 0,
+        lateFineAmount: 0,
         pendingApprovalDays: 0,
       };
       if (record.status === "Pending approval") current.pendingApprovalDays += 1;
       else if (record.status === "Paid Leave") current.paidLeaveDays += 1;
       else current.presentDays += attendanceDayValue(record.status);
       if (record.late) current.lateDays += 1;
-      if (record.lateFineApplicable) current.lateFineDays += 1;
+      const dayFine = Number(record.effectiveLateFineAmount || 0);
+      if (dayFine > 0) {
+        current.lateFineDays += 1;
+        current.lateFineAmount += dayFine;
+      }
       stats.set(staffId, current);
     });
     return stats;
@@ -1022,6 +1031,7 @@ export default function Staff({ C, isMobile }) {
       paidLeaveDays: 0,
       lateDays: 0,
       lateFineDays: 0,
+      lateFineAmount: 0,
     };
     const approvedAdvance = approvedAdvanceTotals.get(member.id) || 0;
     const monthlySalary = resolveMemberMonthlySalary(member, legacyPayroll);
@@ -1030,6 +1040,7 @@ export default function Staff({ C, isMobile }) {
       presentDays: stats.presentDays,
       paidLeaveDays: stats.paidLeaveDays,
       lateFineDays: stats.lateFineDays || 0,
+      lateFineAmountOverride: stats.lateFineAmount || 0,
       totalApprovedAdvance: approvedAdvance,
       daysInPayPeriod: daysInMonth(month),
     });
@@ -1887,7 +1898,7 @@ export default function Staff({ C, isMobile }) {
     date,
     status,
     inTime = attendanceForm.checkInTime,
-    { autoHalfDay = false } = {},
+    { autoHalfDay = false, lateFineAmountOverride = undefined } = {},
   ) => {
     setActionError("");
     if (!staffId || !isValidDateKey(date) || date > todayIST || !ATTENDANCE_STATUSES.includes(status)) {
@@ -1928,13 +1939,24 @@ export default function Staff({ C, isMobile }) {
         : status;
       const halfDayThreshold = shift?.halfDayLateMinutes !== "" && shift?.halfDayLateMinutes != null && Number(shift.halfDayLateMinutes) > 0
         ? Number(shift.halfDayLateMinutes)
-        : 30;
+        : 300;
       const lateGraceThreshold = shift?.lateGraceMinutes !== "" && shift?.lateGraceMinutes != null && Number.isFinite(Number(shift.lateGraceMinutes))
         ? Number(shift.lateGraceMinutes)
-        : 10;
+        : 30;
       const earlyLeaveThreshold = shift?.earlyLeaveHours !== "" && shift?.earlyLeaveHours != null && Number.isFinite(Number(shift.earlyLeaveHours))
         ? Number(shift.earlyLeaveHours)
         : 2;
+      const hasCustomLateFine = lateFineAmountOverride !== undefined && lateFineAmountOverride !== "";
+      const parsedLateFine = hasCustomLateFine ? Number(lateFineAmountOverride) : null;
+      if (hasCustomLateFine && (!Number.isFinite(parsedLateFine) || parsedLateFine < 0 || parsedLateFine > 100000)) {
+        throw new Error("Valid late fine enter karein (₹0 se ₹1,00,000).");
+      }
+      const existingLateFine = currentRecord?.lateFineAmount;
+      const finalLateFine = hasCustomLateFine
+        ? parsedLateFine
+        : (existingLateFine !== undefined && existingLateFine !== null && lateFineAmountOverride === undefined
+          ? Number(existingLateFine)
+          : undefined);
       const attendanceData = {
         staffId,
         date,
@@ -1944,6 +1966,7 @@ export default function Staff({ C, isMobile }) {
         ...(checkInAt ? { checkInAt } : {}),
         ...(checkOutAt ? { checkOutAt } : {}),
         ...(currentRecord?.autoCheckout ? { autoCheckout: true } : {}),
+        ...(finalLateFine !== undefined && Number.isFinite(finalLateFine) ? { lateFineAmount: finalLateFine } : {}),
         ...(currentRecord?.verified != null ? { verified: currentRecord.status === "Pending approval" ? true : currentRecord.verified } : {}),
         ...(currentRecord?.verifyReason ? { verifyReason: currentRecord.verifyReason } : {}),
         ...(currentRecord?.lastKnownCoords ? { lastKnownCoords: currentRecord.lastKnownCoords } : {}),
@@ -2027,8 +2050,8 @@ export default function Staff({ C, isMobile }) {
             shiftName: shift.name,
             shiftStartTime: shift.startTime,
             shiftEndTime: shift.endTime,
-            halfDayLateMinutes: Number(shift.halfDayLateMinutes) > 0 ? Number(shift.halfDayLateMinutes) : 30,
-            lateGraceMinutes: Number.isFinite(Number(shift.lateGraceMinutes)) && shift.lateGraceMinutes !== "" ? Number(shift.lateGraceMinutes) : 10,
+            halfDayLateMinutes: Number(shift.halfDayLateMinutes) > 0 ? Number(shift.halfDayLateMinutes) : 300,
+            lateGraceMinutes: Number.isFinite(Number(shift.lateGraceMinutes)) && shift.lateGraceMinutes !== "" ? Number(shift.lateGraceMinutes) : 30,
           } : {}),
         } : {}),
         reviewedAt: serverTimestamp(),
@@ -4115,7 +4138,7 @@ export default function Staff({ C, isMobile }) {
                         style={{ whiteSpace: "nowrap", cursor: "pointer", color: salary.lateFineAmount > 0 ? "#FCA5A5" : "var(--adm-muted)" }}
                       >
                         {salary.lateFineAmount > 0 ? `− ${formatCurrency(salary.lateFineAmount)}` : formatCurrency(0)}
-                        {salary.lateFineDays > 0 && <small style={{ display: "block", fontSize: 10 }}>{salary.lateFineDays} × ₹{LATE_FINE_PER_DAY}</small>}
+                        {salary.lateFineDays > 0 && <small style={{ display: "block", fontSize: 10 }}>{salary.lateFineDays} day{salary.lateFineDays > 1 ? "s" : ""} ✎</small>}
                       </td>
                       <td
                         title="Advances dekhne/edit karne ke liye click karein"
@@ -4216,7 +4239,7 @@ export default function Staff({ C, isMobile }) {
           </div>
 
           {selectedMember && (() => {
-            const stats = attendanceStatsByStaff.get(selectedMember.id) || { presentDays: 0, paidLeaveDays: 0, lateDays: 0, lateFineDays: 0 };
+            const stats = attendanceStatsByStaff.get(selectedMember.id) || { presentDays: 0, paidLeaveDays: 0, lateDays: 0, lateFineDays: 0, lateFineAmount: 0 };
             const approvedAdvance = approvedAdvanceTotals.get(selectedMember.id) || 0;
             const monthlySalary = resolveMemberMonthlySalary(selectedMember, legacyPayroll);
             const payrollRow = payrollRows.find((entry) => entry.member.id === selectedMember.id);
@@ -4225,6 +4248,7 @@ export default function Staff({ C, isMobile }) {
               presentDays: stats.presentDays,
               paidLeaveDays: stats.paidLeaveDays,
               lateFineDays: stats.lateFineDays || 0,
+              lateFineAmountOverride: stats.lateFineAmount || 0,
               totalApprovedAdvance: approvedAdvance,
               daysInPayPeriod: daysInMonth(month),
             });
@@ -4390,13 +4414,16 @@ export default function Staff({ C, isMobile }) {
                           key={date}
                           type="button"
                           disabled={date > todayIST}
-                          onClick={() => setAttendanceForm((form) => ({
-                            ...form,
-                            staffId: selectedMember.id,
-                            date,
-                            status: ATTENDANCE_STATUSES.includes(status) ? status : "Present",
-                            checkInTime: record?.checkInAt ? indiaTimeInput(record.checkInAt) : "",
-                          }))}
+                          onClick={() => {
+                            setAttendanceForm((form) => ({
+                              ...form,
+                              staffId: selectedMember.id,
+                              date,
+                              status: ATTENDANCE_STATUSES.includes(status) ? status : "Present",
+                              checkInTime: record?.checkInAt ? indiaTimeInput(record.checkInAt) : "",
+                            }));
+                            setLateFineDraft(record?.lateFineAmount != null ? String(record.lateFineAmount) : "");
+                          }}
                           title={status ? `${status} · ${record.source === "gps" ? "GPS" : record.source === "leave" ? "Leave" : "Manual"}` : "Not marked"}
                           style={{ minWidth: 0, padding: "6px 2px", border: `1px solid ${date === attendanceForm.date ? C.gold : C.line}`, borderRadius: 7, background: C.bg, color: date > todayIST ? C.gray : color, cursor: date > todayIST ? "not-allowed" : "pointer", opacity: date > todayIST ? 0.45 : 1 }}
                         >
@@ -4406,7 +4433,8 @@ export default function Staff({ C, isMobile }) {
                           {record?.checkInAt && <span style={{ display: "block", fontSize: 7 }}>In {formatIndiaTime(record.checkInAt)}</span>}
                           {(record?.effectiveCheckOutAt || record?.checkOutAt) && <span style={{ display: "block", fontSize: 7 }}>Out {formatIndiaTime(record.effectiveCheckOutAt || record.checkOutAt)}</span>}
                           {record?.shiftName && <span style={{ display: "block", fontSize: 7 }}>{record.shiftName}</span>}
-                          {record?.late && <span style={{ display: "block", fontSize: 7, color: C.gold }}>Late {record.lateMinutes || 0}m{record.lateFineApplicable ? ` · −₹${LATE_FINE_PER_DAY}` : ""}</span>}
+                          {record?.late && <span style={{ display: "block", fontSize: 7, color: C.gold }}>Late {record.lateMinutes || 0}m{record.effectiveLateFineAmount > 0 ? ` · −₹${record.effectiveLateFineAmount}` : record.lateFineAmount === 0 ? " · Waived" : ""}</span>}
+                          {!record?.late && record?.effectiveLateFineAmount > 0 && <span style={{ display: "block", fontSize: 7, color: "#FCA5A5" }}>Fine −₹{record.effectiveLateFineAmount}</span>}
                           {(record?.autoCheckout || record?.effectiveCheckOutAt) && <span style={{ display: "block", fontSize: 7, color: C.green }}>Auto checkout</span>}
                           {record?.earlyLeave && <span style={{ display: "block", fontSize: 7, color: C.gold }}>Early leave</span>}
                         </button>
@@ -4417,19 +4445,51 @@ export default function Staff({ C, isMobile }) {
                   <form
                     onSubmit={(event) => {
                       event.preventDefault();
-                      saveAttendance(selectedMember.id, attendanceForm.date, attendanceForm.status);
+                      saveAttendance(selectedMember.id, attendanceForm.date, attendanceForm.status, attendanceForm.checkInTime, {
+                        autoHalfDay: false,
+                        lateFineAmountOverride: lateFineDraft,
+                      });
                     }}
                     style={{ display: "flex", alignItems: "end", gap: 8, flexWrap: "wrap", marginTop: 12 }}
                   >
-                    <label style={{ ...labelStyle, flex: 1, minWidth: 170 }}>
+                    <label style={{ ...labelStyle, flex: 1, minWidth: 150 }}>
                       Update {attendanceForm.date}
                       <select value={attendanceForm.status} onChange={(event) => setAttendanceForm((form) => ({ ...form, status: event.target.value }))} style={inputStyle}>
                         {ATTENDANCE_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
                       </select>
                     </label>
+                    <label style={{ ...labelStyle, width: 150 }}>
+                      Late Fine (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        max="100000"
+                        step="1"
+                        placeholder={selectedDateRecord?.lateFineApplicable ? `Auto ₹${LATE_FINE_PER_DAY}` : "0"}
+                        value={lateFineDraft}
+                        onChange={(event) => setLateFineDraft(event.target.value)}
+                        style={inputStyle}
+                      />
+                    </label>
                     <button type="submit" disabled={busyId === "attendance" || attendanceForm.date > todayIST} style={buttonStyle}>
-                      {busyId === "attendance" ? "Saving..." : "Save status"}
+                      {busyId === "attendance" ? "Saving..." : "Save status & fine"}
                     </button>
+                    {selectedDateRecord && Number(selectedDateRecord.effectiveLateFineAmount || 0) > 0 && (
+                      <button
+                        type="button"
+                        disabled={busyId === "attendance"}
+                        onClick={() => {
+                          setLateFineDraft("0");
+                          saveAttendance(selectedMember.id, attendanceForm.date, attendanceForm.status, attendanceForm.checkInTime, {
+                            autoHalfDay: false,
+                            lateFineAmountOverride: "0",
+                          });
+                        }}
+                        style={{ ...buttonStyle, background: "rgba(34,197,94,0.18)", color: "#86efac", border: "1px solid rgba(34,197,94,0.4)" }}
+                      >
+                        Waive Fine (₹0)
+                      </button>
+                    )}
                   </form>
                   {selectedDateRecord && (
                     <div style={{ marginTop: 6, color: C.gray, fontSize: 11 }}>

@@ -22,16 +22,16 @@ export const DEFAULT_SHIFTS = Object.freeze({
     endTime: "22:00",
     breakStart: "15:00",
     breakEnd: "17:00",
-    halfDayLateMinutes: 30,
-    lateGraceMinutes: 10,
+    halfDayLateMinutes: 300,
+    lateGraceMinutes: 30,
     earlyLeaveHours: 2,
   }),
   late: Object.freeze({
     name: "Late",
     startTime: "12:00",
     endTime: "23:00",
-    halfDayLateMinutes: 30,
-    lateGraceMinutes: 10,
+    halfDayLateMinutes: 300,
+    lateGraceMinutes: 30,
     earlyLeaveHours: 2,
   }),
 });
@@ -175,10 +175,10 @@ export function autoStatus(checkIn, shift, checkOut = null) {
   const lateMinutes = Math.max(0, checkInParts.minutes - shiftStart);
   const halfDayLateMinutes = Number.isFinite(Number(shift.halfDayLateMinutes))
     ? Number(shift.halfDayLateMinutes)
-    : 30;
+    : 300;
   const lateGraceMinutes = Number.isFinite(Number(shift.lateGraceMinutes))
     ? Number(shift.lateGraceMinutes)
-    : 10;
+    : 30;
   const hasCheckOut = checkOut != null && timestampValue(checkOut) != null;
   let earlyLeave = false;
   if (hasCheckOut && timeMinutes(shift.endTime) != null) {
@@ -190,7 +190,7 @@ export function autoStatus(checkIn, shift, checkOut = null) {
 
   return {
     status: lateMinutes >= halfDayLateMinutes ? "Half Day" : "Present",
-    late: lateMinutes >= lateGraceMinutes && lateMinutes > 0,
+    late: lateMinutes > lateGraceMinutes && lateMinutes > 0,
     lateMinutes,
     earlyLeave,
   };
@@ -214,7 +214,7 @@ export function resolveEffectiveStatus(record, shift = null) {
     const rawThreshold = record?.halfDayLateMinutes ?? shift?.halfDayLateMinutes;
     const halfDayLateMinutes = rawThreshold !== "" && rawThreshold != null && Number(rawThreshold) > 0
       ? Number(rawThreshold)
-      : 30;
+      : 300;
     let lateMinutes = Number.isFinite(Number(record?.lateMinutes)) ? Number(record.lateMinutes) : null;
     if (lateMinutes == null && record?.checkInAt && shift?.startTime) {
       try {

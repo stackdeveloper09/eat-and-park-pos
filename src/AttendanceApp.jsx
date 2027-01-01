@@ -21,6 +21,7 @@ import {
   dateRangeInclusive,
   daysInMonth,
   getAdvancePayrollMonth,
+  getAttendanceLateFineAmount,
   getSalaryAdvanceDateRange,
   getSalaryAdvanceBreakdown,
   haversineDistanceMeters,
@@ -460,8 +461,11 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     resolveEffectiveStatus(record, shifts[record.shiftId] || staffShift || null) === "Paid Leave"
   )).length;
   const selectedLateFineDays = selectedPayrollRecords.filter((record) => (
-    isLateFineApplicable(record, shifts[record.shiftId] || staffShift || null)
+    getAttendanceLateFineAmount(record, shifts[record.shiftId] || staffShift || null) > 0
   )).length;
+  const selectedLateFineAmount = selectedPayrollRecords.reduce((sum, record) => (
+    sum + getAttendanceLateFineAmount(record, shifts[record.shiftId] || staffShift || null)
+  ), 0);
   const salaryMonthlyAmount = (() => {
     const candidates = [staff?.monthlySalary, staff?.salary, staff?.monthlySalaryValue, payroll?.monthlySalary]
       .map((raw) => {
@@ -487,6 +491,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
     presentDays: selectedPresentDays,
     paidLeaveDays: selectedPaidLeaveDays,
     lateFineDays: selectedLateFineDays,
+    lateFineAmountOverride: selectedLateFineAmount,
     totalApprovedAdvance: salaryAdvanceBreakdown.currentMonth + salaryAdvanceBreakdown.nextMonthFirstTwelveDays,
   });
   const salaryCarryIn = salaryCarryForwards
@@ -1317,7 +1322,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
             navigator.geolocation.getCurrentPosition(
               acceptPosition,
               fail,
-              { enableHighAccuracy: false, maximumAge: 0, timeout: 5000 },
+              { enableHighAccuracy: true, maximumAge: 0, timeout: 7000 },
             );
             return;
           }
@@ -1336,7 +1341,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
             navigator.geolocation.getCurrentPosition(
               acceptPosition,
               fail,
-              { enableHighAccuracy: false, maximumAge: 60000, timeout: 5000 },
+              { enableHighAccuracy: false, maximumAge: 30000, timeout: 5000 },
             );
             return;
           }
@@ -1350,7 +1355,7 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         navigator.geolocation.getCurrentPosition(
           acceptPosition,
           fail,
-          { enableHighAccuracy: false, maximumAge: 60000, timeout: 5000 },
+          { enableHighAccuracy: true, maximumAge: 15000, timeout: 8000 },
         );
       });
     } finally {
@@ -2767,8 +2772,8 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
                 <div><small>{t("rest")}</small><strong>{staffShift.breakStart && staffShift.breakEnd ? `${staffShift.breakStart}–${staffShift.breakEnd}` : t("noBreak")}</strong></div>
               </div>
               <p style={{ color: "#c4ccda", fontSize: 13, lineHeight: 1.6 }}>
-                {Number(staffShift.halfDayLateMinutes ?? 30)} min or more late = {t("halfDay")}.
-                {" "}{t("lateBadgeAfter")} {Number(staffShift.lateGraceMinutes ?? 10)} min.
+                {Number(staffShift.halfDayLateMinutes ?? 300)} min or more late = {t("halfDay")}.
+                {" "}{t("lateBadgeAfter")} {Number(staffShift.lateGraceMinutes ?? 30)} min (₹{LATE_FINE_PER_DAY} fine).
               </p>
             </>
             : <div style={{ color: "#fbbf24" }}>{t("noShift")}</div>}

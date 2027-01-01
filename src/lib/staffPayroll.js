@@ -159,7 +159,7 @@ export function dateRangeInclusive(fromDate, toDate) {
   return dates;
 }
 
-export const LATE_FINE_PER_DAY = 100;
+export const LATE_FINE_PER_DAY = 50;
 
 export function attendanceDayValue(status) {
   switch (String(status || "").trim().toLowerCase()) {
@@ -201,14 +201,22 @@ export function isAttendanceLate(record, shift = null) {
   const rawGrace = record?.lateGraceMinutes ?? shift?.lateGraceMinutes;
   const graceMinutes = rawGrace !== "" && rawGrace != null && Number.isFinite(Number(rawGrace))
     ? Number(rawGrace)
-    : 10;
-  return Number.isFinite(lateMinutes) && lateMinutes > 0 && lateMinutes >= graceMinutes;
+    : 30;
+  return Number.isFinite(lateMinutes) && lateMinutes > graceMinutes;
 }
 
 export function isLateFineApplicable(record, shift = null) {
   const status = normalizeAttendanceStatus(record);
   if (status !== "Present" && status !== "Late") return false;
   return isAttendanceLate(record, shift);
+}
+
+export function getAttendanceLateFineAmount(record, shift = null, defaultFinePerDay = LATE_FINE_PER_DAY) {
+  if (record?.lateFineAmount !== undefined && record?.lateFineAmount !== null && record?.lateFineAmount !== "") {
+    const custom = Number(record.lateFineAmount);
+    if (Number.isFinite(custom) && custom >= 0) return custom;
+  }
+  return isLateFineApplicable(record, shift) ? defaultFinePerDay : 0;
 }
 
 export function calculateSalaryBalance(payable, paid) {
@@ -230,6 +238,7 @@ export function calculateStaffSalary({
   paidLeaveDays = 0,
   lateFineDays = 0,
   lateFinePerDay = LATE_FINE_PER_DAY,
+  lateFineAmountOverride = null,
 }) {
   if (!Number.isFinite(monthlySalary) || monthlySalary < 0
     || !Number.isFinite(presentDays) || presentDays < 0
@@ -248,7 +257,9 @@ export function calculateStaffSalary({
   const perDaySalary = monthlySalary / 30;
   const totalPaidDays = presentDays + paidLeaveDays + earnedLeaves;
   const grossSalary = totalPaidDays * (monthlySalary / 30);
-  const lateFineAmount = Math.round(lateFineDays * lateFinePerDay);
+  const lateFineAmount = lateFineAmountOverride != null && Number.isFinite(Number(lateFineAmountOverride)) && Number(lateFineAmountOverride) >= 0
+    ? Math.round(Number(lateFineAmountOverride))
+    : Math.round(lateFineDays * lateFinePerDay);
   const totalDeductions = totalApprovedAdvance + lateFineAmount;
   const netAfterLateFine = Math.max(0, grossSalary - lateFineAmount);
   const finalPayable = Math.round(Math.max(0, grossSalary - totalDeductions));

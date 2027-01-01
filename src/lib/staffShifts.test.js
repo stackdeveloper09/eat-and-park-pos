@@ -12,10 +12,12 @@ import {
 describe("automatic shift attendance", () => {
   test.each([
     ["10:00", "Present", false, 0],
-    ["10:10", "Present", true, 10],
-    ["10:29", "Present", true, 29],
-    ["10:30", "Half Day", true, 30],
-    ["11:15", "Half Day", true, 75],
+    ["10:15", "Present", false, 15],
+    ["10:30", "Present", false, 30],
+    ["10:31", "Present", true, 31],
+    ["11:15", "Present", true, 75],
+    ["14:59", "Present", true, 299],
+    ["15:00", "Half Day", true, 300],
   ])("Morning shift at %s yields %s", (checkIn, status, late, lateMinutes) => {
     expect(autoStatus(checkIn, DEFAULT_SHIFTS.morning)).toMatchObject({
       status,
@@ -25,13 +27,13 @@ describe("automatic shift attendance", () => {
     expect(autoStatus(checkIn, DEFAULT_SHIFTS.morning)).not.toHaveProperty("incomplete");
   });
 
-  test("Late shift at 12:30 is Half Day without an incomplete flag", () => {
-    expect(autoStatus("12:30", DEFAULT_SHIFTS.late)).toMatchObject({
+  test("Late shift after 5 hours (17:00) is Half Day without an incomplete flag", () => {
+    expect(autoStatus("17:00", DEFAULT_SHIFTS.late)).toMatchObject({
       status: "Half Day",
       late: true,
-      lateMinutes: 30,
+      lateMinutes: 300,
     });
-    expect(autoStatus("12:30", DEFAULT_SHIFTS.late)).not.toHaveProperty("incomplete");
+    expect(autoStatus("17:00", DEFAULT_SHIFTS.late)).not.toHaveProperty("incomplete");
   });
 
   test("checkout after midnight is attributed to the check-in date and rest time is unpaid", () => {
@@ -63,8 +65,9 @@ describe("automatic shift attendance", () => {
     expect(resolveShiftId({ shiftName: "Late" }, DEFAULT_SHIFTS)).toBe("late");
   });
 
-  test("recalculates legacy staff late check-in as Half Day without overriding admin manual Present", () => {
-    expect(resolveEffectiveStatus({ status: "present", markedBy: "staff", lateMinutes: 35 }, DEFAULT_SHIFTS.morning)).toBe("Half Day");
-    expect(resolveEffectiveStatus({ status: "Present", markedBy: "admin", lateMinutes: 35 }, DEFAULT_SHIFTS.morning)).toBe("Present");
+  test("recalculates legacy staff 5h+ late check-in as Half Day without overriding admin manual Present", () => {
+    expect(resolveEffectiveStatus({ status: "present", markedBy: "staff", lateMinutes: 305 }, DEFAULT_SHIFTS.morning)).toBe("Half Day");
+    expect(resolveEffectiveStatus({ status: "present", markedBy: "staff", lateMinutes: 45 }, DEFAULT_SHIFTS.morning)).toBe("Present");
+    expect(resolveEffectiveStatus({ status: "Present", markedBy: "admin", lateMinutes: 305 }, DEFAULT_SHIFTS.morning)).toBe("Present");
   });
 });
