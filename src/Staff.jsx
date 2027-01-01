@@ -33,8 +33,12 @@ import {
   isValidDateKey,
   LATE_FINE_PER_DAY,
   normalizeAttendanceRadiusMeters,
+  PAYROLL_PAID_DAYS_CAP,
+  PEAK_WEEKDAYS,
   RESTAURANT_LOCATION,
   shiftMonthKey,
+  suggestWeeklyOffRoster,
+  WEEKDAY_OPTIONS,
 } from "./lib/staffPayroll";
 import {
   attendanceTimestamp,
@@ -301,6 +305,8 @@ export default function Staff({ C, isMobile }) {
   const [inlineSalaryEdit, setInlineSalaryEdit] = useState(null);
   const [editingModalProfile, setEditingModalProfile] = useState(false);
   const [lateFineDraft, setLateFineDraft] = useState("");
+  const [offPlannerOpen, setOffPlannerOpen] = useState(false);
+  const [suggestedRosterDraft, setSuggestedRosterDraft] = useState(null);
   const pendingAttendanceRef = useRef(null);
   const modalCalendarRef = useRef(null);
   const modalPaymentsRef = useRef(null);
@@ -1579,6 +1585,36 @@ export default function Staff({ C, isMobile }) {
       if (section === "payments") modalPaymentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       if (section === "advances") modalAdvancesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 60);
+  };
+
+  const handleSaveStaffWeeklyOff = async (member, weeklyOffDay) => {
+    setActionError("");
+    setBusyId(`weekly-off-${member.id}`);
+    try {
+      await updateDoc(doc(db, "staff", member.id), { weeklyOffDay });
+    } catch (error) {
+      reportError("Weekly off update nahi hua", error);
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const handleApplySuggestedRoster = async () => {
+    if (!suggestedRosterDraft || suggestedRosterDraft.size === 0) return;
+    setActionError("");
+    setBusyId("apply-weekly-off-roster");
+    try {
+      const batch = writeBatch(db);
+      suggestedRosterDraft.forEach((day, staffId) => {
+        batch.update(doc(db, "staff", staffId), { weeklyOffDay: day });
+      });
+      await batch.commit();
+      setSuggestedRosterDraft(null);
+    } catch (error) {
+      reportError("Weekly off roster save nahi hua", error);
+    } finally {
+      setBusyId("");
+    }
   };
 
   const handleSaveInlineSalary = async (member) => {
@@ -3978,6 +4014,142 @@ export default function Staff({ C, isMobile }) {
               ℹ {hiddenUnnamedCount} blank-name staff doc{hiddenUnnamedCount > 1 ? "s" : ""} (0 activity, ₹0 salary) payroll se hide kiye gaye hain. Naam/salary set karne ke liye Staff tab → Existing staff dekhein.
             </div>
           )}
+          <section className="adm-card" style={{ marginBottom: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <div>
+                <h4 className="adm-card-title" style={{ margin: 0, fontSize: 14 }}>
+                  📅 Weekly Off Planner (Admin Control) · Max {PAYROLL_PAID_DAYS_CAP} Paid Days Rule
+                </h4>
+                <div style={{ color: "var(--adm-muted)", fontSize: 11, marginTop: 3 }}>
+                  Poora 30 din kaam karne par bhi salary max <strong>{PAYROLL_PAID_DAYS_CAP} din</strong> ki hi banegi. Har staff ko alag din (Mon–Thu) weekly off do taaki Fri–Sun full team rahe!
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSuggestedRosterDraft(suggestWeeklyOffRoster(activeMembers));
+                    setOffPlannerOpen(true);
+                  }}
+                  style={{ ...buttonStyle, padding: "7px 11px", fontSize: 11, background: "rgba(249,115,22,0.18)", color: "#fdba74", border: "1px solid rgba(249,115,22,0.45)" }}
+                >
+                  ✨ Auto-Suggest Best Days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOffPlannerOpen((open) => !open)}
+                  style={{ ...buttonStyle, padding: "7px 11px", fontSize: 11, background: "transparent", border: `1px solid ${C.line}`, color: C.ink }}
+                >
+                  {offPlannerOpen ? "Hide Planner" : "Open Planner"}
+                </button>
+              </div>
+            </div>
+            {offPlannerOpen && (() => {
+              const eligible = activeMembers.filter((m) => displayStaffName(m) && !["admin", "owner", "delivery"].includes(String(m.role || "").toLowerCase()));
+              const assignedDayFor = (m) => (suggestedRosterDraft?.has(m.id) ? suggestedRosterDraft.get(m.id) : String(m.weeklyOffDay || ""));
+              const dayBuckets = WEEKDAY_OPTIONS.filter((opt) => opt.value).map((opt) => {
+                const list = eligible.filter((m) => assignedDayFor(m) === opt.value);
+                const roleCounts = new Map();
+                list.forEach((m) => {
+                  const key = dutyRoleLabels[m.dutyRole] || m.role || "staff";
+                  roleCounts.set(key, (roleCounts.get(key) || 0) + 1);
+                });
+                const duplicateRoles = [...roleCounts.entries()].filter(([, count]) => count > 1).map(([name]) => name);
+                return { ...opt, list, isPeak: PEAK_WEEKDAYS.includes(opt.value), duplicateRoles };
+              });
+              return (
+                <div style={{ marginTop: 12, display: "grid", gap: 12 }}>
+                  {suggestedRosterDraft && (
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "9px 12px", borderRadius: 10, background: "rgba(249,115,22,0.12)", border: "1px solid rgba(249,115,22,0.4)", fontSize: 12 }}>
+                      <span style={{ color: "#fdba74", fontWeight: 700 }}>
+                        ✨ Suggested Mon–Thu balanced roster preview (same role ek din off nahi hai). Save karne ke liye Apply dabayein.
+                      </span>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button type="button" disabled={busyId === "apply-weekly-off-roster"} onClick={handleApplySuggestedRoster} style={{ ...buttonStyle, padding: "6px 11px", fontSize: 11 }}>
+                          {busyId === "apply-weekly-off-roster" ? "Saving..." : "Apply Suggested Roster"}
+                        </button>
+                        <button type="button" onClick={() => setSuggestedRosterDraft(null)} style={{ ...buttonStyle, padding: "6px 10px", fontSize: 11, background: "transparent", border: `1px solid ${C.line}`, color: C.ink }}>
+                          Discard
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(7, minmax(0, 1fr))", gap: 7 }}>
+                    {dayBuckets.map((bucket) => (
+                      <div key={bucket.value} style={{ padding: 9, borderRadius: 9, background: C.bg, border: `1px solid ${bucket.isPeak && bucket.list.length > 0 ? "#EF4444" : bucket.duplicateRoles.length > 0 ? "#F59E0B" : C.line}`, fontSize: 11 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                          <strong style={{ color: bucket.isPeak ? "#FCA5A5" : "#fff" }}>{bucket.value.toUpperCase()}</strong>
+                          <span style={{ fontSize: 10, color: bucket.list.length > 0 ? "#fdba74" : C.gray }}>{bucket.list.length} off</span>
+                        </div>
+                        {bucket.isPeak && bucket.list.length > 0 && <small style={{ display: "block", color: "#FCA5A5", fontSize: 9, marginTop: 2 }}>⚠ Peak day off!</small>}
+                        {bucket.duplicateRoles.length > 0 && <small style={{ display: "block", color: "#fbbf24", fontSize: 9, marginTop: 2 }}>⚠ Same role: {bucket.duplicateRoles.join(", ")}</small>}
+                        <div style={{ marginTop: 5, display: "grid", gap: 2, color: C.gray, fontSize: 10 }}>
+                          {bucket.list.length ? bucket.list.map((m) => (
+                            <span key={m.id} style={{ color: C.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                              {displayStaffName(m)}
+                            </span>
+                          )) : <span>Full team</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, color: C.ink }}>
+                      <thead>
+                        <tr style={{ textAlign: "left", color: C.gray }}>
+                          <th style={{ padding: "6px 8px", borderBottom: `1px solid ${C.line}` }}>Staff</th>
+                          <th style={{ padding: "6px 8px", borderBottom: `1px solid ${C.line}` }}>Role</th>
+                          <th style={{ padding: "6px 8px", borderBottom: `1px solid ${C.line}` }}>Leaves taken / 4</th>
+                          <th style={{ padding: "6px 8px", borderBottom: `1px solid ${C.line}` }}>Assigned Weekly Off</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {eligible.map((member) => {
+                          const stats = attendanceStatsByStaff.get(member.id) || { presentDays: 0, paidLeaveDays: 0 };
+                          const daysSoFar = Math.min(30, new Date().getDate());
+                          const usedOff = Math.max(0, Math.round((Math.min(month === currentMonthKey() ? daysSoFar : 30, 30) - stats.presentDays) * 2) / 2);
+                          const currentVal = assignedDayFor(member);
+                          return (
+                            <tr key={member.id}>
+                              <td style={{ padding: "6px 8px", borderBottom: `1px solid ${C.line}`, fontWeight: 700 }}>{displayStaffName(member)}</td>
+                              <td style={{ padding: "6px 8px", borderBottom: `1px solid ${C.line}`, color: C.gray }}>{dutyRoleLabels[member.dutyRole] || member.role || "staff"}</td>
+                              <td style={{ padding: "6px 8px", borderBottom: `1px solid ${C.line}`, color: usedOff >= 4 ? "#86efac" : "#fbbf24", fontWeight: 700 }}>
+                                {Math.min(usedOff, 4)} / 4{usedOff < 4 ? ` (${Math.max(0, Math.round((4 - usedOff) * 2) / 2)} baki)` : " ✓"}
+                              </td>
+                              <td style={{ padding: "6px 8px", borderBottom: `1px solid ${C.line}` }}>
+                                <select
+                                  aria-label={`Weekly off day for ${displayStaffName(member)}`}
+                                  disabled={busyId === `weekly-off-${member.id}`}
+                                  value={currentVal}
+                                  onChange={(event) => {
+                                    const nextVal = event.target.value;
+                                    if (suggestedRosterDraft) {
+                                      setSuggestedRosterDraft((prev) => {
+                                        const next = new Map(prev);
+                                        next.set(member.id, nextVal);
+                                        return next;
+                                      });
+                                    } else {
+                                      void handleSaveStaffWeeklyOff(member, nextVal);
+                                    }
+                                  }}
+                                  style={{ ...inputStyle, minHeight: 32, padding: "4px 8px", width: 165 }}
+                                >
+                                  {WEEKDAY_OPTIONS.map((opt) => (
+                                    <option key={opt.value || "none"} value={opt.value}>{opt.label}</option>
+                                  ))}
+                                </select>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
           <div style={{ color: "var(--adm-muted)", fontSize: 11, marginBottom: 8 }}>
             💡 Har cell clickable hai: <strong>Monthly</strong> pe click karke salary edit karein · <strong>Present / Late / Leave</strong> pe click karke calendar edit karein · <strong>Advances</strong> pe click karke edit/cancel karein · <strong>Paid / Balance</strong> pe click karke payment karein.
           </div>
@@ -4075,6 +4247,11 @@ export default function Staff({ C, isMobile }) {
                         style={{ cursor: "pointer" }}
                       >
                         <strong>{salary.totalPaidDays}</strong>
+                        {salary.cappedDays > 0 && (
+                          <small style={{ display: "block", fontSize: 9, color: "#fbbf24" }} title={`Raw ${salary.rawPaidDays} days capped at ${PAYROLL_PAID_DAYS_CAP} days`}>
+                            {salary.rawPaidDays} → max {PAYROLL_PAID_DAYS_CAP}
+                          </small>
+                        )}
                       </td>
                       <td
                         style={{ whiteSpace: "nowrap", cursor: "pointer" }}

@@ -2776,6 +2776,15 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
                 {Number(staffShift.halfDayLateMinutes ?? 300)} min or more late = {t("halfDay")}.
                 {" "}{t("lateBadgeAfter")} {Number(staffShift.lateGraceMinutes ?? 30)} min (₹{LATE_FINE_PER_DAY} fine).
               </p>
+              <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 10, background: "rgba(249,115,22,0.1)", border: "1px solid rgba(249,115,22,0.3)", fontSize: 12.5, color: "#fdba74" }}>
+                <strong>Weekly Off:</strong>{" "}
+                {staff?.weeklyOffDay
+                  ? `${({ mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" }[staff.weeklyOffDay] || staff.weeklyOffDay)} (Admin assigned)`
+                  : "Admin se weekly off day confirm karein"}
+                <div style={{ fontSize: 11, color: "#cbd5e1", marginTop: 3 }}>
+                  Max paid days rule: 30 din / month (4 weekly off ke saath).
+                </div>
+              </div>
             </>
             : <div style={{ color: "#fbbf24" }}>{t("noShift")}</div>}
         </section>}

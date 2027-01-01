@@ -19,6 +19,7 @@ import {
   isValidDateKey,
   RESTAURANT_LOCATION,
   shiftMonthKey,
+  suggestWeeklyOffRoster,
 } from "./staffPayroll";
 
 describe("staff geofence", () => {
@@ -105,7 +106,7 @@ describe("staff salary", () => {
     }).earnedLeaves).toBe(earnedLeaves);
   });
 
-  test("does not cap paid days at 30 and subtracts approved advances", () => {
+  test("caps monthly paid days at 30 and subtracts approved advances", () => {
     expect(calculateStaffSalary({
       monthlySalary: 30000,
       presentDays: 30,
@@ -113,13 +114,15 @@ describe("staff salary", () => {
     })).toEqual({
       perDaySalary: 1000,
       earnedLeaves: 4,
-      totalPaidDays: 34,
-      grossSalary: 34000,
+      rawPaidDays: 34,
+      cappedDays: 4,
+      totalPaidDays: 30,
+      grossSalary: 30000,
       lateFineDays: 0,
       lateFinePerDay: 50,
       lateFineAmount: 0,
       totalApprovedAdvance: 5000,
-      finalPayable: 29000,
+      finalPayable: 25000,
       carryForwardAdvance: 0,
     });
   });
@@ -191,6 +194,8 @@ describe("staff salary", () => {
     })).toEqual({
       perDaySalary: 31000 / 30,
       earnedLeaves: 0,
+      rawPaidDays: 3.5,
+      cappedDays: 0,
       totalPaidDays: 3.5,
       grossSalary: 3.5 * (31000 / 30),
       lateFineDays: 0,
@@ -265,5 +270,25 @@ describe("staff salary", () => {
     expect(shiftMonthKey("2026-12", 1)).toBe("2027-01");
     expect(shiftMonthKey("2026-12", -1)).toBe("2026-11");
     expect(shiftMonthKey("2026-03", -3)).toBe("2025-12");
+  });
+
+  test("suggestWeeklyOffRoster spreads same-role staff across Mon-Thu and skips admin/delivery", () => {
+    const members = [
+      { id: "c1", name: "Chef A", role: "chef", dutyRole: "chef", active: true },
+      { id: "c2", name: "Chef B", role: "chef", dutyRole: "chef", active: true },
+      { id: "w1", name: "Waiter A", role: "waiter", dutyRole: "waiter", active: true },
+      { id: "w2", name: "Waiter B", role: "waiter", dutyRole: "waiter", active: true },
+      { id: "w3", name: "Waiter C", role: "waiter", dutyRole: "waiter", active: true },
+      { id: "a1", name: "Owner", role: "owner", active: true },
+      { id: "d1", name: "Delivery", role: "delivery", active: true },
+    ];
+    const suggested = suggestWeeklyOffRoster(members);
+    expect(suggested.has("a1")).toBe(false);
+    expect(suggested.has("d1")).toBe(false);
+    expect(["mon", "tue", "wed", "thu"]).toContain(suggested.get("c1"));
+    expect(["mon", "tue", "wed", "thu"]).toContain(suggested.get("c2"));
+    expect(suggested.get("c1")).not.toBe(suggested.get("c2"));
+    const waiterDays = new Set([suggested.get("w1"), suggested.get("w2"), suggested.get("w3")]);
+    expect(waiterDays.size).toBe(3);
   });
 });

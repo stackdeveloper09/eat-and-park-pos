@@ -396,6 +396,8 @@ exports.autoMarkAbsentStaff = onSchedule({
 }, async () => {
   const firestore = admin.firestore();
   const today = getTodayIST();
+  const [y, m, d] = today.split("-").map(Number);
+  const todayWeekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   const blockedRoles = new Set(["admin", "owner", "delivery"]);
 
   const [staffSnapshot, attendanceSnapshot, legacySnapshot, leaveSnapshot] = await Promise.all([
@@ -433,7 +435,12 @@ exports.autoMarkAbsentStaff = onSchedule({
     .filter((member) => {
       const role = String(member.role || "").trim().toLowerCase();
       const name = String(member.name || member.fullName || member.displayName || member.staffName || "").trim();
-      return member.active !== false && Boolean(name) && !blockedRoles.has(role) && !markedStaffIds.has(member.id);
+      const offDay = String(member.weeklyOffDay || "").trim().toLowerCase();
+      return member.active !== false
+        && Boolean(name)
+        && !blockedRoles.has(role)
+        && offDay !== todayWeekday
+        && !markedStaffIds.has(member.id);
     });
 
   let createdCount = 0;

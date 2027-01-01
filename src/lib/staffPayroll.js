@@ -160,6 +160,73 @@ export function dateRangeInclusive(fromDate, toDate) {
 }
 
 export const LATE_FINE_PER_DAY = 50;
+export const PAYROLL_PAID_DAYS_CAP = 30;
+export const WEEKDAY_OPTIONS = Object.freeze([
+  Object.freeze({ value: "", label: "No fixed off" }),
+  Object.freeze({ value: "mon", label: "Monday" }),
+  Object.freeze({ value: "tue", label: "Tuesday" }),
+  Object.freeze({ value: "wed", label: "Wednesday" }),
+  Object.freeze({ value: "thu", label: "Thursday" }),
+  Object.freeze({ value: "fri", label: "Friday (Peak)" }),
+  Object.freeze({ value: "sat", label: "Saturday (Peak)" }),
+  Object.freeze({ value: "sun", label: "Sunday (Peak)" }),
+]);
+export const PEAK_WEEKDAYS = Object.freeze(["fri", "sat", "sun"]);
+export const SUGGESTED_OFF_WEEKDAYS = Object.freeze(["mon", "tue", "wed", "thu"]);
+
+export function getIndiaWeekdayKey(dateKey) {
+  if (!isValidDateKey(dateKey)) return "";
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const idx = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][idx] || "";
+}
+
+export function suggestWeeklyOffRoster(members = [], options = {}) {
+  const days = Array.isArray(options.days) && options.days.length ? options.days : SUGGESTED_OFF_WEEKDAYS;
+  const blockedRoles = new Set(["admin", "owner", "delivery"]);
+  const eligible = (members || []).filter((member) => {
+    if (!member || member.active === false) return false;
+    const role = String(member.role || "").trim().toLowerCase();
+    const name = String(member.name || member.fullName || member.displayName || member.staffName || "").trim();
+    return Boolean(name) && !blockedRoles.has(role);
+  });
+
+  // Group by dutyRole/role so two people with the same role aren't off on the same day.
+  const byRole = new Map();
+  eligible.forEach((member) => {
+    const roleKey = String(member.dutyRole || member.role || "staff").trim().toLowerCase();
+    const list = byRole.get(roleKey) || [];
+    list.push(member);
+    byRole.set(roleKey, list);
+  });
+
+  const dayCounts = new Map(days.map((day) => [day, 0]));
+  const suggestions = new Map();
+  const sortedGroups = [...byRole.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+
+  sortedGroups.forEach(([, groupMembers]) => {
+    const usedDaysInGroup = new Set();
+    groupMembers
+      .slice()
+      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
+      .forEach((member) => {
+        const candidates = days
+          .slice()
+          .sort((d1, d2) => {
+            const groupConflict1 = usedDaysInGroup.has(d1) ? 1 : 0;
+            const groupConflict2 = usedDaysInGroup.has(d2) ? 1 : 0;
+            if (groupConflict1 !== groupConflict2) return groupConflict1 - groupConflict2;
+            return (dayCounts.get(d1) || 0) - (dayCounts.get(d2) || 0);
+          });
+        const chosen = candidates[0] || "mon";
+        usedDaysInGroup.add(chosen);
+        dayCounts.set(chosen, (dayCounts.get(chosen) || 0) + 1);
+        suggestions.set(member.id, chosen);
+      });
+  });
+
+  return suggestions;
+}
 
 export function attendanceDayValue(status) {
   switch (String(status || "").trim().toLowerCase()) {
@@ -255,7 +322,9 @@ export function calculateStaffSalary({
         : presentDays >= 7 ? 1
           : 0;
   const perDaySalary = monthlySalary / 30;
-  const totalPaidDays = presentDays + paidLeaveDays + earnedLeaves;
+  const rawPaidDays = presentDays + paidLeaveDays + earnedLeaves;
+  const totalPaidDays = Math.min(PAYROLL_PAID_DAYS_CAP, rawPaidDays);
+  const cappedDays = Math.max(0, rawPaidDays - totalPaidDays);
   const grossSalary = totalPaidDays * (monthlySalary / 30);
   const lateFineAmount = lateFineAmountOverride != null && Number.isFinite(Number(lateFineAmountOverride)) && Number(lateFineAmountOverride) >= 0
     ? Math.round(Number(lateFineAmountOverride))
@@ -267,6 +336,8 @@ export function calculateStaffSalary({
   return {
     perDaySalary,
     earnedLeaves,
+    rawPaidDays,
+    cappedDays,
     totalPaidDays,
     grossSalary,
     lateFineDays,
