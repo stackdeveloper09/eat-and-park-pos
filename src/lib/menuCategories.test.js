@@ -5,6 +5,7 @@ import {
   buildCategoryMigrationPreview,
   buildMenuCleanupReview,
   categorizeMenuItem,
+  getCategoryImage,
   getItemDietTag,
   resolveStructuredCategory,
   sortCategoriesByOrder,
@@ -145,6 +146,14 @@ describe("menuCategories", () => {
     expect(menu.map(resolveStructuredCategory)).toEqual(categories);
     expect(sortCategoriesByOrder(categories)).toEqual([categories[2], categories[1], categories[0]]);
     expect(buildCategoryMigrationPreview(menu).changes).toEqual([]);
+  });
+
+  it("prefers Firestore category images and falls back by leading category number", () => {
+    expect(getCategoryImage("15. Chai, Coffee & Cold Drinks", "https://example.com/category.jpg"))
+      .toBe("https://example.com/category.jpg");
+    expect(getCategoryImage("15. Chai, Coffee & Cold Drinks"))
+      .toBe("/images/menu/15-beverages.jpg");
+    expect(getCategoryImage("Unnumbered category")).toBe("");
   });
 
   it("detects duplicates, Paneer Tikka split, known typos, and price reviews non-destructively", () => {

@@ -80,6 +80,29 @@ function getNumberedCategoryOrder(category) {
   return match ? Number(match[1]) : null;
 }
 
+const NUMBERED_CATEGORY_IMAGES = {
+  1: "/images/menu/01-value-combos.jpg",
+  2: "/images/menu/02-chefs-signatures.jpg",
+  3: "/images/menu/03-quick-bites.jpg",
+  4: "/images/menu/04-hot-soups.jpg",
+  5: "/images/menu/05-momos-rolls.jpg",
+  6: "/images/menu/06-starters-tandoor.jpg",
+  7: "/images/menu/07-noodles-pasta.jpg",
+  8: "/images/menu/08-veg-paneer-mains.jpg",
+  9: "/images/menu/09-chicken-mains.jpg",
+  10: "/images/menu/10-mutton-specials.jpg",
+  11: "/images/menu/11-fish-egg.jpg",
+  12: "/images/menu/12-rice-biryani.jpg",
+  13: "/images/menu/13-breads.jpg",
+  14: "/images/menu/14-raita-salad.jpg",
+  15: "/images/menu/15-beverages.jpg",
+};
+
+export function getCategoryImage(category, image) {
+  if (image) return image;
+  return NUMBERED_CATEGORY_IMAGES[getNumberedCategoryOrder(category)] || "";
+}
+
 /**
  * Returns "veg" or "non-veg" consistently across POS, Menu Book, and Customer QR Menu.
  */

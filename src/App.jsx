@@ -54,7 +54,7 @@ import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
 import LoginControl from "./LoginControl";
 import TableQrExperience from "./TableQrExperience";
 import SyncStatusBadge from "./components/SyncStatusBadge";
-import { STRUCTURED_CATEGORIES, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
+import { STRUCTURED_CATEGORIES, getCategoryImage, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import { getMenuTableNumber } from "./lib/menuRoutes";
 import {
   DEFAULT_STAMP_REWARD_THRESHOLD,
@@ -3353,7 +3353,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
     return orderedNames
       .map((name) => {
         const entry = grouped.get(name);
-        return entry;
+        return { ...entry, image: getCategoryImage(entry.name, entry.image) };
       })
   }, [baseVisibleMenu]);
   const visibleCategories = useMemo(
@@ -5445,14 +5445,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                   className="ep-z-compact flex w-[72px] shrink-0 cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-0 text-center"
                 >
                   <div
-                    className="grid h-16 w-16 place-items-center overflow-hidden rounded-full border border-white shadow-sm"
+                    className="relative grid h-16 w-16 place-items-center overflow-hidden rounded-full border border-white shadow-sm"
                     style={{ background: tint }}
                   >
-                    {cat.image ? (
-                      <img src={cat.image} alt="" loading="lazy" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />
-                    ) : (
-                      <span className="text-2xl">🍽️</span>
-                    )}
+                    <span className="text-2xl">🍽️</span>
+                    {cat.image && <img src={cat.image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
                   </div>
                   <span className="line-clamp-2 w-full text-[11px] font-semibold leading-tight text-[#1C1C1C]">
                     {cat.name}
@@ -5609,8 +5606,9 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     }}
                   >
                     {showMenuImages && (
-                      <div style={{ width: 60, height: 60, borderRadius: "50%", background: pastel, display: "grid", placeItems: "center", overflow: "hidden", border: "1px solid #EEEEEE", flexShrink: 0 }}>
-                        {cat.image ? <img src={cat.image} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 26 }}>🍽️</span>}
+                      <div style={{ position: "relative", width: 60, height: 60, borderRadius: "50%", background: pastel, display: "grid", placeItems: "center", overflow: "hidden", border: "1px solid #EEEEEE", flexShrink: 0 }}>
+                        <span style={{ fontSize: 26 }}>🍽️</span>
+                        {cat.image && <img src={cat.image} alt="" loading="lazy" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />}
                       </div>
                     )}
                     <div style={{ minWidth: 0, width: "100%" }}>
