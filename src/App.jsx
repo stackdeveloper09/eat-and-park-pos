@@ -1,4 +1,5 @@
 import { tryRecover } from "./recover";
+import { reportAppError } from "./lib/errorGuard";
 
 
 // === CUSTOM DARK TOAST ===
@@ -617,7 +618,12 @@ class ErrorBoundary extends React.Component {
     return { hasError: true, error };
   }
   componentDidCatch(error, info) {
-    tryRecover(error);
+    void tryRecover(error);
+    void reportAppError(error, {
+      source: "error-boundary",
+      route: typeof window !== "undefined" ? window.location.pathname : "/",
+      context: String(info?.componentStack || "").slice(0, 180),
+    });
     console.error('🔴 ErrorBoundary caught:', error);
     console.error('🔴 Component Stack:', info.componentStack);
     this.setState({ error, errorInfo: info });

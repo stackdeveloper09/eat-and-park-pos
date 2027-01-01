@@ -1,5 +1,6 @@
 import React from "react";
 import { hardReloadWithFreshCache, isChunkLoadError, tryRecover } from "./recover";
+import { reportAppError } from "./lib/errorGuard";
 
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -13,7 +14,12 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error("[Route ErrorBoundary]", error, info?.componentStack);
-    tryRecover(error);
+    void reportAppError(error, {
+      source: "error-boundary",
+      route: typeof window !== "undefined" ? window.location.pathname : "/",
+      context: String(info?.componentStack || "").slice(0, 180),
+    });
+    void tryRecover(error);
   }
 
   reset = () => {

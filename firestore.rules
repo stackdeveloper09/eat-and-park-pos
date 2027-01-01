@@ -1566,5 +1566,38 @@ service cloud.firestore {
       allow create, update: if isAdmin() && validRentRecord(recordId, request.resource.data);
       allow delete: if isAdminOrOwner();
     }
+
+    match /appErrors/{errorId} {
+      function validAppError(data) {
+        return data.keys().hasAll([
+            'fingerprint', 'route', 'source', 'severity', 'message', 'status', 'createdAt', 'uid'
+          ])
+          && data.keys().hasOnly([
+            'fingerprint', 'route', 'source', 'severity', 'message', 'stack', 'context',
+            'status', 'autoHandled', 'likelyCause', 'quickFix', 'userAgent',
+            'uid', 'isAnonymous', 'createdAt'
+          ])
+          && data.fingerprint is string && data.fingerprint.size() > 0 && data.fingerprint.size() <= 40
+          && data.route is string && data.route.size() > 0 && data.route.size() <= 80
+          && data.source is string && data.source.size() > 0 && data.source.size() <= 40
+          && data.severity in ['critical', 'warning', 'info']
+          && data.message is string && data.message.size() > 0 && data.message.size() <= 420
+          && (!('stack' in data) || (data.stack is string && data.stack.size() <= 2000))
+          && (!('context' in data) || (data.context is string && data.context.size() <= 220))
+          && data.status == 'open'
+          && (!('autoHandled' in data) || data.autoHandled is bool)
+          && (!('likelyCause' in data) || (data.likelyCause is string && data.likelyCause.size() <= 320))
+          && (!('quickFix' in data) || (data.quickFix is string && data.quickFix.size() <= 320))
+          && (!('userAgent' in data) || (data.userAgent is string && data.userAgent.size() <= 200))
+          && data.uid == request.auth.uid
+          && (!('isAnonymous' in data) || data.isAnonymous is bool)
+          && data.createdAt is int;
+      }
+      allow create: if signedIn() && validAppError(request.resource.data);
+      allow read, delete: if isAdmin();
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'resolvedAt', 'resolvedBy', 'aiDiagnosis']);
+    }
   }
 }

@@ -1,3 +1,12 @@
+import {
+  flushErrorQueue,
+  isAuthTokenError,
+  isNetworkError,
+  reportAppError,
+  sanitizeCorruptLocalStorage,
+  trySilentTokenRefresh,
+} from "./lib/errorGuard";
+
 const RELOAD_FLAG = "ep_fs_recover_ts";
 const CHUNK_RELOAD_FLAG = "ep_chunk_recover_ts";
 const RELOAD_COOLDOWN_MS = 60_000;
@@ -86,7 +95,7 @@ export async function tryRecover(err) {
   return true;
 }
 
-function showRuntimeBanner(message) {
+function showRuntimeBanner(message, tone = "error") {
   try {
     let banner = document.getElementById("ep-runtime-banner");
     if (!banner) {
@@ -96,10 +105,20 @@ function showRuntimeBanner(message) {
       Object.assign(banner.style, {
         position: "fixed", left: "12px", right: "12px", bottom: "12px", zIndex: "100000",
         maxWidth: "420px", margin: "0 auto", padding: "10px 12px", borderRadius: "10px",
-        background: "#451A1A", color: "#FCA5A5", fontSize: "12px", fontWeight: "800",
+        fontSize: "12px", fontWeight: "800",
         boxSizing: "border-box", textAlign: "center", boxShadow: "0 8px 24px rgba(0,0,0,.25)",
       });
       document.body.appendChild(banner);
+    }
+    if (tone === "ok") {
+      banner.style.background = "#14532D";
+      banner.style.color = "#DCFCE7";
+    } else if (tone === "info") {
+      banner.style.background = "#1E293B";
+      banner.style.color = "#FCD34D";
+    } else {
+      banner.style.background = "#451A1A";
+      banner.style.color = "#FCA5A5";
     }
     banner.textContent = message;
     window.clearTimeout(window.__epRuntimeBannerTimer);
@@ -107,27 +126,61 @@ function showRuntimeBanner(message) {
   } catch (_) {}
 }
 
+async function handleSelfHeal(err, source) {
+  if (isAuthTokenError(err)) {
+    try {
+      const { auth } = await import("./firebase");
+      const refreshed = await trySilentTokenRefresh(() => auth.currentUser);
+      if (refreshed) {
+        showRuntimeBanner("Session auto-refresh ho gaya — dobara try karein.", "info");
+      }
+    } catch (_) {}
+  }
+  void reportAppError(err, { source, route: window.location?.pathname || "/" });
+}
+
 if (typeof window !== "undefined") {
+  sanitizeCorruptLocalStorage();
+  window.addEventListener("online", () => {
+    void flushErrorQueue();
+    showRuntimeBanner("Internet wapas aa gaya — sync chal raha hai ✓", "ok");
+  });
+  window.addEventListener("offline", () => {
+    showRuntimeBanner("Internet disconnect hua — reconnect hote hi resume hoga.", "info");
+  });
+  window.setTimeout(() => {
+    void flushErrorQueue();
+  }, 4500);
   window.addEventListener("vite:preloadError", (e) => {
     e.preventDefault();
-    showRuntimeBanner("Naya update load ho raha hai...");
+    showRuntimeBanner("Naya update load ho raha hai...", "info");
+    void reportAppError(e.payload || "Failed to fetch dynamically imported module", {
+      source: "vite-preload",
+      route: window.location?.pathname || "/",
+    });
     void tryRecover(e.payload || "Failed to fetch dynamically imported module");
   });
   window.addEventListener("error", (e) => {
     const err = e.error || e.message;
-    tryRecover(err);
-    showRuntimeBanner(
-      isChunkLoadError(err)
-        ? "Naya update load ho raha hai..."
-        : "Kuch galat hua. Page ab bhi chalega; dobara try karein."
-    );
+    void tryRecover(err);
+    void handleSelfHeal(err, "window-error");
+    if (isChunkLoadError(err)) {
+      showRuntimeBanner("Naya update load ho raha hai...", "info");
+    } else if (isNetworkError(err)) {
+      showRuntimeBanner("Network reconnect ho raha hai — dobara try karein.", "info");
+    } else {
+      showRuntimeBanner("Kuch galat hua. Error Guard ne report kar diya hai — page chalta rahega.");
+    }
   });
   window.addEventListener("unhandledrejection", (e) => {
-    tryRecover(e.reason);
-    showRuntimeBanner(
-      isChunkLoadError(e.reason)
-        ? "Naya update load ho raha hai..."
-        : "Network ya app action fail hua. Dobara try karein."
-    );
+    void tryRecover(e.reason);
+    void handleSelfHeal(e.reason, "unhandled-rejection");
+    if (isChunkLoadError(e.reason)) {
+      showRuntimeBanner("Naya update load ho raha hai...", "info");
+    } else if (isNetworkError(e.reason)) {
+      showRuntimeBanner("Network issue aaya — reconnect hote hi retry karein.", "info");
+    } else {
+      showRuntimeBanner("Network ya app action fail hua. Error Guard ne log kar liya hai.");
+    }
   });
 }
