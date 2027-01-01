@@ -11,6 +11,12 @@ const PERMISSION_PATTERN = /permission-denied|Missing or insufficient permission
 const NETWORK_PATTERN = /unavailable|Failed to fetch|NetworkError|network-request-failed|Load failed|ERR_INTERNET_DISCONNECTED|offline/i;
 const QUOTA_PATTERN = /QuotaExceededError|storage quota|resource-exhausted/i;
 const GPS_PATTERN = /geolocation|location.*denied|GPS timeout|PositionError/i;
+const IGNORED_NOISE_PATTERN = /WebViewJavaScriptBridge|ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)|^Script error\.?$|Java object is gone|webkit\.messageHandlers/i;
+
+export function isIgnoredBrowserNoise(err) {
+  const msg = getErrorMessage(err).trim();
+  return Boolean(msg) && IGNORED_NOISE_PATTERN.test(msg);
+}
 
 const reportedFingerprints = new Map();
 let sessionReportCount = 0;
@@ -322,6 +328,7 @@ export function flushErrorQueue() {
 
 export async function reportAppError(err, options = {}) {
   if (typeof window === "undefined" || isReporting) return false;
+  if (isIgnoredBrowserNoise(err)) return false;
   const route = options.route || window.location?.pathname || "/";
   const payload = buildErrorPayload(err, { ...options, route });
   if (!payload) return false;

@@ -200,6 +200,7 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
     display: "flex",
     flexDirection: "column",
     overflow: "hidden",
+    textAlign: "left",
     borderRadius: 16,
     border: `1px solid ${C.line}`,
     background: C.card,
@@ -520,11 +521,11 @@ function ManagementAgent({ C, isMobile, activeTab, setActiveTab, todaySales = 0,
               style={{
                 minHeight: 32, borderRadius: 8, fontSize: 11, fontWeight: 800, cursor: "pointer",
                 border: `1px solid ${panelTab === "health" ? "#22C55E" : openErrorCount > 0 ? "rgba(239,68,68,.5)" : C.line}`,
-                background: panelTab === "health" ? "rgba(34,197,94,.16)" : openErrorCount > 0 ? "rgba(239,68,68,.12)" : "transparent",
-                color: panelTab === "health" ? "#86EFAC" : openErrorCount > 0 ? "#FCA5A5" : C.gray,
+                background: panelTab === "health" ? "rgba(34,197,94,.22)" : openErrorCount > 0 ? "rgba(239,68,68,.16)" : "transparent",
+                color: panelTab === "health" ? "#BBF7D0" : openErrorCount > 0 ? "#FECACA" : "#CBD5E1",
               }}
             >
-              🩺 Health{openErrorCount > 0 ? ` (${openErrorCount})` : " ✓"}
+              Health{openErrorCount > 0 ? ` (${openErrorCount})` : " ✓"}
             </button>
           </div>
           {panelTab === "agent" ? (

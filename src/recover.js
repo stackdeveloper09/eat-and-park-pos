@@ -1,6 +1,7 @@
 import {
   flushErrorQueue,
   isAuthTokenError,
+  isIgnoredBrowserNoise,
   isNetworkError,
   reportAppError,
   sanitizeCorruptLocalStorage,
@@ -162,6 +163,7 @@ if (typeof window !== "undefined") {
   });
   window.addEventListener("error", (e) => {
     const err = e.error || e.message;
+    if (isIgnoredBrowserNoise(err)) return;
     void tryRecover(err);
     void handleSelfHeal(err, "window-error");
     if (isChunkLoadError(err)) {
@@ -173,6 +175,7 @@ if (typeof window !== "undefined") {
     }
   });
   window.addEventListener("unhandledrejection", (e) => {
+    if (isIgnoredBrowserNoise(e.reason)) return;
     void tryRecover(e.reason);
     void handleSelfHeal(e.reason, "unhandled-rejection");
     if (isChunkLoadError(e.reason)) {

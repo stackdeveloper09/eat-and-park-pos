@@ -5,6 +5,7 @@ import {
   classifyErrorSeverity,
   diagnoseErrorLocally,
   isAuthTokenError,
+  isIgnoredBrowserNoise,
   isNetworkError,
   normalizeRoutePath,
   redactSensitive,
@@ -76,5 +77,12 @@ describe("errorGuard", () => {
     expect(await trySilentTokenRefresh(() => ({ getIdToken }))).toBe(false);
     expect(getIdToken).toHaveBeenCalledTimes(1);
     expect(getIdToken).toHaveBeenCalledWith(true);
+  });
+
+  test("ignores harmless in-app WebView and browser noise errors", () => {
+    expect(isIgnoredBrowserNoise(new Error("WebViewJavaScriptBridge is not defined"))).toBe(true);
+    expect(isIgnoredBrowserNoise("ResizeObserver loop limit exceeded")).toBe(true);
+    expect(isIgnoredBrowserNoise("Script error.")).toBe(true);
+    expect(isIgnoredBrowserNoise(new Error("Cannot read properties of undefined (reading 'total')"))).toBe(false);
   });
 });
