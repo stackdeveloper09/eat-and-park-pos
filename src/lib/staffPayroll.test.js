@@ -17,6 +17,7 @@ import {
   normalizeAttendanceRadiusMeters,
   isValidDateKey,
   RESTAURANT_LOCATION,
+  shiftMonthKey,
 } from "./staffPayroll";
 
 describe("staff geofence", () => {
@@ -242,5 +243,12 @@ describe("staff salary", () => {
       grossSalary: 29500,
       finalPayable: 29500,
     });
+  });
+
+  test("shiftMonthKey moves backward and forward cleanly across year boundaries", () => {
+    expect(shiftMonthKey("2027-01", -1)).toBe("2026-12");
+    expect(shiftMonthKey("2026-12", 1)).toBe("2027-01");
+    expect(shiftMonthKey("2026-12", -1)).toBe("2026-11");
+    expect(shiftMonthKey("2026-03", -3)).toBe("2025-12");
   });
 });

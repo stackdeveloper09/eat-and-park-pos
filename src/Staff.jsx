@@ -33,6 +33,7 @@ import {
   LATE_FINE_PER_DAY,
   normalizeAttendanceRadiusMeters,
   RESTAURANT_LOCATION,
+  shiftMonthKey,
 } from "./lib/staffPayroll";
 import {
   attendanceTimestamp,
@@ -294,6 +295,7 @@ export default function Staff({ C, isMobile }) {
   const [advanceFilterStatus, setAdvanceFilterStatus] = useState("all");
   const advanceHistoryRef = useRef(null);
   const [advanceNoteDrafts, setAdvanceNoteDrafts] = useState({});
+  const [advanceAmountDrafts, setAdvanceAmountDrafts] = useState({});
   const [leaveNoteDrafts, setLeaveNoteDrafts] = useState({});
   const [legacyPayroll, setLegacyPayroll] = useState({});
   const [advanceRequests, setAdvanceRequests] = useState([]);
@@ -1373,19 +1375,44 @@ export default function Staff({ C, isMobile }) {
       setActionError("Admin session expire ho gaya. Dobara sign in karein.");
       return;
     }
+    const requestedAmount = Number(advance.requestedAmount ?? advance.amount ?? 0);
+    let approvedAmount = requestedAmount;
+    const adminNote = (advanceNoteDrafts[advance.id] || "").trim();
+    if (status === "Approved") {
+      const rawDraft = advanceAmountDrafts[advance.id];
+      approvedAmount = rawDraft === undefined || rawDraft === "" ? requestedAmount : Number(rawDraft);
+      if (!Number.isFinite(approvedAmount) || approvedAmount <= 0 || approvedAmount > 10000000) {
+        setActionError("Valid approved amount enter karein (₹0 se zyada, max ₹1 crore).");
+        return;
+      }
+    }
     setActionError("");
     const operationId = `advance-${advance.id}`;
     setBusyId(operationId);
     try {
+      const isPartialApproval = status === "Approved" && Math.abs(approvedAmount - requestedAmount) >= 0.01;
       const update = status === "Approved"
-        ? { status, approvedBy: adminUid, approvedAt: Date.now() }
+        ? {
+          status,
+          amount: approvedAmount,
+          ...(isPartialApproval ? { requestedAmount } : {}),
+          ...(adminNote ? { adminNote } : {}),
+          approvedBy: adminUid,
+          approvedAt: Date.now(),
+        }
         : {
           status,
           rejectedBy: adminUid,
           rejectedAt: Date.now(),
-          adminNote: (advanceNoteDrafts[advance.id] || "").trim(),
+          adminNote,
         };
       await updateDoc(doc(db, advance.collectionName, advance.id), update);
+      setAdvanceAmountDrafts((current) => {
+        if (!(advance.id in current)) return current;
+        const next = { ...current };
+        delete next[advance.id];
+        return next;
+      });
       const canonicalStaffId = resolveCanonicalStaffId(getStaffId(advance));
       if (canonicalStaffId && membersById.has(canonicalStaffId)) {
         try {
@@ -1393,8 +1420,10 @@ export default function Staff({ C, isMobile }) {
             userId: canonicalStaffId,
             title: `Advance ${status.toLowerCase()}`,
             message: status === "Approved"
-              ? `Your advance request for ${formatCurrency(Number(advance.amount || 0))} was approved.`
-              : `Your advance request was rejected.${update.adminNote ? ` Admin note: ${update.adminNote}` : ""}`,
+              ? isPartialApproval
+                ? `Your advance request of ${formatCurrency(requestedAmount)} was approved for ${formatCurrency(approvedAmount)}.${adminNote ? ` Admin note: ${adminNote}` : ""}`
+                : `Your advance request for ${formatCurrency(approvedAmount)} was approved.${adminNote ? ` Admin note: ${adminNote}` : ""}`
+              : `Your advance request was rejected.${adminNote ? ` Admin note: ${adminNote}` : ""}`,
             read: false,
             createdAt: Date.now(),
           });
@@ -3153,13 +3182,22 @@ export default function Staff({ C, isMobile }) {
                     const staffId = getStaffId(advance);
                     const member = membersById.get(resolveCanonicalStaffId(staffId)) || members.find((entry) => entry.id === staffId);
                     const requestBusy = busyId === `advance-${advance.id}`;
+                    const requestedAmt = Number(advance.requestedAmount ?? advance.amount ?? 0);
+                    const draftAmt = advanceAmountDrafts[advance.id] ?? String(requestedAmt || "");
+                    const parsedDraftAmt = Number(draftAmt);
+                    const isPartialDraft = Number.isFinite(parsedDraftAmt) && parsedDraftAmt > 0 && Math.abs(parsedDraftAmt - requestedAmt) >= 0.01;
                     return (
                       <article key={`${advance.collectionName}-${advance.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, padding: 13, border: `1px solid ${C.line}`, borderRadius: 11 }}>
-                        <div>
+                        <div style={{ minWidth: 220, flex: 1 }}>
                           <div style={{ color: C.ink, fontWeight: 800 }}>{member ? displayStaffFallback(member) : advance.staffName || advance.name || staffId || "Unknown staff"}</div>
                           <div style={{ color: C.gray, fontSize: 12, marginTop: 4 }}>
-                            {advance.reason || advance.note || "No note"} · {advance.date || advance.month || ""}
+                            Requested: <strong style={{ color: C.gold }}>{formatCurrency(requestedAmt)}</strong> · {advance.reason || advance.note || "No note"} · {advance.date || advance.month || ""}
                           </div>
+                          {isPartialDraft && (
+                            <div style={{ color: "#fbbf24", fontSize: 11, fontWeight: 700, marginTop: 4 }}>
+                              ⚠ Partial approve: {formatCurrency(parsedDraftAmt)} (Requested: {formatCurrency(requestedAmt)})
+                            </div>
+                          )}
                           <input
                             aria-label={`Admin note for ${displayStaffFallback(member || { id: staffId })}`}
                             placeholder="Optional admin note"
@@ -3168,12 +3206,24 @@ export default function Staff({ C, isMobile }) {
                             style={{ ...inputStyle, marginTop: 7, maxWidth: 340, padding: "7px 8px" }}
                           />
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                          <strong style={{ color: C.gold }}>{formatCurrency(Number(advance.amount || 0))}</strong>
-                          <button type="button" disabled={requestBusy} onClick={() => handleAdvanceDecision(advance, "Approved")} style={buttonStyle}>
-                            {requestBusy ? "Saving..." : "Approve"}
+                        <div style={{ display: "flex", alignItems: "flex-end", gap: 8, flexWrap: "wrap" }}>
+                          <label style={{ display: "grid", gap: 3, fontSize: 10, color: C.gray, fontWeight: 700 }}>
+                            Approve ₹
+                            <input
+                              type="number"
+                              min="1"
+                              max="10000000"
+                              step="1"
+                              aria-label={`Approve amount for ${displayStaffFallback(member || { id: staffId })}`}
+                              value={draftAmt}
+                              onChange={(event) => setAdvanceAmountDrafts((current) => ({ ...current, [advance.id]: event.target.value }))}
+                              style={{ ...inputStyle, width: 112, minHeight: 36, padding: "6px 8px", fontWeight: 800, color: C.gold }}
+                            />
+                          </label>
+                          <button type="button" disabled={requestBusy} onClick={() => handleAdvanceDecision(advance, "Approved")} style={{ ...buttonStyle, minHeight: 36 }}>
+                            {requestBusy ? "Saving..." : isPartialDraft ? `Approve ₹${parsedDraftAmt.toLocaleString("en-IN")}` : "Approve"}
                           </button>
-                          <button type="button" disabled={requestBusy} onClick={() => handleAdvanceDecision(advance, "Rejected")} style={{ ...buttonStyle, background: "#5B2630", color: "#FCA5A5" }}>
+                          <button type="button" disabled={requestBusy} onClick={() => handleAdvanceDecision(advance, "Rejected")} style={{ ...buttonStyle, minHeight: 36, background: "#5B2630", color: "#FCA5A5" }}>
                             Reject
                           </button>
                         </div>
@@ -3546,10 +3596,23 @@ export default function Staff({ C, isMobile }) {
                 onChange={(event) => setPayrollSearch(event.target.value)}
                 style={{ minWidth: 180 }}
               />
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "var(--adm-muted)", fontSize: 12, fontWeight: 700 }}>
-                Month
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  aria-label="Previous month"
+                  onClick={() => {
+                    const prev = shiftMonthKey(month, -1);
+                    setGpsAttendanceLoading(true);
+                    setManualAttendanceLoading(true);
+                    setMonth(prev);
+                  }}
+                  style={{ ...buttonStyle, minWidth: 38, minHeight: 38, padding: "0 10px", fontSize: 16, background: C.cardAlt || "#1f2937", color: C.ink, border: `1px solid ${C.line}` }}
+                >
+                  ‹
+                </button>
                 <input
                   type="month"
+                  aria-label="Select payroll month"
                   value={month}
                   onChange={(event) => {
                     if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) {
@@ -3558,9 +3621,22 @@ export default function Staff({ C, isMobile }) {
                       setMonth(event.target.value);
                     }
                   }}
-                  style={{ ...inputStyle, width: 158, minHeight: 38, padding: "6px 10px" }}
+                  style={{ ...inputStyle, width: 158, minHeight: 38, padding: "6px 10px", colorScheme: "dark" }}
                 />
-              </label>
+                <button
+                  type="button"
+                  aria-label="Next month"
+                  onClick={() => {
+                    const next = shiftMonthKey(month, 1);
+                    setGpsAttendanceLoading(true);
+                    setManualAttendanceLoading(true);
+                    setMonth(next);
+                  }}
+                  style={{ ...buttonStyle, minWidth: 38, minHeight: 38, padding: "0 10px", fontSize: 16, background: C.cardAlt || "#1f2937", color: C.ink, border: `1px solid ${C.line}` }}
+                >
+                  ›
+                </button>
+              </div>
             </div>
           </div>
 

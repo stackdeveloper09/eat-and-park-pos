@@ -630,12 +630,17 @@ service cloud.firestore {
           && request.resource.data.approvedBy == request.auth.uid
           && request.resource.data.approvedAt is int);
       allow update: if (isAdminOrOwner()
-        && ((resource.data.status == 'Pending'
+        && ((resource.data.status in ['Pending', 'pending']
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['status', 'approvedBy', 'approvedAt', 'rejectedBy', 'rejectedAt', 'adminNote'])
+            .hasOnly(['status', 'amount', 'requestedAmount', 'approvedBy', 'approvedAt', 'rejectedBy', 'rejectedAt', 'adminNote'])
           && request.resource.data.status in ['Approved', 'Rejected']
           && (request.resource.data.status != 'Approved'
-            || (request.resource.data.approvedBy == request.auth.uid && request.resource.data.approvedAt is int))
+            || (request.resource.data.approvedBy == request.auth.uid
+              && request.resource.data.approvedAt is int
+              && (!('amount' in request.resource.data)
+                || (request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000))
+              && (!('requestedAmount' in request.resource.data)
+                || (request.resource.data.requestedAmount is number && request.resource.data.requestedAmount > 0 && request.resource.data.requestedAmount <= 10000000))))
           && (request.resource.data.status != 'Rejected'
             || (request.resource.data.rejectedBy == request.auth.uid && request.resource.data.rejectedAt is int))
           && (!('adminNote' in request.resource.data) || request.resource.data.adminNote is string))

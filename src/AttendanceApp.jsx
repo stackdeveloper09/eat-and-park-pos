@@ -28,6 +28,7 @@ import {
   isDateCountedInPayroll,
   isLateFineApplicable,
   isValidDateKey,
+  shiftMonthKey,
   LATE_FINE_PER_DAY,
   normalizeAttendanceRadiusMeters,
   RESTAURANT_LOCATION,
@@ -2379,16 +2380,47 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         {activeSection === "history" && <section style={{ ...panelStyle, marginTop: 14 }} aria-label="Attendance history">
             <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <h2 style={{ margin: 0, fontSize: 17 }}>{t("history")}</h2>
-              <input
-                type="month"
-                max={today.slice(0, 7)}
-                value={selectedMonth}
-                onChange={(event) => {
-                  setSelectedMonth(event.target.value);
-                  setSelectedAttendanceDetail(null);
-                }}
-                style={{ ...dashboardInputStyle, width: 170 }}
-              />
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <button
+                  type="button"
+                  aria-label="Previous month"
+                  onClick={() => {
+                    setSelectedMonth(shiftMonthKey(selectedMonth, -1));
+                    setSelectedAttendanceDetail(null);
+                  }}
+                  style={{ ...dashboardButtonStyle, minWidth: 40, padding: "0 12px", background: "#1e293b", border: "1px solid #334155", fontSize: 18 }}
+                >
+                  ‹
+                </button>
+                <input
+                  type="month"
+                  aria-label="Select history month"
+                  max={today.slice(0, 7)}
+                  value={selectedMonth}
+                  onChange={(event) => {
+                    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) {
+                      setSelectedMonth(event.target.value);
+                      setSelectedAttendanceDetail(null);
+                    }
+                  }}
+                  style={{ ...dashboardInputStyle, width: 156, colorScheme: "dark" }}
+                />
+                <button
+                  type="button"
+                  aria-label="Next month"
+                  disabled={selectedMonth >= today.slice(0, 7)}
+                  onClick={() => {
+                    const next = shiftMonthKey(selectedMonth, 1);
+                    if (next <= today.slice(0, 7)) {
+                      setSelectedMonth(next);
+                      setSelectedAttendanceDetail(null);
+                    }
+                  }}
+                  style={{ ...dashboardButtonStyle, minWidth: 40, padding: "0 12px", background: "#1e293b", border: "1px solid #334155", fontSize: 18, opacity: selectedMonth >= today.slice(0, 7) ? 0.4 : 1 }}
+                >
+                  ›
+                </button>
+              </div>
             </header>
             <div className="attendance-month-summary">
               {[
@@ -2603,7 +2635,40 @@ export default function AttendanceApp({ currentUser: currentUserProp } = {}) {
         {activeSection === "salary" && <section style={{ ...panelStyle, marginTop: 14 }}>
           <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <h2 style={{ margin: 0, fontSize: 17 }}>{t("salary")}</h2>
-            <input type="month" max={today.slice(0, 7)} value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)} style={{ ...dashboardInputStyle, width: 170 }} />
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <button
+                type="button"
+                aria-label="Previous month"
+                onClick={() => setSelectedMonth(shiftMonthKey(selectedMonth, -1))}
+                style={{ ...dashboardButtonStyle, minWidth: 40, padding: "0 12px", background: "#1e293b", border: "1px solid #334155", fontSize: 18 }}
+              >
+                ‹
+              </button>
+              <input
+                type="month"
+                aria-label="Select salary month"
+                max={today.slice(0, 7)}
+                value={selectedMonth}
+                onChange={(event) => {
+                  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) {
+                    setSelectedMonth(event.target.value);
+                  }
+                }}
+                style={{ ...dashboardInputStyle, width: 156, colorScheme: "dark" }}
+              />
+              <button
+                type="button"
+                aria-label="Next month"
+                disabled={selectedMonth >= today.slice(0, 7)}
+                onClick={() => {
+                  const next = shiftMonthKey(selectedMonth, 1);
+                  if (next <= today.slice(0, 7)) setSelectedMonth(next);
+                }}
+                style={{ ...dashboardButtonStyle, minWidth: 40, padding: "0 12px", background: "#1e293b", border: "1px solid #334155", fontSize: 18, opacity: selectedMonth >= today.slice(0, 7) ? 0.4 : 1 }}
+              >
+                ›
+              </button>
+            </div>
           </header>
           {restaurantSettings.showStaffSalary !== false
             ? <div className="attendance-month-summary salary-summary">

@@ -42,6 +42,16 @@ export function daysInMonth(monthKey) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+export function shiftMonthKey(monthKey, delta) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey || "")) {
+    throw new RangeError("Month must be in YYYY-MM format.");
+  }
+  const [year, month] = monthKey.split("-").map(Number);
+  const offset = Number.isInteger(delta) ? delta : 0;
+  const target = new Date(Date.UTC(year, month - 1 + offset, 1));
+  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
 export const PAYROLL_CYCLE_MAX_DAY = 30;
 
 export function isDateCountedInPayroll(dateKey) {
