@@ -115,9 +115,9 @@ function saveCheckpoint(data) {
 }
 
 async function initFirestoreIfNeeded() {
-  const adminModule = await import("firebase-admin");
-  const admin = adminModule.default || adminModule;
-  if (admin.apps.length > 0) return admin.firestore();
+  const { applicationDefault, cert, getApps, initializeApp } = await import("firebase-admin/app");
+  const { getFirestore } = await import("firebase-admin/firestore");
+  if (getApps().length > 0) return getFirestore();
 
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (rawJson) {
@@ -125,12 +125,16 @@ async function initFirestoreIfNeeded() {
     if (typeof parsed.private_key === "string") {
       parsed.private_key = parsed.private_key.replace(/\\n/g, "\n");
     }
-    admin.initializeApp({ credential: admin.credential.cert(parsed) });
-    return admin.firestore();
+    initializeApp({ credential: cert(parsed) });
+    return getFirestore();
   }
-  if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
-    admin.initializeApp();
-    return admin.firestore();
+  const credPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (credPath) {
+    if (!fs.existsSync(credPath)) {
+      throw new Error(`Service account file nahi mili: "${credPath}". Asli path dein ya Firebase Console -> Project Settings -> Service Accounts -> Generate new private key se download karein.`);
+    }
+    initializeApp({ credential: applicationDefault() });
+    return getFirestore();
   }
   throw new Error("Missing FIREBASE_SERVICE_ACCOUNT_JSON or GOOGLE_APPLICATION_CREDENTIALS (or pass --input=menu.json).");
 }
