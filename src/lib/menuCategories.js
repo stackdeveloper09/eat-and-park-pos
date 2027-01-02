@@ -157,6 +157,7 @@ export const ITEM_IMAGE_SLUGS = new Set([
   "cheese-maggi",
   "chef-s-surprise-kuch-v-lao-veg",
   "chicken-butter-masala-4-pc",
+  "chicken-handi-4-pc",
   "chicken-kathi-roll",
   "chicken-lollipop-6-pc",
   "chicken-steam-momo-8-pc",
