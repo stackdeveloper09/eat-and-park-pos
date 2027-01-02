@@ -40,3 +40,5 @@ firestore-debug.log
 *.backup
 src/*.bak*
 .firebase/
+scripts/.menu-*.json
+scripts/menu-with-images.json
