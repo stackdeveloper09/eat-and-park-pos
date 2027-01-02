@@ -84,23 +84,54 @@ const NUMBERED_CATEGORY_IMAGES = {
   1: "/images/menu/01-value-combos.jpg",
   2: "/images/menu/02-chefs-signatures.jpg",
   3: "/images/menu/03-quick-bites.jpg",
-  4: "/images/menu/04-hot-soups.jpg",
   5: "/images/menu/05-momos-rolls.jpg",
   6: "/images/menu/06-starters-tandoor.jpg",
   7: "/images/menu/07-noodles-pasta.jpg",
   8: "/images/menu/08-veg-paneer-mains.jpg",
   9: "/images/menu/09-chicken-mains.jpg",
   10: "/images/menu/10-mutton-specials.jpg",
-  11: "/images/menu/11-fish-egg.jpg",
   12: "/images/menu/12-rice-biryani.jpg",
   13: "/images/menu/13-breads.jpg",
   14: "/images/menu/14-raita-salad.jpg",
   15: "/images/menu/15-beverages.jpg",
 };
 
+const NAMED_CATEGORY_IMAGES = {
+  "value combos": "/images/menu/01-value-combos.jpg",
+  "combos": "/images/menu/01-value-combos.jpg",
+  "chef's special": "/images/menu/02-chefs-signatures.jpg",
+  "chef's signatures": "/images/menu/02-chefs-signatures.jpg",
+  "quick bites": "/images/menu/03-quick-bites.jpg",
+  "snacks": "/images/menu/03-quick-bites.jpg",
+  "burgers & sandwiches": "/images/menu/03-quick-bites.jpg",
+  "momos": "/images/menu/05-momos-rolls.jpg",
+  "rolls": "/images/menu/05-momos-rolls.jpg",
+  "momos & rolls": "/images/menu/05-momos-rolls.jpg",
+  "starters & tandoor": "/images/menu/06-starters-tandoor.jpg",
+  "chicken starters": "/images/menu/06-starters-tandoor.jpg",
+  "tandoori": "/images/menu/06-starters-tandoor.jpg",
+  "pasta & noodles": "/images/menu/07-noodles-pasta.jpg",
+  "noodles & pasta": "/images/menu/07-noodles-pasta.jpg",
+  "veg & paneer mains": "/images/menu/08-veg-paneer-mains.jpg",
+  "paneer specials": "/images/menu/08-veg-paneer-mains.jpg",
+  "sabji & dal": "/images/menu/08-veg-paneer-mains.jpg",
+  "chicken mains": "/images/menu/09-chicken-mains.jpg",
+  "chicken main course": "/images/menu/09-chicken-mains.jpg",
+  "mutton specials": "/images/menu/10-mutton-specials.jpg",
+  "rice & biryani": "/images/menu/12-rice-biryani.jpg",
+  "breads": "/images/menu/13-breads.jpg",
+  "indian bread": "/images/menu/13-breads.jpg",
+  "raita & salad": "/images/menu/14-raita-salad.jpg",
+  "beverages": "/images/menu/15-beverages.jpg",
+  "beverages & desserts": "/images/menu/15-beverages.jpg",
+};
+
 export function getCategoryImage(category, image) {
   if (image) return image;
-  return NUMBERED_CATEGORY_IMAGES[getNumberedCategoryOrder(category)] || "";
+  const numbered = NUMBERED_CATEGORY_IMAGES[getNumberedCategoryOrder(category)];
+  if (numbered) return numbered;
+  const key = String(category || "").trim().toLowerCase();
+  return NAMED_CATEGORY_IMAGES[key] || "";
 }
 
 /**

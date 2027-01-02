@@ -3353,7 +3353,7 @@ function CustomerView({ menu, orders, placeOrder, bookEvent, gallery, offersList
     return orderedNames
       .map((name) => {
         const entry = grouped.get(name);
-        return { ...entry, image: getCategoryImage(entry.name, entry.image) };
+        return { ...entry, image: getCategoryImage(entry.name) || entry.image };
       })
   }, [baseVisibleMenu]);
   const visibleCategories = useMemo(
