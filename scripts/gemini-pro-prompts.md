@@ -1,515 +1,442 @@
-# Eat & Park — Gemini Pro Dish Photo Prompts
+# Eat & Park — Gemini Pro Dish Photo Prompts (Updated)
 
-Total unique pending dishes: 231 (11 already added in `public/images/dishes/`).
+Already LIVE exact WebP dishes: **60** | Remaining pending dishes: **194**
 
-## Kaise use karein (₹0 extra with Google AI Pro app):
-1. Gemini Pro app me neeche se koi bhi prompt copy-paste karein.
-2. Generated square 1:1 photo ko uske suggested filename (e.g. `crispy-corn.jpg`) se save karein.
-3. Saari photos ek folder me daalkar mujhe batayein — main sabko `640×640` optimize, Cloudinary upload aur exact Firestore menu item se link kar dunga.
+## Kaise Use Karein (Step-by-Step)
+1. Neeche kisi bhi category se `>` wali line (prompt) **copy** karo.
+2. **Gemini app** (gemini.google.com) me **paste** karke **Send** dabao.
+3. Image ban jaye to **Download** karo (naam change karna zaroori nahi hai — WhatsApp/Gemini default naam bhi chalega!).
+4. **15–30 images** ikattha karke GitHub repo ke **`scripts/`** folder me upload karo.
+5. Mujhe bas **`"scripts me daal diya"`** bol do — main automatically `.webp` compress + exact rename + wire + raw delete + commit & push kar dunga!
 
-## 1. Value Combos & Party Deals (4)
+> **Tip:** Ek baar me sirf ek category complete karo (jaise pehle `3. Quick Bites` ya `15. Chai, Coffee & Cold Drinks`), phir mujhe batao!
 
-1. **The Quick Bite Combo (Solo)** (`the-quick-bite-combo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "The Quick Bite Combo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-2. **The Campus Chill Combo (Solo)** (`the-campus-chill-combo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "The Campus Chill Combo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-3. **Gang of 2 Hangout Combo (Sharing)** (`gang-of-2-hangout-combo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Gang of 2 Hangout Combo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-4. **The Non-veg Power Combo (Solo)** (`the-non-veg-power-combo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "The Non-veg Power Combo" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+## 2. Chef's Signatures (Must Try) (1 pending)
 
-## 2. Chef's Signatures (Must Try) (8)
+1. **Chef's Surprise — Kuch V Lao (Non-Veg)** (`chef-s-surprise-kuch-v-lao-non-veg.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Chef's Surprise — Kuch V Lao" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-5. **Crispy Corn** (`crispy-corn.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Crispy Corn" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-6. **Afghani Malai Soya Chaap (8 Pc)** (`afghani-malai-soya-chaap.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Afghani Malai Soya Chaap" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-7. **Chef's Surprise — Kuch V Lao (Veg)** (`chef-s-surprise-kuch-v-lao.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Chef's Surprise — Kuch V Lao" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-8. **Soya Chaap Chilli Dry/gravy** (`soya-chaap-chilli-dry-gravy.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Soya Chaap Chilli Dry/gravy" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-9. **Paneer Angara (8 Pc)** (`paneer-angara.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Paneer Angara" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-10. **Veg Sizzler Platter** (`veg-sizzler-platter.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Veg Sizzler Platter" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-11. **Non-veg Tandoori Platter (8 Pc)** (`non-veg-tandoori-platter.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Non-veg Tandoori Platter" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-12. **Champaran Handi Mutton (8 Pc)** (`champaran-handi-mutton.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Champaran Handi Mutton" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+## 3. Quick Bites & Evening Snacks (10 pending)
 
-## 3. Quick Bites & Evening Snacks (19)
-
-13. **Classic French Fries** (`classic-french-fries.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Classic French Fries" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-14. **Garlic Bread (Plain)** (`garlic-bread.jpg`)
+2. **Garlic Bread (Plain)** (`garlic-bread-plain.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Garlic Bread" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-15. **Veg Momos (Steam)** (`veg-momos.jpg`)
+3. **Veg Momos (Steam)** (`veg-momos-steam.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Momos" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-16. **Cheese Maggi** (`cheese-maggi.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Cheese Maggi" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-17. **Crispy Corn Chaat** (`crispy-corn-chaat.jpg`)
+4. **Crispy Corn Chaat** (`crispy-corn-chaat.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Crispy Corn Chaat" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-18. **Peri-peri French Fries** (`peri-peri-french-fries.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Peri-peri French Fries" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-19. **French Fries** (`french-fries.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "French Fries" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-20. **Grilled Paneer Club Sandwich** (`grilled-paneer-club-sandwich.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Grilled Paneer Club Sandwich" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-21. **Loaded Cheese Fries** (`loaded-cheese-fries.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Loaded Cheese Fries" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-22. **Paneer Kathi Roll** (`paneer-kathi-roll.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Paneer Kathi Roll" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-23. **Veg Sandwich** (`veg-sandwich.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Veg Sandwich" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-24. **Onion Pakoda (8 Pc)** (`onion-pakoda.jpg`)
+5. **Veg Momos (Fried)** (`veg-momos-fried.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Veg Momos" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+6. **Onion Pakoda (8 Pc)** (`onion-pakoda-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Onion Pakoda" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-25. **Crispy Chilli Potato** (`crispy-chilli-potato.jpg`)
+7. **Crispy Chilli Potato** (`crispy-chilli-potato.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Crispy Chilli Potato" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-26. **Honey Chilli Potato** (`honey-chilli-potato.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Honey Chilli Potato" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-27. **Eat & Park Special Pizza** (`eat-park-special-pizza.jpg`)
+8. **Eat & Park Special Pizza** (`eat-and-park-special-pizza.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Eat & Park Special Pizza" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-28. **Bread Omlet** (`bread-omlet.jpg`)
+9. **Bread Omlet** (`bread-omlet.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Bread Omlet" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-29. **Egg Pakoda** (`egg-pakoda.jpg`)
+10. **Egg Pakoda** (`egg-pakoda.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Egg Pakoda" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-30. **Chicken Kathi Roll** (`chicken-kathi-roll.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Chicken Kathi Roll" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-31. **Chicken Sandwich** (`chicken-sandwich.jpg`)
+11. **Chicken Sandwich** (`chicken-sandwich.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Sandwich" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 4. Hot Soups (9)
+## 4. Hot Soups (5 pending)
 
-32. **Sweet Corn Soup** (`sweet-corn-soup.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Sweet Corn Soup" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-33. **Veg Hot N Sour Soup** (`veg-hot-n-sour-soup.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Veg Hot N Sour Soup" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-34. **Mushroom Soup** (`mushroom-soup.jpg`)
+12. **Mushroom Soup** (`mushroom-soup.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Soup" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-35. **Tomato Soup** (`tomato-soup.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Tomato Soup" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-36. **Veg Manchow Soup** (`veg-manchow-soup.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Veg Manchow Soup" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-37. **Chicken Hot N Sour Soup** (`chicken-hot-n-sour-soup.jpg`)
+13. **Chicken Hot N Sour Soup** (`chicken-hot-n-sour-soup.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Hot N Sour Soup" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-38. **Chicken Lemon Coriander Soup** (`chicken-lemon-coriander-soup.jpg`)
+14. **Chicken Lemon Coriander Soup** (`chicken-lemon-coriander-soup.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Lemon Coriander Soup" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-39. **Chicken Manchow Soup** (`chicken-manchow-soup.jpg`)
+15. **Chicken Manchow Soup** (`chicken-manchow-soup.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Manchow Soup" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-40. **Chicken Sweet Corn Soup** (`chicken-sweet-corn-soup.jpg`)
+16. **Chicken Sweet Corn Soup** (`chicken-sweet-corn-soup.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Sweet Corn Soup" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 5. Momos & Kathi Rolls (23)
+## 5. Momos & Kathi Rolls (13 pending)
 
-41. **Veg Roll** (`veg-roll.jpg`)
+17. **Veg Roll** (`veg-roll.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Roll" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-42. **Paneer Roll** (`paneer-roll.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Paneer Roll" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-43. **Paneer Steam Momo (8 Pc)** (`paneer-steam-momo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Paneer Steam Momo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-44. **Veg Fry Momo (8 Pc)** (`veg-fry-momo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Veg Fry Momo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-45. **Paneer Fry Momo (8 Pc)** (`paneer-fry-momo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Paneer Fry Momo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-46. **Veg Cheese Burst Roll** (`veg-cheese-burst-roll.jpg`)
+18. **Veg Cheese Burst Roll** (`veg-cheese-burst-roll.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Cheese Burst Roll" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-47. **Veg Pan Fry Momo (8 Pc)** (`veg-pan-fry-momo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Veg Pan Fry Momo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-48. **Veg Kurkure Momo (8 Pc)** (`veg-kurkure-momo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Veg Kurkure Momo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-49. **Paneer Pan Fry Momo (8 Pc)** (`paneer-pan-fry-momo.jpg`)
+19. **Paneer Pan Fry Momo (8 Pc)** (`paneer-pan-fry-momo-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Pan Fry Momo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-50. **Veg Tandoori Momo (8 Pc)** (`veg-tandoori-momo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Veg Tandoori Momo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-51. **Paneer Grilled Tikka Roll** (`paneer-grilled-tikka-roll.jpg`)
+20. **Paneer Grilled Tikka Roll** (`paneer-grilled-tikka-roll.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Grilled Tikka Roll" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-52. **Paneer Kurkure Momo (8 Pc)** (`paneer-kurkure-momo.jpg`)
+21. **Paneer Kurkure Momo (8 Pc)** (`paneer-kurkure-momo-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Kurkure Momo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-53. **Paneer Tandoori Momo (8 Pc)** (`paneer-tandoori-momo.jpg`)
+22. **Paneer Tandoori Momo (8 Pc)** (`paneer-tandoori-momo-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Tandoori Momo" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-54. **Mushroom Grilled Tikka Roll** (`mushroom-grilled-tikka-roll.jpg`)
+23. **Mushroom Grilled Tikka Roll** (`mushroom-grilled-tikka-roll.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Grilled Tikka Roll" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-55. **Cheese Cigar Roll (8 Pc)** (`cheese-cigar-roll.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Cheese Cigar Roll" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-56. **Eat & Park D Egg Roll** (`eat-park-d-egg-roll.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Eat & Park D Egg Roll" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-57. **Chicken Steam Momo (8 Pc)** (`chicken-steam-momo.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Chicken Steam Momo" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-58. **Eat & Park Spl Chicken Roll** (`eat-park-spl-chicken-roll.jpg`)
+24. **Eat & Park Spl Chicken Roll** (`eat-and-park-spl-chicken-roll.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Eat & Park Spl Chicken Roll" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-59. **Chicken Fry Momo (8 Pc)** (`chicken-fry-momo.jpg`)
+25. **Chicken Fry Momo (8 Pc)** (`chicken-fry-momo-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Fry Momo" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-60. **Chicken Pan Fry Momo (8 Pc)** (`chicken-pan-fry-momo.jpg`)
+26. **Chicken Pan Fry Momo (8 Pc)** (`chicken-pan-fry-momo-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Pan Fry Momo" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-61. **Chicken Tikka Roll** (`chicken-tikka-roll.jpg`)
+27. **Chicken Tikka Roll** (`chicken-tikka-roll.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Tikka Roll" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-62. **Chicken Kurkure Momo (8 Pc)** (`chicken-kurkure-momo.jpg`)
+28. **Chicken Kurkure Momo (8 Pc)** (`chicken-kurkure-momo-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Kurkure Momo" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-63. **Chicken Tandoori Momo (8 Pc)** (`chicken-tandoori-momo.jpg`)
+29. **Chicken Tandoori Momo (8 Pc)** (`chicken-tandoori-momo-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Tandoori Momo" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 6. Starters & Tandoor (32)
+## 6. Starters & Tandoor (28 pending)
 
-64. **Veg Manchurian Dry/gravy (8 Pc)** (`veg-manchurian-dry-gravy.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Veg Manchurian Dry/gravy" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-65. **Crispy Baby Corn Chilli Dry/gravy (8 Pc)** (`crispy-baby-corn-chilli-dry-gravy.jpg`)
+30. **Crispy Baby Corn Chilli Dry/gravy (8 Pc)** (`crispy-baby-corn-chilli-dry-gravy-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Crispy Baby Corn Chilli Dry/gravy" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-66. **Paneer Chilli Dry/gravy (8 Pc)** (`paneer-chilli-dry-gravy.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Paneer Chilli Dry/gravy" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-67. **Veg Salt & Pepper (8 Pc)** (`veg-salt-pepper.jpg`)
+31. **Veg Salt & Pepper (8 Pc)** (`veg-salt-and-pepper-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Salt & Pepper" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-68. **Mushroom Chilli Dry/gravy** (`mushroom-chilli-dry-gravy.jpg`)
+32. **Mushroom Chilli Dry/gravy** (`mushroom-chilli-dry-gravy.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Chilli Dry/gravy" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-69. **Paneer Manchurian Dry/gravy (8 Pc)** (`paneer-manchurian-dry-gravy.jpg`)
+33. **Paneer Manchurian Dry/gravy (8 Pc)** (`paneer-manchurian-dry-gravy-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Manchurian Dry/gravy" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-70. **Soya Malai Chaap** (`soya-malai-chaap.jpg`)
+34. **Soya Malai Chaap** (`soya-malai-chaap.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Soya Malai Chaap" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-71. **Hot Garlic Paneer / Mushroom / Babycorn / Manchurian (8 Pc)** (`hot-garlic-paneer-mushroom-babycorn-manchurian.jpg`)
+35. **Hot Garlic Paneer / Mushroom / Babycorn / Manchurian (8 Pc)** (`hot-garlic-paneer-mushroom-babycorn-manchurian-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Hot Garlic Paneer / Mushroom / Babycorn / Manchurian" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-72. **Mushroom Tikka** (`mushroom-tikka.jpg`)
+36. **Mushroom Tikka** (`mushroom-tikka.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Tikka" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-73. **Veg Seek Kabab (8 Pc)** (`veg-seek-kabab.jpg`)
+37. **Veg Seek Kabab (8 Pc)** (`veg-seek-kabab-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Seek Kabab" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-74. **Paneer Achari Tikka (8 Pc)** (`paneer-achari-tikka.jpg`)
+38. **Paneer Achari Tikka (8 Pc)** (`paneer-achari-tikka-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Achari Tikka" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-75. **Paneer Tikka (8 Pc)** (`paneer-tikka.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Paneer Tikka" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-76. **Soya Mashala Chap** (`soya-mashala-chap.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Soya Mashala Chap" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-77. **Paneer Malai Tikka (8 Pc)** (`paneer-malai-tikka.jpg`)
+39. **Paneer Malai Tikka (8 Pc)** (`paneer-malai-tikka-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Malai Tikka" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-78. **Paneer Lahshuni Tikka (8 Pc)** (`paneer-lahshuni-tikka.jpg`)
+40. **Paneer Lahshuni Tikka (8 Pc)** (`paneer-lahshuni-tikka-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Lahshuni Tikka" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-79. **Chicken Salt & Pepper (8 Pc)** (`chicken-salt-pepper.jpg`)
+41. **Chicken Salt & Pepper (8 Pc)** (`chicken-salt-and-pepper-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Salt & Pepper" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-80. **Efc Fry Chicken** (`efc-fry-chicken.jpg`)
+42. **Efc Fry Chicken** (`efc-fry-chicken.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Efc Fry Chicken" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-81. **Chicken Manchurian Dry/gravy (8 Pc)** (`chicken-manchurian-dry-gravy.jpg`)
+43. **Chicken Manchurian Dry/gravy (8 Pc)** (`chicken-manchurian-dry-gravy-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Manchurian Dry/gravy" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-82. **Chicken Lollipop (6 Pc)** (`chicken-lollipop.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Chicken Lollipop" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-83. **Chicken Lollipop Dry/gravy (8 Pc)** (`chicken-lollipop-dry-gravy.jpg`)
+44. **Chicken Lollipop Dry/gravy (8 Pc)** (`chicken-lollipop-dry-gravy-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Lollipop Dry/gravy" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-84. **Chicken Charshi (8 Pc)** (`chicken-charshi.jpg`)
+45. **Chicken Charshi (8 Pc)** (`chicken-charshi-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Charshi" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-85. **Chicken Crispy Honey (8 Pc)** (`chicken-crispy-honey.jpg`)
+46. **Chicken Crispy Honey (8 Pc)** (`chicken-crispy-honey-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Crispy Honey" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-86. **Chicken Pakoda (4 Pc)** (`chicken-pakoda.jpg`)
+47. **Chicken Pakoda (4 Pc)** (`chicken-pakoda-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Pakoda" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-87. **Chicken Leg Kabab (8 Pc)** (`chicken-leg-kabab.jpg`)
+48. **Chicken Leg Kabab (8 Pc)** (`chicken-leg-kabab-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Leg Kabab" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-88. **Tandoori Afghani Chicken (Half)** (`tandoori-afghani-chicken.jpg`)
+49. **Tandoori Afghani Chicken (Half)** (`tandoori-afghani-chicken-half.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Tandoori Afghani Chicken" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-89. **Chicken Reshmi Kabab (8 Pc)** (`chicken-reshmi-kabab.jpg`)
+50. **Chicken Reshmi Kabab (8 Pc)** (`chicken-reshmi-kabab-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Reshmi Kabab" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-90. **Chicken Banjara Kabab (8 Pc)** (`chicken-banjara-kabab.jpg`)
+51. **Chicken Banjara Kabab (8 Pc)** (`chicken-banjara-kabab-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Banjara Kabab" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-91. **Chicken Achari Tikka (8 Pc)** (`chicken-achari-tikka.jpg`)
+52. **Chicken Achari Tikka (8 Pc)** (`chicken-achari-tikka-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Achari Tikka" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-92. **Chicken Hariyali (8 Pc)** (`chicken-hariyali.jpg`)
+53. **Chicken Hariyali (8 Pc)** (`chicken-hariyali-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Hariyali" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-93. **Chicken Malai Tikka (8 Pc)** (`chicken-malai-tikka.jpg`)
+54. **Chicken Malai Tikka (8 Pc)** (`chicken-malai-tikka-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Malai Tikka" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-94. **Chicken Saslik Kabab (8 Pc)** (`chicken-saslik-kabab.jpg`)
+55. **Chicken Saslik Kabab (8 Pc)** (`chicken-saslik-kabab-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Saslik Kabab" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-95. **Tandoori Chicken (8 Pc)** (`tandoori-chicken.jpg`)
+56. **Tandoori Chicken (8 Pc)** (`tandoori-chicken-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Tandoori Chicken" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+57. **Tandoori Afghani Chicken (8 Pc)** (`tandoori-afghani-chicken-8-pc.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Tandoori Afghani Chicken" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 7. Chinese Noodles & Pasta (15)
+## 7. Chinese Noodles & Pasta (13 pending)
 
-96. **Veg Chowmein** (`veg-chowmein.jpg`)
+58. **Veg Chowmein** (`veg-chowmein.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Chowmein" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-97. **Veg Noodles (Chowmin)** (`veg-noodles.jpg`)
+59. **Veg Noodles (Chowmin)** (`veg-noodles-chowmin.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Noodles" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-98. **Veg Tossed Pasta** (`veg-tossed-pasta.jpg`)
+60. **Veg Tossed Pasta** (`veg-tossed-pasta.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Tossed Pasta" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-99. **Creamy Red Sauce Pasta** (`creamy-red-sauce-pasta.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Creamy Red Sauce Pasta" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-100. **Creamy White Sauce Pasta** (`creamy-white-sauce-pasta.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Creamy White Sauce Pasta" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-101. **Paneer Noodles** (`paneer-noodles.jpg`)
+61. **Paneer Noodles** (`paneer-noodles.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Noodles" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-102. **Veg Garlic Noodles** (`veg-garlic-noodles.jpg`)
+62. **Veg Garlic Noodles** (`veg-garlic-noodles.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Garlic Noodles" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-103. **Mix Sauce Pasta** (`mix-sauce-pasta.jpg`)
+63. **Mix Sauce Pasta** (`mix-sauce-pasta.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mix Sauce Pasta" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-104. **Veg Mix Noodles** (`veg-mix-noodles.jpg`)
+64. **Veg Mix Noodles** (`veg-mix-noodles.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Mix Noodles" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-105. **Veg Schezwan Noodles** (`veg-schezwan-noodles.jpg`)
+65. **Veg Schezwan Noodles** (`veg-schezwan-noodles.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Schezwan Noodles" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-106. **Hakka Noodles with Gravy** (`hakka-noodles-with-gravy.jpg`)
+66. **Hakka Noodles with Gravy** (`hakka-noodles-with-gravy.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Hakka Noodles with Gravy" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-107. **Egg Noodles** (`egg-noodles.jpg`)
+67. **Egg Noodles** (`egg-noodles.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Egg Noodles" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-108. **Chicken Noodles** (`chicken-noodles.jpg`)
+68. **Chicken Noodles** (`chicken-noodles.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Noodles" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-109. **Chicken Schezwan Noodles** (`chicken-schezwan-noodles.jpg`)
+69. **Chicken Schezwan Noodles** (`chicken-schezwan-noodles.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Schezwan Noodles" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-110. **Non Veg Mix Noodles** (`non-veg-mix-noodles.jpg`)
+70. **Non Veg Mix Noodles** (`non-veg-mix-noodles.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Non Veg Mix Noodles" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 8. Veg & Paneer Main Course (30)
+## 8. Veg & Paneer Main Course (30 pending)
 
-111. **Paneer Paratha** (`paneer-paratha.jpg`)
+71. **Paneer Paratha** (`paneer-paratha.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Paratha" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-112. **Dal Fry** (`dal-fry.jpg`)
+72. **Dal Fry** (`dal-fry.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Dal Fry" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-113. **Dal Tadka** (`dal-tadka.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Dal Tadka" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-114. **Aloo Jeera** (`aloo-jeera.jpg`)
+73. **Aloo Jeera** (`aloo-jeera.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Aloo Jeera" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-115. **Seasonal Veg** (`seasonal-veg.jpg`)
+74. **Seasonal Veg** (`seasonal-veg.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Seasonal Veg" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-116. **Paneer Pakoda (8 Pc)** (`paneer-pakoda.jpg`)
+75. **Paneer Pakoda (8 Pc)** (`paneer-pakoda-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Pakoda" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-117. **Dal Makhni** (`dal-makhni.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Dal Makhni" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-118. **Mix Veg** (`mix-veg.jpg`)
+76. **Mix Veg** (`mix-veg.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mix Veg" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-119. **Mutter Paneer (8 Pc)** (`mutter-paneer.jpg`)
+77. **Mutter Paneer (8 Pc)** (`mutter-paneer-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mutter Paneer" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-120. **Palak Paneer (8 Pc)** (`palak-paneer.jpg`)
+78. **Palak Paneer (8 Pc)** (`palak-paneer-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Palak Paneer" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-121. **Mushroom Masala** (`mushroom-masala.jpg`)
+79. **Mushroom Masala** (`mushroom-masala.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Masala" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-122. **Paneer Masala (8 Pc)** (`paneer-masala.jpg`)
+80. **Paneer Masala (8 Pc)** (`paneer-masala-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Masala" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-123. **Mushroom Karahi** (`mushroom-karahi.jpg`)
+81. **Mushroom Karahi** (`mushroom-karahi.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Karahi" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-124. **Paneer Bhurji** (`paneer-bhurji.jpg`)
+82. **Paneer Bhurji** (`paneer-bhurji.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Bhurji" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-125. **Paneer Handi (8 Pc)** (`paneer-handi.jpg`)
+83. **Paneer Butter Masala (8 Pc)** (`paneer-butter-masala-8-pc.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Paneer Butter Masala" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+84. **Paneer Handi (8 Pc)** (`paneer-handi-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Handi" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-126. **Paneer Karahi (8 Pc)** (`paneer-karahi.jpg`)
+85. **Paneer Karahi (8 Pc)** (`paneer-karahi-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Karahi" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-127. **Paneer Pyaza (8 Pc)** (`paneer-pyaza.jpg`)
+86. **Paneer Pyaza (8 Pc)** (`paneer-pyaza-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Pyaza" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-128. **Mushroom Payaza** (`mushroom-payaza.jpg`)
+87. **Paneer Tikka (6Pc)** (`paneer-tikka-6pc.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Paneer Tikka" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+88. **Mushroom Payaza** (`mushroom-payaza.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Payaza" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-129. **Mushroom Butter Masala** (`mushroom-butter-masala.jpg`)
+89. **Mushroom Butter Masala** (`mushroom-butter-masala.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Butter Masala" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-130. **Mushroom Handi** (`mushroom-handi.jpg`)
+90. **Mushroom Handi** (`mushroom-handi.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Handi" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-131. **Paneer Dehati (8 Pc)** (`paneer-dehati.jpg`)
+91. **Paneer Dehati (8 Pc)** (`paneer-dehati-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Dehati" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-132. **Paneer Mushroom (8 Pc)** (`paneer-mushroom.jpg`)
+92. **Paneer Mushroom (8 Pc)** (`paneer-mushroom-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Mushroom" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-133. **Paneer Punjabi (8 Pc)** (`paneer-punjabi.jpg`)
+93. **Paneer Punjabi (8 Pc)** (`paneer-punjabi-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Punjabi" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-134. **Paneer Tawa Masala (8 Pc)** (`paneer-tawa-masala.jpg`)
+94. **Paneer Tawa Masala (8 Pc)** (`paneer-tawa-masala-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Tawa Masala" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-135. **Paneer Lababdar (8 Pc)** (`paneer-lababdar.jpg`)
+95. **Paneer Lababdar (8 Pc)** (`paneer-lababdar-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Lababdar" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-136. **Mushroom Chatpata** (`mushroom-chatpata.jpg`)
+96. **Mushroom Chatpata** (`mushroom-chatpata.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Chatpata" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-137. **Mushroom Dehati** (`mushroom-dehati.jpg`)
+97. **Mushroom Dehati** (`mushroom-dehati.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mushroom Dehati" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-138. **Paneer Diwani (8 Pc)** (`paneer-diwani.jpg`)
+98. **Paneer Diwani (8 Pc)** (`paneer-diwani-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Diwani" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-139. **Shahi Paneer / Istu (8 Pc)** (`shahi-paneer-istu.jpg`)
+99. **Shahi Paneer / Istu (8 Pc)** (`shahi-paneer-istu-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Shahi Paneer / Istu" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-140. **Paneer Kaleji (8 Pc)** (`paneer-kaleji.jpg`)
+100. **Paneer Kaleji (8 Pc)** (`paneer-kaleji-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Kaleji" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 9. Chicken Main Course (13)
+## 9. Chicken Main Course (13 pending)
 
-141. **Chicken Chilli Dry/gravy (8 Pc)** (`chicken-chilli-dry-gravy.jpg`)
+101. **Chicken Chilli Dry/gravy (8 Pc)** (`chicken-chilli-dry-gravy-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Chilli Dry/gravy" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-142. **Chicken Chilli Bone (8Pc) Dry/gravy** (`chicken-chilli-bone-dry-gravy.jpg`)
+102. **Chicken Chilli Bone (8Pc) Dry/gravy** (`chicken-chilli-bone-8pc-dry-gravy.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Chilli Bone  Dry/gravy" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-143. **Chicken Curry (4 Pc)** (`chicken-curry.jpg`)
+103. **Chicken Curry (4 Pc)** (`chicken-curry-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Curry" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-144. **Chicken Do Pyaza (4 Pc)** (`chicken-do-pyaza.jpg`)
+104. **Chicken Do Pyaza (4 Pc)** (`chicken-do-pyaza-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Do Pyaza" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-145. **Chicken Istu (4 Pc)** (`chicken-istu.jpg`)
+105. **Chicken Istu (4 Pc)** (`chicken-istu-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Istu" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-146. **Chicken Handi (4 Pc)** (`chicken-handi.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Chicken Handi" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-147. **Chicken Dehati 4 Pc** (`chicken-dehati.jpg`)
+106. **Chicken Dehati 4 Pc** (`chicken-dehati-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Dehati 4 Pc" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-148. **Chicken Kadhi (4 Pc)** (`chicken-kadhi.jpg`)
+107. **Chicken Kadhi (4 Pc)** (`chicken-kadhi-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Kadhi" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-149. **Chicken Changezi (4 Pc)** (`chicken-changezi.jpg`)
+108. **Chicken Changezi (4 Pc)** (`chicken-changezi-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Changezi" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-150. **Chicken Afghani Gravy (4 Pc)** (`chicken-afghani-gravy.jpg`)
+109. **Chicken Afghani Gravy (4 Pc)** (`chicken-afghani-gravy-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Afghani Gravy" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-151. **Chicken Punjabi (4 Pc)** (`chicken-punjabi.jpg`)
+110. **Chicken Punjabi (4 Pc)** (`chicken-punjabi-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Punjabi" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-152. **Champaran Handi Chicken (8 Pc)** (`champaran-handi-chicken.jpg`)
+111. **Chicken Dehati (Full (8 Pc)** (`chicken-dehati-full-8-pc.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Chicken Dehati" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+112. **Champaran Handi Chicken (8 Pc)** (`champaran-handi-chicken-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Champaran Handi Chicken" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-153. **Eat & Park Spl. Chicken (8 Pc)** (`eat-park-spl-chicken.jpg`)
+113. **Eat & Park Spl. Chicken (8 Pc)** (`eat-and-park-spl-chicken-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Eat & Park Spl. Chicken" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 10. Mutton Specials (7)
+## 10. Mutton Specials (9 pending)
 
-154. **Mutton Curry (4 Pc)** (`mutton-curry.jpg`)
+114. **Mutton Curry (4 Pc)** (`mutton-curry-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mutton Curry" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-155. **Mutton Masala (4 Pc)** (`mutton-masala.jpg`)
+115. **Mutton Masala (4 Pc)** (`mutton-masala-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mutton Masala" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-156. **Mutton Istu (4 Pc)** (`mutton-istu.jpg`)
+116. **Mutton Istu (4 Pc)** (`mutton-istu-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mutton Istu" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-157. **Mutton Dehati (4 Pc)** (`mutton-dehati.jpg`)
+117. **Mutton Dehati (4 Pc)** (`mutton-dehati-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mutton Dehati" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-158. **Mutton Handi (500G)** (`mutton-handi.jpg`)
+118. **Mutton Handi (500G)** (`mutton-handi-500g.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mutton Handi" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-159. **E & P Spl. Mutton (500G)** (`e-p-spl-mutton.jpg`)
+119. **E & P Spl. Mutton (500G)** (`e-and-p-spl-mutton-500g.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "E & P Spl. Mutton" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-160. **Mutton Ahuna (8 Pc)** (`mutton-ahuna.jpg`)
+120. **Mutton Ahuna (8 Pc)** (`mutton-ahuna-8-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mutton Ahuna" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+121. **Mutton Handi (1Kg)** (`mutton-handi-1kg.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Mutton Handi" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+122. **E & P Spl. Mutton (1Kg)** (`e-and-p-spl-mutton-1kg.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "E & P Spl. Mutton" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 11. Fish & Egg Curries (6)
+## 11. Fish & Egg Curries (9 pending)
 
-161. **Fish Fry (Half)** (`fish-fry.jpg`)
+123. **Fish Fry (Half)** (`fish-fry-half.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Fish Fry" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-162. **Fish Curry (Half)** (`fish-curry.jpg`)
+124. **Fish Curry (Half)** (`fish-curry-half.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Fish Curry" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-163. **Fish Masala (Half)** (`fish-masala.jpg`)
+125. **Fish Masala (Half)** (`fish-masala-half.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Fish Masala" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-164. **Egg Curry** (`egg-curry.jpg`)
+126. **Egg Curry** (`egg-curry.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Egg Curry" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-165. **Egg Masala (4 Pc)** (`egg-masala.jpg`)
+127. **Fish Fry (Full)** (`fish-fry-full.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Fish Fry" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+128. **Egg Masala (4 Pc)** (`egg-masala-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Egg Masala" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-166. **Omlet Curry (4 Pc)** (`omlet-curry.jpg`)
+129. **Fish Curry (Full)** (`fish-curry-full.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Fish Curry" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+130. **Omlet Curry (4 Pc)** (`omlet-curry-4-pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Omlet Curry" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+131. **Fish Masala (Full)** (`fish-masala-full.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Fish Masala" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 12. Rice & Biryani (29)
+## 12. Rice & Biryani (29 pending)
 
-167. **Plain Rice** (`plain-rice.jpg`)
+132. **Plain Rice** (`plain-rice.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Plain Rice" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-168. **Jeera Rice** (`jeera-rice.jpg`)
+133. **Jeera Rice** (`jeera-rice.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Jeera Rice" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-169. **Veg Fried Rice** (`veg-fried-rice.jpg`)
+134. **Veg Fried Rice** (`veg-fried-rice.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Fried Rice" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-170. **Veg Biryani** (`veg-biryani.jpg`)
+135. **Veg Biryani** (`veg-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Biryani" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-171. **Veg Pulao** (`veg-pulao.jpg`)
+136. **Veg Pulao** (`veg-pulao.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Pulao" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-172. **Veg Schezwan Fried Rice** (`veg-schezwan-fried-rice.jpg`)
+137. **Veg Schezwan Fried Rice** (`veg-schezwan-fried-rice.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Schezwan Fried Rice" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-173. **Chilli Garlic Fried Rice** (`chilli-garlic-fried-rice.jpg`)
+138. **Chilli Garlic Fried Rice** (`chilli-garlic-fried-rice.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chilli Garlic Fried Rice" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-174. **Mutter Biryani** (`mutter-biryani.jpg`)
+139. **Mutter Biryani** (`mutter-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mutter Biryani" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-175. **Peas Pulao** (`peas-pulao.jpg`)
+140. **Peas Pulao** (`peas-pulao.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Peas Pulao" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-176. **Paneer Biryani** (`paneer-biryani.jpg`)
+141. **Paneer Biryani** (`paneer-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Biryani" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-177. **Paneer Fried Rice** (`paneer-fried-rice.jpg`)
+142. **Paneer Fried Rice** (`paneer-fried-rice.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Fried Rice" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-178. **Paneer Pulao** (`paneer-pulao.jpg`)
+143. **Paneer Pulao** (`paneer-pulao.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Paneer Pulao" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-179. **Kashmiri Pulao** (`kashmiri-pulao.jpg`)
+144. **Kashmiri Pulao** (`kashmiri-pulao.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Kashmiri Pulao" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-180. **Eat & Park Special Biryani** (`eat-park-special-biryani.jpg`)
+145. **Eat & Park Special Biryani** (`eat-and-park-special-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Eat & Park Special Biryani" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-181. **Veg Thali (2 Roti / Half Rice / Manchurian / Paneer / Salad / Aachar / Dal)** (`veg-thali.jpg`)
+146. **Veg Thali (2 Roti / Half Rice / Manchurian / Paneer / Salad / Aachar / Dal)** (`veg-thali-2-roti-half-rice-manchurian-paneer-salad-aachar-dal.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Thali" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-182. **Egg Biryani** (`egg-biryani.jpg`)
+147. **Egg Biryani** (`egg-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Egg Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-183. **Egg Fried Rice** (`egg-fried-rice.jpg`)
+148. **Egg Fried Rice** (`egg-fried-rice.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Egg Fried Rice" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-184. **Chicken Fried Rice** (`chicken-fried-rice.jpg`)
+149. **Chicken Fried Rice** (`chicken-fried-rice.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Fried Rice" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-185. **Chicken Biryani** (`chicken-biryani.jpg`)
+150. **Chicken Biryani** (`chicken-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-186. **Chicken Egg Biryani** (`chicken-egg-biryani.jpg`)
+151. **Chicken Egg Biryani** (`chicken-egg-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Egg Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-187. **Mix Fried Rice** (`mix-fried-rice.jpg`)
+152. **Mix Fried Rice** (`mix-fried-rice.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mix Fried Rice" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-188. **Chicken Leg Biryani** (`chicken-leg-biryani.jpg`)
+153. **Chicken Leg Biryani** (`chicken-leg-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Leg Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-189. **Chicken Leg Egg Biryani** (`chicken-leg-egg-biryani.jpg`)
+154. **Chicken Leg Egg Biryani** (`chicken-leg-egg-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Leg Egg Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-190. **Chicken Dum Biryani** (`chicken-dum-biryani.jpg`)
+155. **Chicken Dum Biryani** (`chicken-dum-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Dum Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-191. **Mutton Biryani** (`mutton-biryani.jpg`)
+156. **Mutton Biryani** (`mutton-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mutton Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-192. **Non Veg Thali (2 Roti / Half Rice / Chicken / Salad / Aachar)** (`non-veg-thali.jpg`)
+157. **Non Veg Thali (2 Roti / Half Rice / Chicken / Salad / Aachar)** (`non-veg-thali-2-roti-half-rice-chicken-salad-aachar.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Non Veg Thali" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-193. **Eat & Park Spl. Chicken Biryani** (`eat-park-spl-chicken-biryani.jpg`)
+158. **Eat & Park Spl. Chicken Biryani** (`eat-and-park-spl-chicken-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Eat & Park Spl. Chicken Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-194. **Chicken Leg Spl. Biryani** (`chicken-leg-spl-biryani.jpg`)
+159. **Chicken Leg Spl. Biryani** (`chicken-leg-spl-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chicken Leg Spl. Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-195. **Eat & Park Spl. Mutton Biryani** (`eat-park-spl-mutton-biryani.jpg`)
+160. **Eat & Park Spl. Mutton Biryani** (`eat-and-park-spl-mutton-biryani.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Eat & Park Spl. Mutton Biryani" served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 13. Tandoori Rotis & Naan (13)
+## 13. Tandoori Rotis & Naan (12 pending)
 
-196. **Roasted Papad** (`roasted-papad.jpg`)
+161. **Roasted Papad** (`roasted-papad.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Roasted Papad" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-197. **Tandoori Roti** (`tandoori-roti.jpg`)
+162. **Tandoori Roti** (`tandoori-roti.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Tandoori Roti" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-198. **Tandoori Butter Roti** (`tandoori-butter-roti.jpg`)
+163. **Tandoori Butter Roti** (`tandoori-butter-roti.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Tandoori Butter Roti" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-199. **Tawa Roti** (`tawa-roti.jpg`)
+164. **Tawa Roti** (`tawa-roti.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Tawa Roti" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-200. **Tawa Butter Roti** (`tawa-butter-roti.jpg`)
+165. **Tawa Butter Roti** (`tawa-butter-roti.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Tawa Butter Roti" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-201. **Rumali Roti** (`rumali-roti.jpg`)
+166. **Rumali Roti** (`rumali-roti.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Rumali Roti" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-202. **Laccha Paratha** (`laccha-paratha.jpg`)
+167. **Laccha Paratha** (`laccha-paratha.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Laccha Paratha" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-203. **Plain Naan** (`plain-naan.jpg`)
+168. **Plain Naan** (`plain-naan.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Plain Naan" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-204. **Butter Naan** (`butter-naan.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Butter Naan" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-205. **Aloo Paratha** (`aloo-paratha.jpg`)
+169. **Aloo Paratha** (`aloo-paratha.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Aloo Paratha" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-206. **Garlic Naan** (`garlic-naan.jpg`)
+170. **Garlic Naan** (`garlic-naan.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Garlic Naan" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-207. **Sattu Paratha** (`sattu-paratha.jpg`)
+171. **Sattu Paratha** (`sattu-paratha.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Sattu Paratha" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-208. **Stuffed Naan** (`stuffed-naan.jpg`)
+172. **Stuffed Naan** (`stuffed-naan.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Stuffed Naan" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 14. Raita, Salad & Sides (4)
+## 14. Raita, Salad & Sides (4 pending)
 
-209. **Bundi Raita** (`bundi-raita.jpg`)
+173. **Bundi Raita** (`bundi-raita.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Bundi Raita" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-210. **Onion Salad** (`onion-salad.jpg`)
+174. **Onion Salad** (`onion-salad.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Onion Salad" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-211. **Veg Raita** (`veg-raita.jpg`)
+175. **Veg Raita** (`veg-raita.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Veg Raita" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-212. **Green Salad** (`green-salad.jpg`)
+176. **Green Salad** (`green-salad.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Green Salad" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
 
-## 15. Chai, Coffee & Cold Drinks (19)
+## 15. Chai, Coffee & Cold Drinks (18 pending)
 
-213. **Wate 250 Ml** (`wate.jpg`)
+177. **Wate 250 Ml** (`wate-250-ml.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Wate 250 Ml" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-214. **Gulab Jamun(1Pc)** (`gulab-jamun.jpg`)
+178. **Gulab Jamun(1Pc)** (`gulab-jamun-1pc.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Gulab Jamun" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-215. **Masala Chai** (`masala-chai.jpg`)
+179. **Masala Chai** (`masala-chai.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Masala Chai" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-216. **Mineral Water** (`mineral-water.jpg`)
+180. **Mineral Water** (`mineral-water.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mineral Water" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-217. **Cold Drink Small** (`cold-drink.jpg`)
+181. **Cold Drink Small** (`cold-drink-small.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Cold Drink Small" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-218. **Hot Coffee** (`hot-coffee.jpg`)
+182. **Hot Coffee** (`hot-coffee.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Hot Coffee" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-219. **Tea** (`tea.jpg`)
+183. **Tea** (`tea.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Tea" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-220. **Coffee** (`coffee.jpg`)
+184. **Coffee** (`coffee.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Coffee" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-221. **Masala Lemonade** (`masala-lemonade.jpg`)
+185. **Cold Drink** (`cold-drink.webp`)
+   > Square 1:1 photorealistic restaurant menu photograph of "Cold Drink" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
+186. **Masala Lemonade** (`masala-lemonade.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Masala Lemonade" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-222. **Gajar Ka Halwa** (`gajar-ka-halwa.jpg`)
+187. **Gajar Ka Halwa** (`gajar-ka-halwa.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Gajar Ka Halwa" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-223. **Blue Lagoon** (`blue-lagoon.jpg`)
+188. **Blue Lagoon** (`blue-lagoon.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Blue Lagoon" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-224. **Mint Mojito** (`mint-mojito.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Mint Mojito" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-225. **Butterscotch Shake** (`butterscotch-shake.jpg`)
+189. **Butterscotch Shake** (`butterscotch-shake.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Butterscotch Shake" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-226. **Cold Coffee** (`cold-coffee.jpg`)
-   > Square 1:1 photorealistic restaurant menu photograph of "Cold Coffee" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-227. **Mango Shake** (`mango-shake.jpg`)
+190. **Mango Shake** (`mango-shake.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Mango Shake" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-228. **Strawberry Shake** (`strawberry-shake.jpg`)
+191. **Strawberry Shake** (`strawberry-shake.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Strawberry Shake" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-229. **Vanilla Shake** (`vanilla-shake.jpg`)
+192. **Vanilla Shake** (`vanilla-shake.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Vanilla Shake" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-230. **Chocolate Shake** (`chocolate-shake.jpg`)
+193. **Chocolate Shake** (`chocolate-shake.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Chocolate Shake" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.
-231. **Kitkat Oreo Shake** (`kitkat-oreo-shake.jpg`)
+194. **Kitkat Oreo Shake** (`kitkat-oreo-shake.webp`)
    > Square 1:1 photorealistic restaurant menu photograph of "Kitkat Oreo Shake" (pure vegetarian) served freshly cooked and steaming in authentic Indian copper/ceramic tableware on a dark rustic wooden restaurant table, warm moody natural side lighting, shallow depth of field, appetizing garnish. No text, no labels, no prices, no watermarks, no logos.

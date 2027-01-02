@@ -25,24 +25,13 @@ const CustomerHeroCard = memo(function CustomerHeroCard({
     >
       <div className="flex items-start justify-between gap-2.5">
         <div className="min-w-0">
-          {fulfillmentMode === "dine_in" && onChangeTable ? (
-            <button
-              type="button"
-              onClick={onChangeTable}
-              className="ep-z-compact inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#BFDBFE] bg-white/80 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#2563EB]"
-            >
-              <span>Table {table} · Change</span>
-              <span aria-hidden="true">▾</span>
-            </button>
-          ) : (
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">
-              {fulfillmentMode === "dine_in" ? `Table ${table} · Live Ordering` : "Special Offers & Fast Service"}
-            </div>
-          )}
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">
+            {fulfillmentMode === "dine_in" ? `Table ${table} · Live Ordering` : "Fresh Kitchen · Fast Service"}
+          </div>
           <div className="mt-0.5 text-[17px] font-bold leading-snug text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
             {heroTitle || restaurantName}
           </div>
-          <div className="mt-1 text-xs font-medium text-[#4B5563]">
+          <div className="mt-0.5 text-xs font-medium text-[#4B5563]">
             {heroSubtitle || `Freshly cooked to order · ${status.hoursText}`}
           </div>
         </div>

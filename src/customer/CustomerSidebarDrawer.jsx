@@ -148,11 +148,13 @@ const CustomerSidebarDrawer = memo(function CustomerSidebarDrawer({
   stampThreshold = DEFAULT_STAMP_REWARD_THRESHOLD,
   activeOrderCount = 0,
   activeOrderTotal = 0,
+  recentOrders = [],
   viewMode,
   config = {},
   reviewUrl,
   onClose,
   onChangeTable,
+  onReorder,
   onOpenActiveOrder,
   onToggleViewMode,
   onOpenGallery,
@@ -188,7 +190,7 @@ const CustomerSidebarDrawer = memo(function CustomerSidebarDrawer({
     ? "Takeaway Pickup"
     : fulfillmentMode === "delivery"
       ? "Home Delivery"
-      : `Table ${table} · Dine-in`;
+      : `Table ${table} · Change`;
 
   const accountRows = [
     config.showWalletView !== false && (
@@ -400,6 +402,29 @@ const CustomerSidebarDrawer = memo(function CustomerSidebarDrawer({
             </button>
           )}
 
+          <DrawerSection title="Order Again">
+            {config.showOrderAgain !== false && isLoggedIn && recentOrders.length > 0 && onReorder
+              ? recentOrders.slice(0, 4).map((o, idx) => {
+                  const summary = (o.items || []).slice(0, 2).map((i) => i.name).join(", ")
+                    + ((o.items || []).length > 2 ? ` +${(o.items || []).length - 2}` : "");
+                  const shortId = o.orderNumber ? `#${o.orderNumber}` : `#${String(o.id || "").slice(1, 5).toUpperCase()}`;
+                  return (
+                    <DrawerRow
+                      key={o.id || idx}
+                      icon={ICONS.orders}
+                      label={summary || "Past Order"}
+                      subtitle={`${shortId} · ₹${Math.round(o.finalTotal || 0)} · Tap to reorder`}
+                      badge="Reorder"
+                      badgeTone="rose"
+                      tint="linear-gradient(135deg, #FFF1F2, #FFE4E6)"
+                      iconColor="#E23744"
+                      borderTop={idx > 0}
+                      onClick={() => onReorder(o)}
+                    />
+                  );
+                })
+              : null}
+          </DrawerSection>
           <DrawerSection title="Account & Rewards">{accountRows}</DrawerSection>
           <DrawerSection title="Explore & Bookings">{exploreRows}</DrawerSection>
           <DrawerSection title="Support & Preferences">{supportRows}</DrawerSection>

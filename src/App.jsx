@@ -5187,10 +5187,11 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               {(searchQuery.trim() || !catPickerOpen) && (
                 <button
                   type="button"
-                  onClick={() => { setCatPickerOpen(true); setCustomerTab("home"); setMenuTabScope("dishes"); }}
-                  className="ep-z-compact ml-auto h-8 shrink-0 cursor-pointer rounded-full border border-gray-200 bg-[#F4F5F7] px-3 text-xs font-semibold text-[#1C1C1C]"
+                  onClick={() => { setSearchQuery(""); setCatPickerOpen(true); setCustomerTab("home"); setMenuTabScope("dishes"); }}
+                  className="ep-z-compact ml-auto inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-gray-200 bg-[#F4F5F7] px-3 text-xs font-bold text-[#1C1C1C]"
                 >
-                  Home
+                  <span aria-hidden="true">←</span>
+                  <span>Back</span>
                 </button>
               )}
             </div>
@@ -5227,7 +5228,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         )}
       </div>
 
-      {appCfg.showHeroBanner && (
+      {appCfg.showHeroBanner && !searchQuery.trim() && catPickerOpen && (
       <CustomerHeroCard
         restaurantName={RESTAURANT.name}
         heroTitle={appCfg.heroTitle}
@@ -5310,40 +5311,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         </div>
       )}
 
-      {/* FEATURE-REORDER-PROMINENT */}
-      {appCfg.showOrderAgain && isLoggedIn && myOrders.length > 0 && (
-        <div style={{ padding: "16px 14px 0" }}>
-          <div style={{ fontSize: 16, fontWeight: 700, color: "#1F1F1F", marginBottom: 10, fontFamily: "Poppins, system-ui, sans-serif" }}>Order Again</div>
-          <div className="enp-hs" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
-            {[...myOrders].reverse().slice(0, 5).map(o => (
-              <button
-                key={o.id}
-                onClick={() => reorderOrder(o)}
-                style={{
-                  flexShrink: 0,
-                  minWidth: 176,
-                  background: "#fff",
-                  border: "1px solid #EEEEEE",
-                  borderRadius: 16,
-                  padding: 12,
-                  textAlign: "left",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 600, color: "#1F1F1F", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {(o.items || []).slice(0, 2).map(i => i.name).join(", ")}
-                  {(o.items || []).length > 2 ? " +" + ((o.items || []).length - 2) : ""}
-                </div>
-                <div style={{ fontSize: 10, color: "#6B6B6B", marginTop: 6, display: "flex", justifyContent: "space-between" }}>
-                  <span>{formatOrderShortId(o.id, o.orderNumber)}</span>
-                  <span>{inr(o.finalTotal || 0)}</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* Order Again moved into Hamburger Menu (CustomerSidebarDrawer) for a cleaner front screen */}
 
       {appCfg.showCombos && !searchQuery.trim() && (() => {
         const visibleCombos = (comboOffers || []).filter((c) => {
@@ -5404,6 +5372,14 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
       {!searchQuery.trim() && !catPickerOpen && menuTabScope === "dishes" && (
         <div className="enp-hs flex items-center gap-2 overflow-x-auto bg-white px-3.5 py-2.5 border-b border-gray-100">
+          <button
+            type="button"
+            onClick={() => { setCatPickerOpen(true); setCustomerTab("home"); setMenuTabScope("dishes"); }}
+            className="ep-z-compact inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-gray-300 bg-white px-3 text-xs font-bold text-[#1C1C1C]"
+          >
+            <span aria-hidden="true">←</span>
+            <span>Categories</span>
+          </button>
           {visibleCategories.map((c) => {
             const on = category === c;
             return (
@@ -5625,11 +5601,21 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
 
       {(searchQuery.trim() || !catPickerOpen) && menuTabScope === "combos" && (
         <div className="px-3.5 pt-3.5">
-          <div className="mb-3 flex items-baseline justify-between">
-            <div className="text-base font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
-              Party Combos
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { setSearchQuery(""); setCatPickerOpen(true); setCustomerTab("home"); setMenuTabScope("dishes"); }}
+                aria-label="Back to categories"
+                className="ep-z-compact inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-gray-200 bg-white text-sm font-bold text-[#1C1C1C] shadow-xs"
+              >
+                ←
+              </button>
+              <div className="text-base font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
+                Party Combos
+              </div>
             </div>
-            <span className="text-xs font-medium text-[#6B7280]">
+            <span className="shrink-0 text-xs font-medium text-[#6B7280]">
               {partyComboItems.length} items
             </span>
           </div>
@@ -5675,11 +5661,21 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
       {(searchQuery.trim() || !catPickerOpen) && menuTabScope === "dishes" && (
       <div className="px-3.5 pt-3.5">
         {filteredItems.length > 0 && (
-          <div className="mb-2.5 flex items-baseline justify-between">
-            <div className="text-[17px] font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
-              {searchQuery.trim() ? `Search: "${searchQuery.trim()}"` : category}
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { setSearchQuery(""); setCatPickerOpen(true); setCustomerTab("home"); setMenuTabScope("dishes"); }}
+                aria-label="Back to categories"
+                className="ep-z-compact inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-gray-200 bg-white text-sm font-bold text-[#1C1C1C] shadow-xs"
+              >
+                ←
+              </button>
+              <div className="truncate text-[17px] font-bold text-[#1C1C1C]" style={{ fontFamily: "Poppins, system-ui, sans-serif" }}>
+                {searchQuery.trim() ? `Search: "${searchQuery.trim()}"` : category}
+              </div>
             </div>
-            <div className="text-xs font-medium text-[#6B7280]">{filteredItems.length} item{filteredItems.length === 1 ? "" : "s"}</div>
+            <div className="shrink-0 text-xs font-medium text-[#6B7280]">{filteredItems.length} item{filteredItems.length === 1 ? "" : "s"}</div>
           </div>
         )}
         {filteredItems.length === 0 && (
@@ -6023,11 +6019,13 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
         stampThreshold={effectiveStampThreshold}
         activeOrderCount={myActiveOrders.length}
         activeOrderTotal={myActiveOrders.reduce((s, o) => s + calcCustomerOrderBill(o, CUSTOMER_GST_PCT).finalTotal, 0)}
+        recentOrders={[...myOrders].reverse().slice(0, 4)}
         viewMode={viewMode}
         config={appCfg}
         reviewUrl={GOOGLE_REVIEW_URL}
         onClose={() => { setShowSidebar(false); setCustomerTab((c) => c === "more" ? "home" : c); }}
         onChangeTable={() => { setShowSidebar(false); openTableLocationSheet("table"); }}
+        onReorder={(o) => { setShowSidebar(false); reorderOrder(o); }}
         onOpenActiveOrder={() => {
           setShowSidebar(false);
           if (myActiveOrders[0]) setFocusOrderId(myActiveOrders[0].id);
