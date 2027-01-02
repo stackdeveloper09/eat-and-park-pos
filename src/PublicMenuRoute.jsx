@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { doc, onSnapshot } from "firebase/firestore";
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { db } from "./firebase";
 import TableQrExperience from "./TableQrExperience";
 import { buildMenuOrderPath, getMenuTableNumber } from "./lib/menuRoutes";
@@ -12,22 +12,50 @@ export default function PublicMenuRoute() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => onSnapshot(
-    doc(db, "settings", "menu"),
-    (snapshot) => {
+  useEffect(() => {
+    let active = true;
+    const menuRef = doc(db, "settings", "menu");
+    const applySnapshot = (snapshot) => {
+      if (!active) return;
       const data = snapshot.exists() ? snapshot.data() || {} : {};
       setMenu(Array.isArray(data.items) ? data.items : Array.isArray(data.list) ? data.list : []);
       setCabinPricing(data.cabinPricing && typeof data.cabinPricing === "object" ? data.cabinPricing : null);
       setShowMenuImages(typeof data.showMenuImages === "boolean" ? data.showMenuImages : true);
       setError("");
       setLoading(false);
-    },
-    (snapshotError) => {
-      console.error("Public menu listener:", snapshotError);
-      setError("Unable to load the menu. Please try again later.");
-      setLoading(false);
-    },
-  ), []);
+    };
+
+    getDoc(menuRef)
+      .then(applySnapshot)
+      .catch((fetchError) => {
+        console.warn("Public menu getDoc fallback:", fetchError);
+      });
+
+    const unsub = onSnapshot(
+      menuRef,
+      applySnapshot,
+      (snapshotError) => {
+        if (!active) return;
+        console.error("Public menu listener:", snapshotError);
+        setError("Unable to load the menu. Please try again later.");
+        setLoading(false);
+      },
+    );
+
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      setLoading((prev) => {
+        if (prev) setError("Menu load hone me time lag raha hai. Internet check karke refresh karein.");
+        return false;
+      });
+    }, 10000);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      unsub();
+    };
+  }, []);
 
   const isCabinTable = table !== null
     && cabinPricing?.enabled === true
