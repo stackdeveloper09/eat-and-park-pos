@@ -50,9 +50,11 @@ const OUTPUT_FILE = args.get("out") || "scripts/menu-with-images.json";
 const CHECKPOINT_FILE = "scripts/.menu-images-checkpoint.json";
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
-const IMAGEN_MODEL = process.env.IMAGEN_MODEL || "imagen-3.0-generate-002";
-const CLOUD_NAME = process.env.VITE_CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_CLOUD_NAME || "nnddxvcn";
+const REQUESTED_MODEL = args.get("model") || process.env.IMAGEN_MODEL || "";
+const RAW_CLOUD_NAME = args.get("cloud-name") || process.env.VITE_CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_CLOUD_NAME || "nnddxvcn";
+const CLOUD_NAME = /^[a-f0-9]{24,}$/i.test(RAW_CLOUD_NAME) ? "nnddxvcn" : RAW_CLOUD_NAME;
 const UPLOAD_PRESET = process.env.CLOUDINARY_UPLOAD_PRESET || "eatpark_uploads";
+let resolvedImageModel = null;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -139,35 +141,133 @@ async function initFirestoreIfNeeded() {
   throw new Error("Missing FIREBASE_SERVICE_ACCOUNT_JSON or GOOGLE_APPLICATION_CREDENTIALS (or pass --input=menu.json).");
 }
 
+async function discoverImageModel() {
+  if (resolvedImageModel) return resolvedImageModel;
+  if (REQUESTED_MODEL) {
+    const mode = /imagen/i.test(REQUESTED_MODEL) ? "predict" : "generateContent";
+    resolvedImageModel = { name: REQUESTED_MODEL.replace(/^models\//, ""), mode };
+    return resolvedImageModel;
+  }
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(GEMINI_API_KEY)}`,
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`ListModels HTTP ${res.status}: ${text.slice(0, 240)}`);
+  }
+  const data = await res.json();
+  const models = Array.isArray(data?.models) ? data.models : [];
+  const shortName = (m) => String(m?.name || "").replace(/^models\//, "");
+
+  // 1. Prefer Imagen (:predict) models
+  const imagenCandidates = [
+    "imagen-4.0-fast-generate-001",
+    "imagen-4.0-generate-001",
+    "imagen-4.0-ultra-generate-001",
+    "imagen-3.0-generate-002",
+  ];
+  for (const candidate of imagenCandidates) {
+    const found = models.find(
+      (m) => shortName(m) === candidate && (m.supportedGenerationMethods || []).includes("predict"),
+    );
+    if (found) {
+      resolvedImageModel = { name: candidate, mode: "predict" };
+      return resolvedImageModel;
+    }
+  }
+  const anyImagen = models.find(
+    (m) => /imagen/i.test(shortName(m)) && (m.supportedGenerationMethods || []).includes("predict"),
+  );
+  if (anyImagen) {
+    resolvedImageModel = { name: shortName(anyImagen), mode: "predict" };
+    return resolvedImageModel;
+  }
+
+  // 2. Fallback to Gemini native image generation (:generateContent)
+  const geminiCandidates = [
+    "gemini-2.5-flash-image",
+    "gemini-2.5-flash-image-preview",
+    "gemini-2.0-flash-exp-image-generation",
+    "gemini-2.0-flash-preview-image-generation",
+  ];
+  for (const candidate of geminiCandidates) {
+    const found = models.find(
+      (m) => shortName(m) === candidate && (m.supportedGenerationMethods || []).includes("generateContent"),
+    );
+    if (found) {
+      resolvedImageModel = { name: candidate, mode: "generateContent" };
+      return resolvedImageModel;
+    }
+  }
+  const anyGeminiImage = models.find(
+    (m) => /image/i.test(shortName(m)) && (m.supportedGenerationMethods || []).includes("generateContent"),
+  );
+  if (anyGeminiImage) {
+    resolvedImageModel = { name: shortName(anyGeminiImage), mode: "generateContent" };
+    return resolvedImageModel;
+  }
+
+  const available = models.map(shortName).filter(Boolean).slice(0, 20).join(", ");
+  throw new Error(`Is GEMINI_API_KEY par koi image-generation model available nahi mila. Available: ${available || "none"}`);
+}
+
 async function generateImageBase64(prompt) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(IMAGEN_MODEL)}:predict?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+  const model = await discoverImageModel();
+  if (model.mode === "predict") {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.name)}:predict?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        instances: [{ prompt }],
+        parameters: {
+          sampleCount: 1,
+          aspectRatio: "1:1",
+          outputOptions: { mimeType: "image/jpeg" },
+        },
+      }),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      const err = new Error(`Imagen HTTP ${res.status}: ${text.slice(0, 240)}`);
+      err.fatal = res.status === 401 || res.status === 403 || res.status === 404;
+      throw err;
+    }
+    const data = JSON.parse(text);
+    const b64 = data?.predictions?.[0]?.bytesBase64Encoded;
+    if (!b64) throw new Error("Imagen response did not include bytesBase64Encoded.");
+    return { b64, mimeType: "image/jpeg" };
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.name)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      instances: [{ prompt }],
-      parameters: {
-        sampleCount: 1,
-        aspectRatio: "1:1",
-        outputOptions: { mimeType: "image/jpeg" },
-      },
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
     }),
   });
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(`Imagen HTTP ${res.status}: ${text.slice(0, 240)}`);
+    const err = new Error(`Gemini Image HTTP ${res.status}: ${text.slice(0, 240)}`);
+    err.fatal = res.status === 401 || res.status === 403 || res.status === 404;
+    throw err;
   }
   const data = JSON.parse(text);
-  const b64 = data?.predictions?.[0]?.bytesBase64Encoded;
-  if (!b64) {
-    throw new Error("Imagen response did not include bytesBase64Encoded.");
-  }
-  return b64;
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const imagePart = parts.find((part) => part?.inlineData?.data);
+  if (!imagePart) throw new Error("Gemini response did not include inline image data.");
+  return {
+    b64: imagePart.inlineData.data,
+    mimeType: imagePart.inlineData.mimeType || "image/png",
+  };
 }
 
-async function uploadToCloudinary(base64Jpeg, publicSlug) {
+async function uploadToCloudinary(base64Data, publicSlug, mimeType = "image/jpeg") {
   const form = new FormData();
-  form.append("file", `data:image/jpeg;base64,${base64Jpeg}`);
+  form.append("file", `data:${mimeType};base64,${base64Data}`);
   form.append("upload_preset", UPLOAD_PRESET);
   form.append("folder", "eatpark-menu");
   if (publicSlug) form.append("public_id", publicSlug.slice(0, 80));
@@ -220,12 +320,16 @@ async function main() {
   const uniquePending = [...pendingByKey.entries()];
   const toProcess = uniquePending.slice(0, LIMIT);
 
+  const modelInfo = DRY_RUN
+    ? { name: REQUESTED_MODEL || "auto-detect via ListModels", mode: "auto" }
+    : await discoverImageModel();
+
   console.log(`\n🍽️  Eat & Park Batch Dish Image Generator`);
   console.log(`   Total menu items       : ${items.length}`);
   console.log(`   Already covered/cached : ${alreadyHasImage}`);
   console.log(`   Unique dishes pending  : ${uniquePending.length}`);
   console.log(`   Will generate this run : ${toProcess.length}${DRY_RUN ? " (DRY RUN)" : ""}`);
-  console.log(`   Model                  : ${IMAGEN_MODEL}`);
+  console.log(`   Model                  : ${modelInfo.name} (${modelInfo.mode})`);
   console.log(`   Cloudinary             : ${CLOUD_NAME} / ${UPLOAD_PRESET}\n`);
 
   if (DRY_RUN) {
@@ -245,8 +349,8 @@ async function main() {
     const slug = `dish-${key.replace(/\s+/g, "-")}`;
     process.stdout.write(`[${i + 1}/${toProcess.length}] ${item.name} ... `);
     try {
-      const b64 = await generateImageBase64(prompt);
-      const url = await uploadToCloudinary(b64, slug);
+      const { b64, mimeType } = await generateImageBase64(prompt);
+      const url = await uploadToCloudinary(b64, slug, mimeType);
       checkpoint[key] = url;
       saveCheckpoint(checkpoint);
       generated += 1;
@@ -254,6 +358,10 @@ async function main() {
     } catch (error) {
       failed += 1;
       console.log(`FAIL (${error?.message || error})`);
+      if (error?.fatal) {
+        console.error("\n⛔ Stopping early because of a fatal auth/model error.");
+        break;
+      }
     }
     if (i < toProcess.length - 1) await sleep(DELAY_MS);
   }
