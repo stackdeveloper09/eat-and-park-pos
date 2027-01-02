@@ -19,14 +19,30 @@ export default defineConfig({
         'vendor-manifest.json',
       ],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
-        globIgnores: ['**/node_modules/**/*', 'firebase-messaging-sw.js'],
+        globPatterns: ['**/*.{js,css,html,ico,svg,woff2}'],
+        globIgnores: ['**/node_modules/**/*', 'firebase-messaging-sw.js', 'images/**'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /^\/firebase-messaging-sw\.js$/, /^\/event\/?$/, /^\/book-event\/?$/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
+        runtimeCaching: [
+          {
+            urlPattern: /^\/images\/.*\.(?:png|jpg|jpeg|webp|svg)$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'ep-menu-images-v1',
+              expiration: {
+                maxEntries: 200,
+                maxAgeSeconds: 30 * 24 * 60 * 60,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
       },
     }),
   ],
