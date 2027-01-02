@@ -54,7 +54,7 @@ import { ADMIN_ROLES, normalizeRole, STAFF_ROLES } from "./lib/roles";
 import LoginControl from "./LoginControl";
 import TableQrExperience from "./TableQrExperience";
 import SyncStatusBadge from "./components/SyncStatusBadge";
-import { STRUCTURED_CATEGORIES, getCategoryImage, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
+import { STRUCTURED_CATEGORIES, getCategoryImage, getDishImage, resolveStructuredCategory, sortCategoriesByOrder } from "./lib/menuCategories";
 import { getMenuTableNumber } from "./lib/menuRoutes";
 import {
   DEFAULT_STAMP_REWARD_THRESHOLD,
@@ -5481,7 +5481,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             <div className="grid grid-cols-2 gap-2.5">
               {specialItems.slice(0, 6).map((item) => {
                 const qty = getCartQty(cart[item.id]);
-                const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
+                const itemImg = optimizeImageUrl(getDishImage(item), 360);
                 const vegFlag = isVegMenuItem(item);
                 const myStars = myDishRatings[item.id] || 0;
                 const ratingBadge = formatItemRating(item) || (myStars > 0 ? `${myStars} ★` : null);
@@ -5643,7 +5643,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
             <div className="flex flex-col gap-3">
                 {partyComboItems.map((item) => {
                   const qty = getCartQty(cart[item.id]);
-                  const itemImg = optimizeImageUrl(item.image || item.imageUrl, 120);
+                  const itemImg = optimizeImageUrl(getDishImage(item), 120);
                   return (
                     <article key={item.id} className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
                       {showMenuImages && (
@@ -5693,7 +5693,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
           {filteredItems.map((item) => {
             const qty = getCartQty(cart[item.id]);
             const fav = favorites.includes(item.id);
-            const itemImg = optimizeImageUrl(item.image || item.imageUrl, 360);
+            const itemImg = optimizeImageUrl(getDishImage(item), 360);
             const vegFlag = isVegMenuItem(item);
             const myStars = myDishRatings[item.id] || 0;
             const ratingBadge = formatItemRating(item) || (myStars > 0 ? `${myStars} ★` : null);
@@ -5826,7 +5826,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
               <div className="ep-cust-upsell-rail">
                 {pairItems.map((sug) => {
                   const sQty = getCartQty(cart[sug.id]);
-                  const sugImg = optimizeImageUrl(sug.image || sug.imageUrl, 280);
+                  const sugImg = optimizeImageUrl(getDishImage(sug), 280);
                   return (
                     <div key={`pair-${sug.id}`} className="ep-cust-upsell-card">
                       {showMenuImages && (

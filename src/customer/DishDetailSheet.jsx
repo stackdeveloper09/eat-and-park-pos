@@ -1,4 +1,5 @@
 import { memo, useEffect, useState } from "react";
+import { getDishImage } from "../lib/menuCategories";
 import {
   DISH_PREFERENCE_CHIPS,
   formatItemRating,
@@ -45,7 +46,7 @@ const DishDetailSheet = memo(function DishDetailSheet({
 
   if (!item) return null;
 
-  const imgSrc = optimizeImageUrl(item.image || item.imageUrl, 720);
+  const imgSrc = optimizeImageUrl(getDishImage(item), 720);
   const unavailable = item.available === false;
   const totalPreview = displayPrice * selectedQty;
   const vegFlag = isVegMenuItem(item);

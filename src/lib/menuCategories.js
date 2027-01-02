@@ -140,6 +140,50 @@ export function getCategoryImage(category, image) {
   return NAMED_CATEGORY_IMAGES[key] || "";
 }
 
+const DISH_IMAGE_RULES = [
+  { pattern: /\b(momos?|dumplings?)\b/i, image: "/images/dishes/steam-momos.jpg" },
+  { pattern: /\b(rolls?|kathi|shawarma|frankie|wraps?)\b/i, image: "/images/dishes/kathi-roll.jpg" },
+  { pattern: /\b(soups?|shorba|manchow)\b/i, image: "/images/menu/04-hot-soups.jpg" },
+  { pattern: /\bmaggi\b/i, image: "/images/dishes/masala-maggi.jpg" },
+  { pattern: /\b(french\s+fries|fries|finger\s+chips)\b/i, image: "/images/dishes/french-fries.jpg" },
+  { pattern: /\bburgers?\b/i, image: "/images/dishes/burger.jpg" },
+  { pattern: /\b(sandwich(?:es)?|panini|hot\s?dogs?|garlic\s+bread)\b/i, image: "/images/dishes/grilled-sandwich.jpg" },
+  { pattern: /\b(noodles?|chow\s?mein|chowmin|hakka|pasta|macaroni|penne|spaghetti|chop\s?suey|choupsey|thukpa|ramen|lo\s?mein)\b/i, image: "/images/dishes/hakka-noodles.jpg" },
+  { pattern: /\b(biry?ani|biriyani)\b/i, image: "/images/dishes/chicken-biryani.jpg" },
+  { pattern: /\b(pulao|pulav|fried\s+rice|jeera\s+rice|steam(?:ed)?\s+rice|schezwan\s+rice|plain\s+rice|rice|khichdi|tehri)\b/i, image: "/images/menu/12-rice-biryani.jpg" },
+  { pattern: /\b(roti|naan|paratha|kulcha|chapati|chapatti|phulka|lachha|bhatura|poori|puri)\b/i, image: "/images/menu/13-breads.jpg" },
+  { pattern: /\b(raita|salad|papad)\b/i, image: "/images/menu/14-raita-salad.jpg" },
+  {
+    pattern: /\b(coffee|chai|tea|lassi|juice|mojito|mocktail|lemonade|nimbu|shikanji|soda|coke|pepsi|sprite|fanta|thums?\s?up|thumbs?\s?up|cold\s+drink|soft\s+drink|water|smoothie|cooler|buttermilk|chaach|jaljeera|falooda|milkshakes?|shakes?|ice[\s-]?cream|gulab\s+jamun|jamun|rasmalai|rasgulla|brownie|cake|pastry|halwa|kheer|kulfi|sundae|pudding|mousse)\b/i,
+    image: "/images/menu/15-beverages.jpg",
+  },
+  { pattern: /\b(mutton|lamb|keema|champaran|ahuna)\b/i, image: "/images/menu/10-mutton-specials.jpg" },
+  { pattern: /\b(fish|prawn|shrimp|egg|eggs|anda|omelette|omlette)\b/i, image: "/images/menu/11-fish-egg.jpg" },
+  { pattern: /\b(tandoor|tandoori|tikka|kebabs?|kababs?|seekh|seek|malai\s+chaap|afghani|platter|tangdi|loll[iy]pop|wings?|drumsticks?)\b/i, image: "/images/dishes/tandoori-tikka.jpg" },
+  { pattern: /\b(butter\s+chicken|kadhai\s+chicken|kadai\s+chicken|chicken\s+curry|chicken\s+masala|handi\s+chicken|chicken\s+handi|chicken\s+korma|chicken\s+lababdar|chicken\s+do\s?pyaza|chicken\s+bhuna|chicken\s+makhani|chicken\s+angara|chicken\s+dehati|murgh)\b/i, image: "/images/dishes/butter-chicken.jpg" },
+  { pattern: /\bpaneer\b/i, image: "/images/dishes/paneer-butter-masala.jpg" },
+  { pattern: /\b(chicken|murgh)\b/i, image: "/images/dishes/butter-chicken.jpg" },
+  { pattern: /\bcombo\b/i, image: "/images/menu/01-value-combos.jpg" },
+];
+
+/**
+ * Returns the best photo URL for a menu item:
+ * 1. Explicit Firestore image (`item.image` / `item.imageUrl`)
+ * 2. Smart dish keyword photo from `/images/dishes/` or `/images/menu/`
+ * 3. Category photo fallback via `getCategoryImage(item.category)`
+ */
+export function getDishImage(item) {
+  const explicit = String(item?.image || item?.imageUrl || "").trim();
+  if (explicit) return explicit;
+  const name = String(item?.name || "").trim();
+  if (name) {
+    for (const rule of DISH_IMAGE_RULES) {
+      if (rule.pattern.test(name)) return rule.image;
+    }
+  }
+  return getCategoryImage(item?.category);
+}
+
 /**
  * Returns "veg" or "non-veg" consistently across POS, Menu Book, and Customer QR Menu.
  */

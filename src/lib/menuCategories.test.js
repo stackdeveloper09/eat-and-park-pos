@@ -6,6 +6,7 @@ import {
   buildMenuCleanupReview,
   categorizeMenuItem,
   getCategoryImage,
+  getDishImage,
   getItemDietTag,
   resolveStructuredCategory,
   sortCategoriesByOrder,
@@ -154,6 +155,37 @@ describe("menuCategories", () => {
     expect(getCategoryImage("15. Chai, Coffee & Cold Drinks"))
       .toBe("/images/menu/15-beverages.jpg");
     expect(getCategoryImage("Unnumbered category")).toBe("");
+  });
+
+  it("resolves smart dish photos with explicit URL priority and category fallback", () => {
+    expect(getDishImage({ name: "Masala Maggi", image: "https://example.com/maggi.jpg" }))
+      .toBe("https://example.com/maggi.jpg");
+    expect(getDishImage({ name: "Cheese Maggi", category: "3. Quick Bites & Evening Snacks" }))
+      .toBe("/images/dishes/masala-maggi.jpg");
+    expect(getDishImage({ name: "Peri-peri French Fries", category: "3. Quick Bites & Evening Snacks" }))
+      .toBe("/images/dishes/french-fries.jpg");
+    expect(getDishImage({ name: "Veg Burger", category: "3. Quick Bites & Evening Snacks" }))
+      .toBe("/images/dishes/burger.jpg");
+    expect(getDishImage({ name: "Grilled Veg Club Sandwich", category: "3. Quick Bites & Evening Snacks" }))
+      .toBe("/images/dishes/grilled-sandwich.jpg");
+    expect(getDishImage({ name: "Chicken Kathi Roll", category: "5. Momos & Kathi Rolls" }))
+      .toBe("/images/dishes/kathi-roll.jpg");
+    expect(getDishImage({ name: "Paneer Momos (Steam)", category: "5. Momos & Kathi Rolls" }))
+      .toBe("/images/dishes/steam-momos.jpg");
+    expect(getDishImage({ name: "Veg Hakka Noodles", category: "7. Chinese Noodles & Pasta" }))
+      .toBe("/images/dishes/hakka-noodles.jpg");
+    expect(getDishImage({ name: "Hyderabadi Chicken Biryani", category: "12. Rice & Biryani" }))
+      .toBe("/images/dishes/chicken-biryani.jpg");
+    expect(getDishImage({ name: "Paneer Butter Masala", category: "8. Veg & Paneer Main Course" }))
+      .toBe("/images/dishes/paneer-butter-masala.jpg");
+    expect(getDishImage({ name: "Butter Chicken", category: "9. Chicken Main Course" }))
+      .toBe("/images/dishes/butter-chicken.jpg");
+    expect(getDishImage({ name: "Chicken Tikka (8 Pc)", category: "6. Starters & Tandoor" }))
+      .toBe("/images/dishes/tandoori-tikka.jpg");
+    expect(getDishImage({ name: "Cold Coffee", category: "15. Chai, Coffee & Cold Drinks" }))
+      .toBe("/images/menu/15-beverages.jpg");
+    expect(getDishImage({ name: "Special House Dish", category: "2. Chef's Signatures (Must Try)" }))
+      .toBe("/images/menu/02-chefs-signatures.jpg");
   });
 
   it("detects duplicates, Paneer Tikka split, known typos, and price reviews non-destructively", () => {
