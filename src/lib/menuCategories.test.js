@@ -176,6 +176,12 @@ describe("menuCategories", () => {
     expect(getDishImage({ name: "Hydrabadi Chicken Biryani", category: "12. Rice & Biryani" }))
       .toBe("/images/menu/items/hydrabadi-chicken-biryani.webp");
     expect(getDishImage({ name: "Cold Coffee", category: "15. Chai, Coffee & Cold Drinks" }))
+      .toBe("/images/menu/items/cold-coffee.webp");
+    expect(getDishImage({ name: "Mint Mojito", category: "15. Chai, Coffee & Cold Drinks" }))
+      .toBe("/images/menu/items/mint-mojito.webp");
+    expect(getDishImage({ name: "Champaran Handi Mutton (8 Pc)", category: "2. Chef's Signatures (Must Try)" }))
+      .toBe("/images/menu/items/champaran-handi-mutton-8-pc.webp");
+    expect(getDishImage({ name: "Masala Chai", category: "15. Chai, Coffee & Cold Drinks" }))
       .toBe("/images/menu/15-beverages.jpg");
     expect(getDishImage({ name: "Unknown Uncategorized Dish" }))
       .toBe("");
