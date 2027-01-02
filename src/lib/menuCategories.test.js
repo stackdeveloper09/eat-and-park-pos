@@ -157,35 +157,39 @@ describe("menuCategories", () => {
     expect(getCategoryImage("Unnumbered category")).toBe("");
   });
 
-  it("resolves smart dish photos with explicit URL priority and category fallback", () => {
+  it("returns unique exact dish photos without repeating fallbacks across dishes", () => {
     expect(getDishImage({ name: "Masala Maggi", image: "https://example.com/maggi.jpg" }))
       .toBe("https://example.com/maggi.jpg");
-    expect(getDishImage({ name: "Cheese Maggi", category: "3. Quick Bites & Evening Snacks" }))
+    expect(getDishImage({ name: "Masala Maggi", category: "3. Quick Bites & Evening Snacks" }))
       .toBe("/images/dishes/masala-maggi.jpg");
-    expect(getDishImage({ name: "Peri-peri French Fries", category: "3. Quick Bites & Evening Snacks" }))
+    expect(getDishImage({ name: "Cheese Maggi", category: "3. Quick Bites & Evening Snacks" }))
+      .toBe("");
+    expect(getDishImage({ name: "Masala French Fries" }))
       .toBe("/images/dishes/french-fries.jpg");
-    expect(getDishImage({ name: "Veg Burger", category: "3. Quick Bites & Evening Snacks" }))
+    expect(getDishImage({ name: "Peri-peri French Fries" }))
+      .toBe("");
+    expect(getDishImage({ name: "Veg Burger" }))
       .toBe("/images/dishes/burger.jpg");
-    expect(getDishImage({ name: "Grilled Veg Club Sandwich", category: "3. Quick Bites & Evening Snacks" }))
+    expect(getDishImage({ name: "Grilled Veg Club Sandwich" }))
       .toBe("/images/dishes/grilled-sandwich.jpg");
-    expect(getDishImage({ name: "Chicken Kathi Roll", category: "5. Momos & Kathi Rolls" }))
+    expect(getDishImage({ name: "Veg Kathi Roll" }))
       .toBe("/images/dishes/kathi-roll.jpg");
-    expect(getDishImage({ name: "Paneer Momos (Steam)", category: "5. Momos & Kathi Rolls" }))
+    expect(getDishImage({ name: "Veg Steam Momo (8 Pc)" }))
       .toBe("/images/dishes/steam-momos.jpg");
-    expect(getDishImage({ name: "Veg Hakka Noodles", category: "7. Chinese Noodles & Pasta" }))
+    expect(getDishImage({ name: "Chicken Steam Momo (8 Pc)" }))
+      .toBe("");
+    expect(getDishImage({ name: "Veg Hakka Noodles" }))
       .toBe("/images/dishes/hakka-noodles.jpg");
-    expect(getDishImage({ name: "Hyderabadi Chicken Biryani", category: "12. Rice & Biryani" }))
+    expect(getDishImage({ name: "Hydrabadi Chicken Biryani" }))
       .toBe("/images/dishes/chicken-biryani.jpg");
-    expect(getDishImage({ name: "Paneer Butter Masala", category: "8. Veg & Paneer Main Course" }))
+    expect(getDishImage({ name: "Paneer Butter Masala (8 Pc)" }))
       .toBe("/images/dishes/paneer-butter-masala.jpg");
-    expect(getDishImage({ name: "Butter Chicken", category: "9. Chicken Main Course" }))
+    expect(getDishImage({ name: "Chicken Butter Masala (4 Pc)" }))
       .toBe("/images/dishes/butter-chicken.jpg");
-    expect(getDishImage({ name: "Chicken Tikka (8 Pc)", category: "6. Starters & Tandoor" }))
+    expect(getDishImage({ name: "Chicken Tikka (8 Pc)" }))
       .toBe("/images/dishes/tandoori-tikka.jpg");
     expect(getDishImage({ name: "Cold Coffee", category: "15. Chai, Coffee & Cold Drinks" }))
-      .toBe("/images/menu/15-beverages.jpg");
-    expect(getDishImage({ name: "Special House Dish", category: "2. Chef's Signatures (Must Try)" }))
-      .toBe("/images/menu/02-chefs-signatures.jpg");
+      .toBe("");
   });
 
   it("detects duplicates, Paneer Tikka split, known typos, and price reviews non-destructively", () => {
