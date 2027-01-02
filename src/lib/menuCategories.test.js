@@ -11,6 +11,7 @@ import {
   resolveStructuredCategory,
   sortCategoriesByOrder,
   suggestTypoFix,
+  toMenuItemSlug,
 } from "./menuCategories";
 
 describe("menuCategories", () => {
@@ -157,38 +158,26 @@ describe("menuCategories", () => {
     expect(getCategoryImage("Unnumbered category")).toBe("");
   });
 
-  it("returns unique exact dish photos without repeating fallbacks across dishes", () => {
+  it("resolves /images/menu/items/<slug>.webp first, then category image fallback, then empty", () => {
+    expect(toMenuItemSlug("Eat & Park D Egg Roll")).toBe("eat-and-park-d-egg-roll");
+    expect(toMenuItemSlug("Paneer Chilli Dry/gravy (8 Pc)")).toBe("paneer-chilli-dry-gravy-8-pc");
     expect(getDishImage({ name: "Masala Maggi", image: "https://example.com/maggi.jpg" }))
       .toBe("https://example.com/maggi.jpg");
     expect(getDishImage({ name: "Masala Maggi", category: "3. Quick Bites & Evening Snacks" }))
-      .toBe("/images/dishes/masala-maggi.jpg");
+      .toBe("/images/menu/items/masala-maggi.webp");
     expect(getDishImage({ name: "Cheese Maggi", category: "3. Quick Bites & Evening Snacks" }))
-      .toBe("");
-    expect(getDishImage({ name: "Masala French Fries" }))
-      .toBe("/images/dishes/french-fries.jpg");
-    expect(getDishImage({ name: "Peri-peri French Fries" }))
-      .toBe("");
-    expect(getDishImage({ name: "Veg Burger" }))
-      .toBe("/images/dishes/burger.jpg");
-    expect(getDishImage({ name: "Grilled Veg Club Sandwich" }))
-      .toBe("/images/dishes/grilled-sandwich.jpg");
-    expect(getDishImage({ name: "Veg Kathi Roll" }))
-      .toBe("/images/dishes/kathi-roll.jpg");
-    expect(getDishImage({ name: "Veg Steam Momo (8 Pc)" }))
-      .toBe("/images/dishes/steam-momos.jpg");
-    expect(getDishImage({ name: "Chicken Steam Momo (8 Pc)" }))
-      .toBe("");
-    expect(getDishImage({ name: "Veg Hakka Noodles" }))
-      .toBe("/images/dishes/hakka-noodles.jpg");
-    expect(getDishImage({ name: "Hydrabadi Chicken Biryani" }))
-      .toBe("/images/dishes/chicken-biryani.jpg");
-    expect(getDishImage({ name: "Paneer Butter Masala (8 Pc)" }))
-      .toBe("/images/dishes/paneer-butter-masala.jpg");
-    expect(getDishImage({ name: "Chicken Butter Masala (4 Pc)" }))
-      .toBe("/images/dishes/butter-chicken.jpg");
-    expect(getDishImage({ name: "Chicken Tikka (8 Pc)" }))
-      .toBe("/images/dishes/tandoori-tikka.jpg");
+      .toBe("/images/menu/items/cheese-maggi.webp");
+    expect(getDishImage({ name: "Paneer Angara (8 Pc)", category: "2. Chef's Signatures (Must Try)" }))
+      .toBe("/images/menu/items/paneer-angara-8-pc.webp");
+    expect(getDishImage({ name: "Gang of 2 Hangout Combo (Sharing)", category: "1. Value Combos & Party Deals" }))
+      .toBe("/images/menu/items/gang-of-2-hangout-combo-sharing.webp");
+    expect(getDishImage({ name: "Veg Steam Momo (8 Pc)", category: "5. Momos & Kathi Rolls" }))
+      .toBe("/images/menu/items/veg-steam-momo-8-pc.webp");
+    expect(getDishImage({ name: "Hydrabadi Chicken Biryani", category: "12. Rice & Biryani" }))
+      .toBe("/images/menu/items/hydrabadi-chicken-biryani.webp");
     expect(getDishImage({ name: "Cold Coffee", category: "15. Chai, Coffee & Cold Drinks" }))
+      .toBe("/images/menu/15-beverages.jpg");
+    expect(getDishImage({ name: "Unknown Uncategorized Dish" }))
       .toBe("");
   });
 

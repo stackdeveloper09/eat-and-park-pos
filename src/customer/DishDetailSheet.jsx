@@ -88,6 +88,8 @@ const DishDetailSheet = memo(function DishDetailSheet({
                 <img
                   src={imgSrc}
                   alt={item.name}
+                  loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-cover"
                   onError={(e) => { e.currentTarget.style.display = "none"; }}
                 />

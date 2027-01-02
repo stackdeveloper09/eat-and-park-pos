@@ -5449,7 +5449,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     style={{ background: tint }}
                   >
                     <span className="text-2xl">🍽️</span>
-                    {cat.image && <img src={cat.image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+                    {cat.image && <img src={cat.image} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
                   </div>
                   <span className="line-clamp-2 w-full text-[11px] font-semibold leading-tight text-[#1C1C1C]">
                     {cat.name}
@@ -5499,7 +5499,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                           className="grid h-28 w-full cursor-pointer place-items-center overflow-hidden rounded-xl bg-[#F4F5F7]"
                         >
                           {itemImg ? (
-                            <img src={itemImg} alt={item.name} loading="lazy" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                            <img src={itemImg} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />
                           ) : (
                             <span className="text-3xl">🍽️</span>
                           )}
@@ -5608,7 +5608,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     {showMenuImages && (
                       <div style={{ position: "relative", width: 60, height: 60, borderRadius: "50%", background: pastel, display: "grid", placeItems: "center", overflow: "hidden", border: "1px solid #EEEEEE", flexShrink: 0 }}>
                         <span style={{ fontSize: 26 }}>🍽️</span>
-                        {cat.image && <img src={cat.image} alt="" loading="lazy" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+                        {cat.image && <img src={cat.image} alt="" loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />}
                       </div>
                     )}
                     <div style={{ minWidth: 0, width: "100%" }}>
@@ -5648,7 +5648,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                     <article key={item.id} className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-3.5 shadow-xs">
                       {showMenuImages && (
                         <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#F4F5F7] text-2xl">
-                          {itemImg ? <img src={itemImg} alt={item.name} loading="lazy" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
+                          {itemImg ? <img src={itemImg} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <span>🍽️</span>}
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
@@ -5779,7 +5779,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                       className="grid h-[104px] w-[104px] cursor-pointer place-items-center overflow-hidden rounded-2xl bg-[#F4F5F7] text-3xl"
                     >
                       {itemImg ? (
-                        <img src={itemImg} alt={item.name} loading="lazy" className="keep-color h-full w-full object-cover" style={{ filter: item.available ? "none" : "grayscale(1)" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                        <img src={itemImg} alt={item.name} loading="lazy" decoding="async" className="keep-color h-full w-full object-cover" style={{ filter: item.available ? "none" : "grayscale(1)" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
                       ) : (
                         <span>🍽️</span>
                       )}
@@ -5832,7 +5832,7 @@ notes: isTakeawayFromTable ? `[TAKEAWAY] ${notes || ""}` : notes,
                       {showMenuImages && (
                         <div className="relative grid h-20 w-full place-items-center overflow-hidden rounded-xl bg-[#F4F5F7]">
                           {sugImg ? (
-                            <img src={sugImg} alt={sug.name} loading="lazy" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                            <img src={sugImg} alt={sug.name} loading="lazy" decoding="async" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />
                           ) : (
                             <span className="text-2xl">🍽️</span>
                           )}

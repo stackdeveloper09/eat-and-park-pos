@@ -140,32 +140,80 @@ export function getCategoryImage(category, image) {
   return NAMED_CATEGORY_IMAGES[key] || "";
 }
 
-const EXACT_DISH_IMAGES = {
-  "masala maggi": "/images/dishes/masala-maggi.jpg",
-  "masala french fries": "/images/dishes/french-fries.jpg",
-  "veg burger": "/images/dishes/burger.jpg",
-  "grilled veg club sandwich": "/images/dishes/grilled-sandwich.jpg",
-  "veg kathi roll": "/images/dishes/kathi-roll.jpg",
-  "veg steam momo (8 pc)": "/images/dishes/steam-momos.jpg",
-  "veg hakka noodles": "/images/dishes/hakka-noodles.jpg",
-  "hydrabadi chicken biryani": "/images/dishes/chicken-biryani.jpg",
-  "hyderabadi chicken biryani": "/images/dishes/chicken-biryani.jpg",
-  "paneer butter masala (8 pc)": "/images/dishes/paneer-butter-masala.jpg",
-  "chicken butter masala (4 pc)": "/images/dishes/butter-chicken.jpg",
-  "chicken tikka (8 pc)": "/images/dishes/tandoori-tikka.jpg",
-};
+export function toMenuItemSlug(name) {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// Verified WebP item photos present in /public/images/menu/items/<slug>.webp
+export const ITEM_IMAGE_SLUGS = new Set([
+  "afghani-malai-soya-chaap-8-pc",
+  "cheese-cigar-roll-8-pc",
+  "cheese-maggi",
+  "chef-s-surprise-kuch-v-lao-veg",
+  "chicken-butter-masala-4-pc",
+  "chicken-kathi-roll",
+  "chicken-steam-momo-8-pc",
+  "chicken-tikka-8-pc",
+  "classic-french-fries",
+  "crispy-corn",
+  "eat-and-park-d-egg-roll",
+  "french-fries",
+  "gang-of-2-hangout-combo-sharing",
+  "garlic-bread-cheese",
+  "grilled-paneer-club-sandwich",
+  "grilled-veg-club-sandwich",
+  "hydrabadi-chicken-biryani",
+  "loaded-cheese-fries",
+  "masala-french-fries",
+  "masala-maggi",
+  "paneer-angara-8-pc",
+  "paneer-chilli-dry-gravy-8-pc",
+  "paneer-fry-momo-8-pc",
+  "paneer-kathi-roll",
+  "paneer-roll",
+  "paneer-steam-momo-8-pc",
+  "paneer-tikka-8-pc",
+  "peri-peri-french-fries",
+  "soya-chaap-chilli-dry-gravy",
+  "soya-mashala-chap",
+  "sweet-corn-soup",
+  "the-campus-chill-combo-solo",
+  "the-non-veg-power-combo-solo",
+  "the-quick-bite-combo-solo",
+  "tomato-soup",
+  "veg-burger",
+  "veg-fry-momo-8-pc",
+  "veg-hakka-noodles",
+  "veg-hot-n-sour-soup",
+  "veg-kathi-roll",
+  "veg-kurkure-momo-8-pc",
+  "veg-manchow-soup",
+  "veg-pan-fry-momo-8-pc",
+  "veg-sandwich",
+  "veg-sizzler-platter",
+  "veg-steam-momo-8-pc",
+  "veg-tandoori-momo-8-pc",
+]);
 
 /**
- * Returns a dish photo URL without repeating fallback images across multiple dishes:
+ * Returns the dish image URL:
  * 1. Explicit Firestore image (`item.image` / `item.imageUrl`)
- * 2. Exact 1-to-1 dish match from `/images/dishes/`
- * 3. Otherwise "" so callers render a clean no-repeat placeholder until a unique photo is uploaded.
+ * 2. Local optimized WebP item photo (`/images/menu/items/<slug>.webp`)
+ * 3. Category image fallback (`/images/menu/0X-*.jpg`)
+ * 4. "" so the UI renders its clean placeholder icon
  */
 export function getDishImage(item) {
   const explicit = String(item?.image || item?.imageUrl || "").trim();
   if (explicit) return explicit;
-  const key = String(item?.name || "").trim().toLowerCase().replace(/\s+/g, " ");
-  return EXACT_DISH_IMAGES[key] || "";
+  const slug = toMenuItemSlug(item?.name);
+  if (slug && ITEM_IMAGE_SLUGS.has(slug)) {
+    return `/images/menu/items/${slug}.webp`;
+  }
+  return getCategoryImage(item?.category);
 }
 
 /**
